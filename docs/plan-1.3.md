@@ -3,7 +3,7 @@
 Cyber 1.3 is for people who run hundreds or thousands of agents at once, on a schedule, with nobody watching most of them, spread over cloud sandboxes, VPSes, other compute and devices. Each of those machines runs Cyber beside its agents, and they join one fleet through a hub: one set of rules for every agent, one stop that reaches all of them, and a count of what ran without the guard. This page gives the promise, the decisions, the order and the proof.
 
 *   **Written:** 2026-12-12, after an advisor review in a fresh context ([Review](#review)).
-*   **Status:** planned. Nothing is designed or built. Each design it names is written with EGM and reviewed in a fresh context before its code.
+*   **Status:** planned. [P0](#p0-the-first-experiment-done) is done; nothing is designed or built. Each design it names is written with EGM and reviewed in a fresh context before its code.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
 *   **Builds on:** [`org-brain.md`](designs/org-brain.md) and [`org-contracts.md`](designs/org-contracts.md) for the hub, `cyber-sync` and the record envelope; [`guard.md`](designs/guard.md), [`guard-rules.md`](designs/guard-rules.md) and [`common.md`](designs/common.md) for the guard and the accept rule; [`coverage.md`](designs/coverage.md) for counting sessions; [`plan-1.0.md`](plan-1.0.md) for 1.1, which comes first.
 
@@ -58,13 +58,25 @@ The maintainer's, 12 December 2026:
 9.  **Hooks where automated runs read them.** A node installs the guard and the start hook where `claude -p`, SDK runs and `codex exec` read them, such as Claude Code's managed settings. That writes an agent's settings file, which [invariant 7](site/src/architecture.md) allows only through the writers it lists, so `fleet-hooks.md` amends that list before any code.
 10. **Out of 1.3:** chips from repeated work and starting threads in control planes such as T3 Code. Neither is about safety. They stay ideas in [ROADMAP.md](../ROADMAP.md) until 1.3 ships.
 
-## P0: the first experiment
+## P0: the first experiment (done)
 
-Before any design: replay the guard over the maintainer's existing unattended sessions (`claude -p`, `codex exec`, scheduled runs) with `cyber guard test`, and count would-be asks per agent-hour, by rule.
+Before any design: replay the guard over the maintainer's existing sessions, and count would-be asks per agent-hour, by rule and by kind of session.
 
 *   It decides [Holds](#holds-13x): if 1,000 agents would raise more than about 20 distinct asks an hour, answers cover a whole rule by default, never one call.
 *   It gives the first count of what automated sessions run without hooks today.
 *   Counts are published; the calls stay private.
+
+Run on 12 December 2026 on the maintainer's home, with cyber 1.0.0, over 30 days: 5,625 sessions and 288,052 calls. A read-only replay through the guard's own `evaluate`, joined to each session's origin (`session_meta::origins`), with agent-hours counted as time between turns, each gap capped at 5 minutes. A hold is one rule and one call's text; "distinct" counts each once per clock hour.
+
+*   **The rules.** The maintainer has no guard rule of their own and no guard installed, so only the built-in kinds that ask by default acted: `credential-read` and `remote-script`.
+*   **Unattended history is thin.** 7 automated sessions, 1.8 agent-hours. Sub-agents stand in for unattended agents: 4,514 sessions, 342 agent-hours, a median of 7 and at most 529 running in one clock hour.
+*   **Sub-agents:** 7 asks; 0.012 distinct holds per agent-hour, or about 12 an hour at 1,000 agents. Under the gate.
+*   **All sessions:** 1,274 asks in 1,310 agent-hours; 0.835 distinct holds per agent-hour, or about 835 an hour at 1,000 agents. Far over the gate. At most 2 distinct rules fired in any hour.
+*   **One kind makes the load.** `credential-read` is 1,263 of the 1,274 asks.
+*   **Automated sessions get no memory.** `cyber doctor --coverage` over 14 days: 0 of 6 automated sessions got their start block, against 136 of 140 interactive Claude Code sessions. This is [decision 9](#decisions)'s gap, measured.
+*   **Codex is nearly invisible to the replay.** 57 Codex sessions held 2 indexed calls. Checked before F3, because a guard count that misses an agent misses its calls.
+
+The reading: a fleet that behaves like these sub-agents raises few holds, and one that behaves like interactive sessions raises far too many to answer one by one. The extrapolation is linear and assumes the same mix of work, so it is a bound, not a forecast. The gate is met on the conservative reading: **answers cover a whole rule by default**, which [Holds](#holds-13x) already says. P0 runs again on the real fleet in F5, and with the guard rules the routes propose, once the maintainer keeps some.
 
 ## How every pull request is held
 
@@ -109,7 +121,7 @@ The three reports in [The goal](#the-goal), then the tag.
 
 ## Holds: 1.3.x
 
-Holds are the hardest part and come after the tag, shaped by [P0](#p0-the-first-experiment):
+Holds are the hardest part and come after the tag, shaped by [P0](#p0-the-first-experiment-done):
 
 *   **Refuse and retry.** The guard refuses a held call with its hold id, and the refusal text is the contract: "held as H123; run the same command again once `cyber hold status H123` says answered." A `cyber_hold` MCP tool that waits is an extra, not the path.
 *   **Answers cover a rule by default.** An answer covers one rule on the fleet for a time the person picks; one call, or one run, only when asked.
@@ -125,7 +137,7 @@ Running agents, providing machines, billing (the hosted hub's terms are their ow
 ## Order
 
 1.  1.1 first: one memory per person, because a node is a Cyber home ([plan-1.0.md](plan-1.0.md#1x-in-order)).
-2.  **P0 now**, and the F1 designs alongside 1.1.
+2.  **P0**, done on 12 December 2026; the F1 designs alongside 1.1.
 3.  **F2**, once 1.1's one-home-per-person is built.
 4.  **F3**, then **F4**.
 5.  **F5** and the tag.
