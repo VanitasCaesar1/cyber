@@ -44,24 +44,22 @@ What 1.0 holds, and what is built in 1.0.0:
 3.  **The Scorecard's code.** Default chips per profile or project (`chip_defaults`, or `CYBER_CHIP` from a launcher), and a holdout that, while you turn it on, gives one default pick in two the base alone and records its arm; a chip you name is never held out ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/scorecard.md)). Built in 1.0.0: the method, default chips, the holdout and each session's arm in the hook log. **Not built:** `cyber stats scorecard`, which counts by arm and by chip, and the app's Scorecard counts that read it; they come in a 1.0.x release before any window opens. The holdout is off until you turn it on.
 4.  **A desktop app** on Rune, for macOS: Home, Search, Settings, and the Loadout where chips are edited ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). Built in 1.0.0: Home, Search, Settings (with the page for your instruction files, chips and default chips) and the Loadout with its editor, as Cyber.app, a download for Apple silicon, ad-hoc signed and not notarised; notarised in 1.x.
 5.  **The name.** The binary, the crates, the home (`~/.cyber`), the workspace's `.cyber/`, the format tag (`CYBER_V1`) and the MCP tools (`cyber_*`) all say `cyber`, in one step; nothing reads an older name ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/rename.md)).
+6.  **The core of the Poteto plan, first planned for 1.2.** Each repeated correction gets a route: a guard rule when a command shows the mistake, a check in the repository when a lint rule, test or hook can catch it, and a line of prose only where nothing else fits. Built in 1.0.0: guard rules that match the command a call runs, with `unless` and for one repository; `ask` and `block` that act once measured on your own history; a route and a tested proposal for each learned rule; `cyber guard add --lesson`; the check catalogue; and repeats counted by route ([plan](https://github.com/VanitasCaesar1/cyber/blob/main/docs/plan-1.2.md)).
 
 The cuts are done: the community feed, the first desktop app and the card command are gone, and packs and the registry are frozen.
 
 ### After 1.0
 
-- **Reports, after the tag,** each published whatever it says: Goal 1's 14 days; whether repeats went down after the delivery fix; chips against the full instruction file (which decides whether chips turn on); and the Scorecard's verdict on chips, once its window has run. Too few sessions means no verdict, and the report says so.
-- **In 1.x, in this order:**
+- **Reports, after the tag,** each published whatever it says: Goal 1's 14 days; whether repeats went down after the delivery fix; chips against the full instruction file (which decides whether chips turn on); the Scorecard's verdict on chips, once its window has run; and whether rules held by the guard repeat less than prose rules over the 4 weeks after 1.0 is installed. Too few sessions means no verdict, and the report says so.
+- **1.0.x:** `cyber stats scorecard`, which counts by arm and by chip, and the app's Scorecard counts that read it, before any Scorecard window opens; and fixes.
+- **1.1, one memory and the first ten minutes:**
   1. one memory per person: every profile and agent in one home, with repositories as scopes, and today's separate homes merged with a dry run and an undo;
   2. rules that don't pile up: a daily digest, "remember this" kept from your own words after a second model confirms it, and one set of verbs;
   3. the first ten minutes: one command from install to the first kept rule, and the app's Welcome and Memory screens;
-  4. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item;
-  5. backup and restore: an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup;
-  6. memory beyond corrections: facts, decisions and open work, with nightly upkeep;
-  7. rules kept without waiting, when a second model confirms them from your own words in three sessions, held until the Poteto plan's report shows repeats falling;
-  8. speed budgets that CI holds;
-  9. an `npx` package.
-- **1.2, the Poteto plan:** each repeated correction goes where it holds. A guard rule when a command shows the mistake, a check in the repository when a lint rule, test or hook can catch it, and a line of prose only where nothing else fits; the guard learns to match the command that runs, "without", one repository, `ask` and `block`; repeats counted by route ([plan](https://github.com/VanitasCaesar1/cyber/blob/main/docs/plan-1.2.md)).
-- **Then:** teams and a hub.
+  4. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item.
+- **1.2, instincts, loadouts and a hub.** Being designed; nothing is built. An instinct is a group of skills; a chip is your prose plus the instincts it turns on; a loadout is the chips a thread uses. A launcher (`cyber claude`, `cyber codex`) starts each thread with only its loadout's skills, and one chip's prose is active at a time, switched during the thread. A hub lets people publish an instinct, a chip or a loadout; every install is reviewed on the installer's own machine, as packs are, and pinned to the version reviewed; items rank by how many installs are still in use after 14 days. The hub is the first part of Cyber with an account, so its sign-in gets its own design before any code.
+- **Later in 1.x:** backup and restore (an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup); memory beyond corrections (facts, decisions and open work, with nightly upkeep); rules kept without waiting, held until the routes report shows repeats falling; speed budgets that CI holds; an `npx` package.
+- **Then:** teams.
 
 ## Planned
 

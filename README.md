@@ -98,9 +98,9 @@ Cyber installs hooks in your agents and runs a model at night, so [Is it safe?](
 
 This is version 1.0.0. It is one person's project, used daily on macOS on Apple silicon. The test suite passes on Linux in CI, but Linux is not used day to day.
 
-**Whether Cyber makes agents better is not measured.** On the repository's eval set, the night pass fixed 3 of 7 planted errors and damaged 0 of 8 correct notes; that set is small and invented. Chips, the Scorecard and the night pass on real work are reports after the 1.0 tag, each published whatever it says. `cyber stats repeats` counts how often you correct an agent about something you already corrected, so you can check your own history.
+**Whether Cyber makes agents better is not measured.** On the repository's eval set, the night pass fixed 3 of 7 planted errors and damaged 0 of 8 correct notes; that set is small and invented. Chips, the Scorecard, the routes for learned rules and the night pass on real work are reports after the 1.0 tag, each published whatever it says. Chips are off until you turn them on (`cyber chip on`, or Turn on chips in the app). `cyber stats repeats` counts how often you correct an agent about something you already corrected, so you can check your own history.
 
-Cyber.app is new and narrow, and not notarised. Scheduling is launchd on macOS; elsewhere `cyber schedule install` prints cron and systemd lines. No pack by another author exists yet. The full list is in [Limits and known gaps](docs/site/src/limits.md); what comes next is in the [roadmap](ROADMAP.md).
+Cyber.app is new and narrow: it is signed ad hoc, not with a Developer ID, and not notarised. Scheduling is launchd on macOS; elsewhere `cyber schedule install` prints cron and systemd lines. No pack by another author exists yet. The full list is in [Limits and known gaps](docs/site/src/limits.md); what comes next is in the [roadmap](ROADMAP.md).
 
 ## Links
 

@@ -3,7 +3,7 @@
 Cyber 1.2 puts each repeated correction where it holds: a guard rule when a command shows the mistake, a check in the repository when a lint rule, a test or a hook can catch it, and a line of prose only where nothing else fits. This page gives the order, the pull requests and the proof. It is named after Lauren Tan (poteto), whose talk "All Code Is Slop (Except Mine)" makes the case: every correction to an agent should become a deterministic check, not another line in a rules file.
 
 *   **Written:** 2026-12-10, after the first experiment ([P0](#p0-the-first-experiment-done)). Revised the same day after a fresh-context review (scope, design, and accuracy against the code); [Review](#review) lists what changed.
-*   **Status:** Draft. Each design it names is written and reviewed in a fresh context before its code.
+*   **Status:** P0 to P4.1 are built and ship in 1.0.0 (decision 7); P4.2, the report, and the rest of [Beside 1.2](#beside-12) are open. Each design it names is written and reviewed in a fresh context before its code.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
 *   **Builds on:** [`plan-1.0.md`](plan-1.0.md) for 1.0 and the order of 1.x; [`remember.md`](designs/remember.md) for rules; [`guard.md`](designs/guard.md) and [`common.md`](designs/common.md) for the guard.
 
@@ -44,7 +44,8 @@ The maintainer's, 10 December 2026:
 3.  **The person adds a guard rule; Cyber never does.** A person-only command. A check is printed with the file it belongs in, and Cyber never writes it.
 4.  **Lauren's whole plan, with the core first.** The parts that move repeats are the release; the rest of her plan is [beside it](#beside-12), started after the tag and held to the same review.
 5.  **No comments in code, in about 99% of cases,** in every codebase. In Cyber's own code that is a test ([H1](#h-house-cybers-own-code)); for other repositories it is a check Cyber proposes ([C](#c-the-check-catalogue)). The 1% is defined, not judged case by case.
-6.  **The release is 1.2.** It follows 1.1, the first items of 1.x in [`plan-1.0.md`](plan-1.0.md#1x-in-order).
+6.  **The release is 1.2.** It follows 1.1, the first items of 1.x in [`plan-1.0.md`](plan-1.0.md#1x-in-order). *Replaced by 7.*
+7.  **The core ships in 1.0.0** (12 December 2026). The 1.0 tag moved from the commit of 10 December to `main` of 12 December, before its release was published, so 1.0.0 carries P1 to P4.1 with the desktop app's interface system. No Cyber release before it reads these records, so P1.0 and P2.0 need no release of their own. The goal's 4 weeks start when the maintainer installs 1.0.0. The name 1.2 now belongs to instincts, loadouts and a hub ([`ROADMAP.md`](../ROADMAP.md)).
 
 Not worth doing, from the advisor review: a lint generator per language, Cyber writing configs or hooks itself, a model inside the guard, and dropping prose rules. Process, facts and taste have no check: 74 of the 116 rules are prose and stay prose.
 
@@ -147,7 +148,7 @@ The maintainer's instruction files are long, and most of their lines are prose. 
 
 ## Order
 
-1.  The 1.0 tag, 12 December. Nothing here goes on its path.
+1.  The 1.0 tag, 12 December. *Decision 7 put P1 to P4.1 in it.*
 2.  **Designs:** `guard-rules.md` and `routes.md`, written and reviewed in parallel; they meet at 2.5 and 2.6.
 3.  **P1.0 and P2.0** in the first release after the tag, alone, so every later reader keeps what it cannot read.
 4.  **P1.1 to P1.5, P1.7.** Then **P1.6** on the maintainer's real history.
@@ -158,7 +159,7 @@ The maintainer's instruction files are long, and most of their lines are prose. 
 
 ## Open questions
 
-1.  **What 1.1 holds.** This plan assumes plan-1.0's 1.x items 1 and 2 (one memory, the rename's second phase). Nothing here depends on them.
+1.  **What 1.1 holds.** Settled in [`ROADMAP.md`](../ROADMAP.md): one memory per person, rules that don't pile up, the first ten minutes and the notarised app. Nothing here depends on them.
 2.  **The noise bar** for the replay. `routes.md` sets it from the maintainer's labelled rules: the highest noise among rules the maintainer labels right, with margin.
 
 ## Review
