@@ -1,6 +1,6 @@
 use rune::{
-    El, HelpKey, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, ScrollSpec, Shape, Tx,
-    canvas_with, col, el, row, text,
+    Cursor, Drag, El, HelpKey, Key, KeyEvent, Phase, PointerPress, PopupItem, PopupMenu,
+    ScrollSpec, Shape, Tx, canvas_with, col, el, row, text,
 };
 
 use crate::State;
@@ -15,6 +15,10 @@ use crate::ui::state::Loadable;
 use crate::ui::ty;
 
 pub const WIDTH: f32 = 248.0;
+pub const WIDTH_MIN: f32 = 200.0;
+pub const WIDTH_MAX: f32 = 400.0;
+pub const COLLAPSE_BELOW: f32 = 150.0;
+pub const GRIP: f32 = 6.0;
 pub const FITS_FROM: f32 = 900.0;
 const ROW_H: f32 = 32.0;
 const REPO_H: f32 = 30.0;
@@ -33,7 +37,59 @@ impl State {
     }
 
     pub fn sidebar_width(&self) -> f32 {
-        if self.sidebar_shown() { WIDTH } else { 0.0 }
+        if self.sidebar_shown() {
+            self.sidebar_size
+        } else {
+            0.0
+        }
+    }
+
+    pub fn reset_sidebar_width(&mut self) {
+        self.sidebar_size = WIDTH;
+        self.prefs.set_sidebar_width(WIDTH);
+    }
+
+    fn drag_sidebar(&mut self, d: &mut Drag, tx: &mut Tx) {
+        match d.phase {
+            Phase::Down => {
+                if d.clicks >= 2 {
+                    self.reset_sidebar_width();
+                    self.sidebar_grab = None;
+                } else {
+                    self.sidebar_grab = Some(self.sidebar_size);
+                }
+                tx.instant();
+            }
+            Phase::Move => {
+                if let Some(start) = self.sidebar_grab {
+                    self.sidebar_size = match dragged(start, d.dx) {
+                        Dragged::Width(w) => w,
+                        Dragged::Collapse => WIDTH_MIN,
+                    };
+                    tx.instant();
+                }
+            }
+            Phase::Up => {
+                let Some(start) = self.sidebar_grab.take() else {
+                    return;
+                };
+                tx.instant();
+                if d.cancelled() {
+                    self.sidebar_size = start;
+                    return;
+                }
+                match dragged(start, d.dx) {
+                    Dragged::Width(w) => {
+                        self.sidebar_size = w;
+                        self.prefs.set_sidebar_width(w);
+                    }
+                    Dragged::Collapse => {
+                        self.sidebar_size = start;
+                        self.toggle_sidebar();
+                    }
+                }
+            }
+        }
     }
 
     pub fn toggle_sidebar(&mut self) {
@@ -89,10 +145,48 @@ pub fn busiest_first(blocks: &[Block]) -> Vec<&Block> {
     blocks
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dragged {
+    Width(f32),
+    Collapse,
+}
+
+pub fn dragged(start: f32, dx: f32) -> Dragged {
+    let wanted = start + dx;
+    if wanted < COLLAPSE_BELOW {
+        Dragged::Collapse
+    } else {
+        Dragged::Width(wanted.clamp(WIDTH_MIN, WIDTH_MAX))
+    }
+}
+
+pub fn valid_width(stored: f64) -> f32 {
+    let w = stored as f32;
+    if stored.is_finite() && (WIDTH_MIN..=WIDTH_MAX).contains(&w) {
+        w
+    } else {
+        WIDTH
+    }
+}
+
+pub fn grip(s: &State) -> El {
+    el().key("sidebar/grip")
+        .pin(
+            Some(s.sidebar_width() - GRIP / 2.0),
+            Some(0.0),
+            None,
+            Some(0.0),
+        )
+        .w(GRIP)
+        .hit()
+        .cursor(Cursor::ResizeEw)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| s.drag_sidebar(d, tx))
+}
+
 pub fn build(t: &Tokens, s: &State, inset: f32) -> El {
     col()
         .key("sidebar")
-        .w(WIDTH)
+        .w(s.sidebar_size)
         .h_full()
         .fill(t.frame)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.edge)
@@ -667,6 +761,7 @@ fn foot(t: &Tokens, s: &State) -> El {
                 text("Nightly run")
                     .font(ty::BODY)
                     .color(t.muted)
+                    .truncate()
                     .a11y_hidden(),
             )
             .label(format!("Next nightly run at {}", d.dream_at))
@@ -712,7 +807,7 @@ fn foot(t: &Tokens, s: &State) -> El {
         text(when)
             .font(ty::BODY)
             .color(t.muted)
-            .nowrap()
+            .truncate()
             .a11y_hidden(),
     )
     .role("button")
@@ -748,5 +843,58 @@ mod tests {
         assert_eq!(block_height(0, 23), BLOCK_LOW);
         assert_eq!(block_height(5, 0), BLOCK_HIGH);
         assert!(block_height(6, 23) < block_height(14, 23));
+    }
+
+    #[test]
+    fn a_drag_changes_the_width_by_the_pointers_travel() {
+        assert_eq!(dragged(WIDTH, 40.0), Dragged::Width(WIDTH + 40.0));
+        assert_eq!(dragged(WIDTH, -20.0), Dragged::Width(WIDTH - 20.0));
+        assert_eq!(dragged(WIDTH, 0.0), Dragged::Width(WIDTH));
+    }
+
+    #[test]
+    fn the_width_stays_between_the_least_and_the_most() {
+        assert_eq!(dragged(WIDTH, 500.0), Dragged::Width(WIDTH_MAX));
+        assert_eq!(
+            dragged(WIDTH, -WIDTH + WIDTH_MIN - 10.0),
+            Dragged::Width(WIDTH_MIN)
+        );
+        assert_eq!(
+            dragged(WIDTH, -(WIDTH - COLLAPSE_BELOW) + 1.0),
+            Dragged::Width(WIDTH_MIN)
+        );
+    }
+
+    #[test]
+    fn a_drag_well_below_the_least_collapses_the_sidebar() {
+        assert_eq!(
+            dragged(WIDTH, -(WIDTH - COLLAPSE_BELOW) - 1.0),
+            Dragged::Collapse
+        );
+        assert_eq!(dragged(WIDTH, -WIDTH), Dragged::Collapse);
+        assert_eq!(dragged(WIDTH_MAX, -300.0), Dragged::Collapse);
+    }
+
+    #[test]
+    fn a_stored_width_outside_the_range_or_not_a_number_means_the_default() {
+        for good in [WIDTH_MIN, 264.0, WIDTH_MAX] {
+            assert_eq!(valid_width(f64::from(good)), good);
+        }
+        for bad in [
+            0.0,
+            -232.0,
+            f64::from(WIDTH_MIN) - 1.0,
+            f64::from(WIDTH_MAX) + 1.0,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            assert_eq!(valid_width(bad), WIDTH, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_default_sits_inside_the_range() {
+        const { assert!(WIDTH_MIN <= WIDTH && WIDTH <= WIDTH_MAX) };
+        const { assert!(COLLAPSE_BELOW < WIDTH_MIN) };
     }
 }

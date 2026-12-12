@@ -126,6 +126,11 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                     .child(body),
             ),
     );
+    let window = if s.sidebar_shown() {
+        window.child(crate::sidebar::grip(s))
+    } else {
+        window
+    };
     rune_kit::root(window, layer)
 }
 

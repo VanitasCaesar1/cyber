@@ -168,6 +168,8 @@ pub struct State {
     pub skill_filter: rune::TextEdit,
     pub sidebar: bool,
     pub sidebar_peek: bool,
+    pub sidebar_size: f32,
+    pub sidebar_grab: Option<f32>,
     pub narrow: Cell<bool>,
     pub sockets_w: Cell<f32>,
     pub zoom: zoom::Zoom,
@@ -230,6 +232,8 @@ impl Default for State {
             skill_filter: rune::TextEdit::default(),
             sidebar: true,
             sidebar_peek: false,
+            sidebar_size: sidebar::WIDTH,
+            sidebar_grab: None,
             narrow: Cell::new(false),
             sockets_w: Cell::new(0.0),
             zoom: zoom::Zoom::default(),
@@ -247,6 +251,7 @@ impl State {
         s.appearance = appearance;
         s.sidebar = !s.prefs.sidebar_hidden();
         s.zoom = s.prefs.zoom();
+        s.sidebar_size = s.prefs.sidebar_width();
         s
     }
 }
@@ -898,6 +903,18 @@ pub fn spec() -> AppSpec<State> {
             ("parts", |s| {
                 s.parts = true;
                 parts::raise_toasts(s);
+            }),
+            ("home-sidebar-min", |s| {
+                scenes::repository_panel(s);
+                s.sidebar_size = sidebar::WIDTH_MIN;
+            }),
+            ("home-sidebar-max", |s| {
+                scenes::repository_panel(s);
+                s.sidebar_size = sidebar::WIDTH_MAX;
+            }),
+            ("settings-sidebar-max", |s| {
+                settings_scene(s, settings_view::Pane::General);
+                s.sidebar_size = sidebar::WIDTH_MAX;
             }),
             ("home-small", |s| {
                 s.section = Section::Home;
