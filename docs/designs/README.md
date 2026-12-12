@@ -31,5 +31,6 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 
 1.2 itself is loadouts:
 
-*   [Loadouts](loadouts.md): instincts (named groups of skills), loadouts, and a launcher that starts each thread with only its loadout's personal skills, plus a profile-wide route for apps that start the agent themselves. Draft; sharing through the registry is a separate design.
+*   [Loadouts](loadouts.md): instincts (named groups of skills), loadouts, and a launcher that starts each thread with only its loadout's personal skills, plus a profile-wide route for apps that start the agent themselves. Draft; installing first-party loadouts is a separate design.
+*   [Installed loadouts](installed-loadouts.md): first-party loadouts built into each release; `cyber add` checks, scans, reviews and asks before installing one, only the launcher delivers its skills, and installed sessions get a stricter guard that fails closed. Draft.
 

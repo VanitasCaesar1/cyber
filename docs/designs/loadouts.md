@@ -4,7 +4,7 @@
 *   **Status:** Draft
 *   **Date:** 2026-12-12
 *   **Written against:** `main` at 0536508
-*   **Release:** 1.2, in three tags. 1.2.0 is steps 1 to 3 with Claude Code; until 1.2.2, `cyber codex --loadout` fails open with the reason `codex loadouts come in 1.2.2`. 1.2.1 installs first-party loadouts, a separate design ([Non-Goal 1](#non-goals)). 1.2.2 adds `cyber codex`, the profile-wide route (step 4) and the app's names (step 5). This design's code may merge before its tag, switched off until the person writes a loadout ([Rollout and rollback](#rollout-and-rollback)).
+*   **Release:** 1.2, in three tags. 1.2.0 is steps 1 to 3 with Claude Code; until 1.2.2, `cyber codex --loadout` fails open with the reason `codex loadouts come in 1.2.2`. 1.2.1 installs first-party loadouts, a separate design, [installed-loadouts.md](installed-loadouts.md) ([Non-Goal 1](#non-goals)). 1.2.2 adds `cyber codex`, the profile-wide route (step 4) and the app's names (step 5). This design's code may merge before its tag, switched off until the person writes a loadout ([Rollout and rollback](#rollout-and-rollback)).
 *   **Terms:** as in [cyber 1.0's Terms](cyber-1.0.md#terms) and [chips.md](chips.md), plus *skill*, *instinct*, *loadout* and *launcher*, defined in the [Overview](#overview). "Instincts" and "Loadout" already name parts of the desktop app; [Names](#names) says how those change.
 
 --------------------------------------------------------------------------------
@@ -41,7 +41,7 @@ Without a loadout, nothing changes: `cyber claude` runs `claude` with the same a
 
 ## Non-Goals
 
-1.  **Sharing.** Publishing and installing instincts and loadouts through the registry, the review of installed items, a stricter guard for sessions that carry them, and first-party loadouts are a separate design, written next. It has to reopen a registry [cyber-1.0.md](cyber-1.0.md#non-goals) froze, which deserves its own reasoning and review. A hosted hub and Cyber accounts belong to 1.3, proposed in pull request [#335](https://github.com/VanitasCaesar1/cyber/pull/335).
+1.  **Sharing.** Installing first-party loadouts, the review of what is installed and a stricter guard for sessions that carry it are a separate design, [installed-loadouts.md](installed-loadouts.md). Loadouts from anyone else, publishing, a hosted hub and Cyber accounts are left to 1.3, proposed in pull request [#335](https://github.com/VanitasCaesar1/cyber/pull/335).
 2.  **Chips in loadouts.** A loadout names no chip. A chip the launcher picked would arrive through `CYBER_CHIP`, which the Scorecard counts as a default and may hold out ([scorecard.md](scorecard.md)); a person who typed `--loadout web` chose it for this thread's work. Revisit after the Scorecard's verdict, as an amendment to chips.md and scorecard.md.
 3.  **Switching chips inside a thread.** The rule stays as [chips.md](chips.md) has it: a second chip is refused, and the refusal says to start a new session. The person carries the work across with a short summary, or with the handoff note `cyber session end --handoff` already records.
 4.  **Hiding plugin, project or system skills,** or turning off a plugin that carries hooks or MCP servers. The launcher lists them as visible.
