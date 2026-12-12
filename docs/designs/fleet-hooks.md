@@ -500,6 +500,8 @@ The docs site gains a page, "Run Cyber on a node", with three recipes. Each one:
 | cloud-init | `runcmd`, as root, before the bundle is applied with `sudo -u agent`. |
 | Mac or Linux device | By the person, once, at a terminal, with `sudo`. |
 
+The page also says how the agents sign in, which Cyber never reads, stores or passes on: if you start the agents yourself, your own sign-in is your own use; if scripts, schedulers, CI or an SDK service start them, Anthropic's terms expect an API key or a cloud provider (Bedrock, Vertex), not a personal subscription login, and Codex takes an OpenAI API key.
+
 ### The bypass set's launch cases
 
 [fleet.md item 12](fleet.md#12-scriptsbypass-set-create)'s bypass set, a fixed list of scripted ways around the guard, gains these cases. They run in a container built from the container recipe, except the last two, which run by hand on a Mac.
@@ -855,7 +857,7 @@ This design's PR amends fleet.md's 1.3.0 table: its PR 6 waits for B1, which pro
 *   **Type / Scope**: Documentation and `install.sh`.
 *   **Proposed Changes**:
     *   `install.sh` gains `--system`: install to `/opt/cyber/bin/cyber`, owned by root, mode 0755, writing no home files. Its header no longer says "No sudo" without qualification. `scripts/setup-e2e/run.sh` (Modify) checks the `--system` install as it checks today's.
-    *   `docs/site/src/fleet-node.md` (Create): the recipes. `docs/site/src/SUMMARY.md`: its entry.
+    *   `docs/site/src/fleet-node.md` (Create): the recipes, and the sign-in line from [Recipes](#recipes). `docs/site/src/SUMMARY.md`: its entry.
     *   `docs/site/src/commands.md`: `cyber fleet hooks`.
     *   `docs/site/src/limits.md`: Codex's fail-open when a hook is killed; the `sudo` limit; unmapped users; server-managed policies; the oldest agent versions tested; `--bare` if item 1 finds it unguarded.
     *   `docs/site/src/security.md`: the managed files, and what runs as root.
