@@ -39,14 +39,35 @@ impl Person {
         self.why_not_to("Saving")
     }
 
+    pub fn notice(&self) -> Option<String> {
+        self.agent.map(|(_, agent)| {
+            format!(
+                "Opened by {agent}, so changes are off. Quit Cyber and open it from the Dock or Finder."
+            )
+        })
+    }
+
     pub fn why_not_to(&self, what: &str) -> Option<String> {
-        if let Some((var, agent)) = self.agent {
-            return Some(format!(
-                "{what} is for you, not an agent: {var} was set when the app started, so {agent} started it."
-            ));
+        if let Some(notice) = self.notice() {
+            return Some(notice);
         }
         self.headless
             .then(|| format!("{what} needs a window and a person to confirm it."))
+    }
+
+    pub fn refusal(&self) -> Option<(String, String)> {
+        if let Some((_, agent)) = self.agent {
+            return Some((
+                "Changes are off".to_owned(),
+                format!("{agent} opened Cyber. Quit it and open it from the Dock or Finder."),
+            ));
+        }
+        self.headless.then(|| {
+            (
+                "Needs a window".to_owned(),
+                "Open Cyber from the Dock or Finder to do this.".to_owned(),
+            )
+        })
     }
 }
 
@@ -742,7 +763,7 @@ impl State {
                     self.confirm = None;
                 }
                 self.reload_loadout();
-                self.toast(Toast::info("Chips are on"));
+                self.toast(Toast::done("Chips are on"));
             }
             Err(f) => self.fail(f),
         }
@@ -945,7 +966,7 @@ impl State {
     pub fn push_toast(&mut self, title: String, detail: Option<String>, undo: Option<String>) {
         let mut toast = match undo {
             Some(name) => Toast::undo(title, chip_undo(name)),
-            None => Toast::info(title),
+            None => Toast::done(title),
         };
         if let Some(d) = detail {
             toast = toast.detail(d);

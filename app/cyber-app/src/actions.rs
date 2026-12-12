@@ -18,7 +18,8 @@ use crate::ui::ty;
 
 const DETAIL_CHARS: usize = 220;
 const RULE_CHARS: usize = 260;
-const TITLE_CHARS: usize = 60;
+const HEADING_CHARS: usize = 90;
+const TOAST_CHARS: usize = 90;
 const SHEET_WIDTH: f32 = 720.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,8 +156,7 @@ impl State {
     }
 
     pub fn open_checks(&mut self, trigger: &str, hooks_first: bool) {
-        if let Some(why) = self.person.why_not_to("Running the checks") {
-            self.toast(Toast::info(why));
+        if self.refuse() {
             return;
         }
         self.acts.sheet = Some(Sheet::Checks {
@@ -192,8 +192,7 @@ impl State {
     }
 
     pub fn set_up_hooks(&mut self) -> bool {
-        if let Some(why) = self.person.why_not_to("Setting up hooks") {
-            self.toast(Toast::info(why));
+        if self.refuse() {
             return false;
         }
         if self.acts.hooks_running {
@@ -228,7 +227,7 @@ impl State {
             self.acts.hooks_running = false;
             match result {
                 Ok(0) => self.toast(Toast::info("Hooks were already set up")),
-                Ok(n) => self.toast(Toast::info(if n == 1 {
+                Ok(n) => self.toast(Toast::done(if n == 1 {
                     "Set up hooks in 1 file".to_owned()
                 } else {
                     format!("Set up hooks in {n} files")
@@ -258,13 +257,7 @@ impl State {
     }
 
     fn write_gate(&mut self) -> bool {
-        match self.person.why_not_to("Changing your rules") {
-            Some(why) => {
-                self.toast(Toast::info(why));
-                false
-            }
-            None => true,
-        }
+        !self.refuse()
     }
 
     fn write_config(&mut self) -> Option<(Config, Option<Workspace>)> {
@@ -309,9 +302,12 @@ impl State {
                     .as_ref()
                     .and_then(|p| p.file_stem())
                     .map(|n| n.to_string_lossy().into_owned());
-                let said = match &note {
-                    Some(n) => format!("Added to your {n} note"),
-                    None => format!("Kept {}", short(&row.title, TITLE_CHARS)),
+                let (said, said_detail) = match &note {
+                    Some(n) => (
+                        format!("Added to your {n} note"),
+                        short(&row.title, TOAST_CHARS),
+                    ),
+                    None => ("Rule kept".to_owned(), short(&row.title, TOAST_CHARS)),
                 };
                 let (undo_id, undo_receipt) = (id.to_owned(), receipt.clone());
                 self.patch_rules(|r| {
@@ -319,12 +315,15 @@ impl State {
                         r.put_kept(taken, receipt, now);
                     }
                 });
-                self.toast(Toast::undo(
-                    said,
-                    Undo::now(move |s: &mut State| {
-                        s.undo_keep(&undo_id, &undo_receipt, note.as_deref(), restore_by_id);
-                    }),
-                ));
+                self.toast(
+                    Toast::undo(
+                        said,
+                        Undo::now(move |s: &mut State| {
+                            s.undo_keep(&undo_id, &undo_receipt, note.as_deref(), restore_by_id);
+                        }),
+                    )
+                    .detail(said_detail),
+                );
                 self.reload();
             }
             Err(e) => {
@@ -345,7 +344,7 @@ impl State {
             return;
         };
         let Some(lesson) = find(&self.home, id) else {
-            self.toast(Toast::info(UNDO_REFUSED));
+            self.toast(Toast::refused(UNDO_REFUSED));
             return;
         };
         let same_keep = lesson.status == LessonStatus::Kept
@@ -354,7 +353,7 @@ impl State {
                 .as_ref()
                 .is_some_and(|k| k.receipt.to_string() == receipt);
         if !same_keep {
-            self.toast(Toast::info(UNDO_REFUSED));
+            self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
         let now = OffsetDateTime::now_utc();
@@ -372,15 +371,15 @@ impl State {
                         r.put_waiting(taken);
                     }
                 });
-                self.toast(Toast::info("Put back in waiting"));
+                self.toast(Toast::done("Put back in waiting"));
             }
             Err(why) => {
                 self.patch_rules(|r| {
                     r.take_kept(id);
                 });
                 let title = match note {
-                    Some(n) => format!("Taken out of the {n} note, but still dismissed"),
-                    None => "Taken back out, but still dismissed".to_owned(),
+                    Some(n) => format!("Taken out of the {n} note"),
+                    None => "Taken back out".to_owned(),
                 };
                 let id = id.to_owned();
                 self.toast(
@@ -390,7 +389,8 @@ impl State {
                             s.restore_rule(&id, restore_by_id);
                         })),
                     )
-                    .titled(title),
+                    .titled(title)
+                    .detail("It is still dismissed. Try again puts it back in waiting."),
                 );
             }
         }
@@ -405,7 +405,7 @@ impl State {
             return;
         };
         match restore(&cfg, id, OffsetDateTime::now_utc()) {
-            Ok(()) => self.toast(Toast::info("Put back in waiting")),
+            Ok(()) => self.toast(Toast::done("Put back in waiting")),
             Err(why) => {
                 let id = id.to_owned();
                 self.toast(
@@ -441,10 +441,13 @@ impl State {
                 self.patch_rules(|r| {
                     r.take_waiting(&undo_id);
                 });
-                self.toast(Toast::undo(
-                    format!("Dismissed {}", short(&row.title, TITLE_CHARS)),
-                    Undo::now(move |s: &mut State| s.undo_dismiss(&undo_id, stamp)),
-                ));
+                self.toast(
+                    Toast::undo(
+                        "Rule dismissed",
+                        Undo::now(move |s: &mut State| s.undo_dismiss(&undo_id, stamp)),
+                    )
+                    .detail(short(&row.title, TOAST_CHARS)),
+                );
                 self.reload();
             }
             Err(e) => {
@@ -466,7 +469,7 @@ impl State {
         let unchanged = find(&self.home, id)
             .is_some_and(|l| l.status == LessonStatus::Dismissed && l.updated == stamp);
         if !unchanged {
-            self.toast(Toast::info(UNDO_REFUSED));
+            self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
         self.restore_rule(id, restore_by_id);
@@ -644,42 +647,45 @@ fn rules_body(t: &Tokens, s: &State) -> El {
 fn rule_row(t: &Tokens, r: &RuleRow) -> El {
     let key = format!("rule/{}", r.id);
     let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
-    let body = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(space::XS)
-        .child(
-            text(short(&r.title, 120))
-                .font(ty::HEADING)
-                .color(t.text)
-                .w_full()
-                .wrap(),
-        )
-        .child(
-            text(short(&r.rule, RULE_CHARS))
+    let (heading, rest) = r.heading_and_rest(HEADING_CHARS);
+    let mut body = col().grow(1.0).min_w(0.0).gap(space::XS).child(
+        text(heading)
+            .key(format!("{key}/title"))
+            .font(ty::HEADING)
+            .color(t.text)
+            .w_full()
+            .wrap(),
+    );
+    if let Some(rest) = rest {
+        body = body.child(
+            text(short(&rest, RULE_CHARS))
+                .key(format!("{key}/body"))
                 .font(ty::BODY)
                 .color(t.muted)
                 .w_full()
                 .wrap(),
-        )
-        .child(
-            text(r.origin.clone())
-                .font(ty::BODY)
-                .color(t.faint)
-                .w_full()
-                .wrap(),
         );
+    }
+    let body = body.child(
+        text(r.origin.clone())
+            .font(ty::BODY)
+            .color(t.faint)
+            .w_full()
+            .wrap(),
+    );
     let buttons = row()
         .gap(space::S)
         .child(
             Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
                 .compact()
+                .writes()
                 .build()
                 .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
         )
         .child(
             Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
                 .compact()
+                .writes()
                 .build()
                 .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
         );

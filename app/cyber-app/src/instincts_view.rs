@@ -421,15 +421,22 @@ fn skill_row(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: boo
             let profile = r.profile.clone().unwrap_or_default();
             let mut widths = vec![space::SKILL_SWITCH];
             let mut control = row().gap(space::S).center_y();
-            if person.is_none() && d.instincts.undo_for(&profile, &r.name, *on) {
+            if d.instincts.undo_for(&profile, &r.name, *on) {
                 let undo_profile = profile.clone();
-                control = control.child(
+                let mut undo =
                     Button::new(t, format!("{key}/undo"), Label::words("Undo"), Tier::Quiet)
-                        .compact()
-                        .build()
-                        .label(format!("Undo the last switch of {}", r.name))
-                        .on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile)),
-                );
+                        .compact();
+                if let Some(why) = &person {
+                    undo = undo.because(why.clone());
+                }
+                let undo = undo
+                    .build()
+                    .label(format!("Undo the last switch of {}", r.name));
+                control = control.child(if person.is_none() {
+                    undo.on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile))
+                } else {
+                    undo
+                });
                 widths.push(button_width("Undo", Size::Compact) + space::S);
             }
             let (name, on) = (r.name.clone(), *on);

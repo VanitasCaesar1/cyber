@@ -65,6 +65,20 @@ pub enum ActionKind {
     TryAgain,
 }
 
+impl ActionKind {
+    pub fn writes(self) -> bool {
+        matches!(
+            self,
+            ActionKind::RunNow
+                | ActionKind::RunAgain
+                | ActionKind::ShowChecks
+                | ActionKind::SetUpHooks
+                | ActionKind::CheckHooks
+                | ActionKind::SetUpCyber
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
     pub label: &'static str,
@@ -430,6 +444,9 @@ fn action_press(action: &Action, mut b: Button) -> El {
     }
     if let Some(tip) = &action.tooltip {
         b = b.tip(tip.clone());
+    }
+    if kind.writes() {
+        b = b.writes();
     }
     b.build()
         .on_press(move |s: &mut crate::State, tx: &mut rune::Tx| s.run_action(kind, tx))

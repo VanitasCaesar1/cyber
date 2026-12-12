@@ -379,7 +379,7 @@ impl State {
                 });
                 self.toast(crate::ui::toast::Toast::undo(title, entry).detail(detail));
             }
-            None => self.toast(crate::ui::toast::Toast::info(title).detail(detail)),
+            None => self.toast(crate::ui::toast::Toast::done(title).detail(detail)),
         }
     }
 }

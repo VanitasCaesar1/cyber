@@ -1400,6 +1400,7 @@ fn miss_row(t: &Tokens, m: &MissRow) -> El {
                 Tier::Quiet,
             )
             .compact()
+            .writes()
             .build()
             .on_press(move |s: &mut State, tx: &mut Tx| s.run_action(kind, tx)),
         );
@@ -1437,12 +1438,14 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
         .child(
             Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
                 .compact()
+                .writes()
                 .build()
                 .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
         )
         .child(
             Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
                 .compact()
+                .writes()
                 .build()
                 .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
         )
@@ -1544,6 +1547,7 @@ fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
     if (st.error.is_some() || st.headline == Headline::NotWorking) && !shows_checks {
         buttons = buttons.child(
             Button::new(t, "home/status/checks", "Show checks", Tier::Quiet)
+                .writes()
                 .build()
                 .on_press(|s: &mut State, tx: &mut Tx| s.run_action(ActionKind::ShowChecks, tx)),
         );
@@ -1914,8 +1918,11 @@ fn need_card(t: &Tokens, need: &Need) -> El {
         NeedAction::CheckHooks => ("Check hooks", Some(ActionKind::CheckHooks)),
     };
     let trigger = format!("{key}/act");
-    let button = Button::new(t, trigger.clone(), label, Tier::Secondary)
-        .compact()
+    let mut button = Button::new(t, trigger.clone(), label, Tier::Secondary).compact();
+    if kind.is_some() {
+        button = button.writes();
+    }
+    let button = button
         .build()
         .on_press(move |s: &mut State, tx: &mut Tx| match kind {
             Some(kind) => s.run_action(kind, tx),

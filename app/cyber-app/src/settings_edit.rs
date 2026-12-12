@@ -165,8 +165,7 @@ impl State {
     }
 
     pub fn press_login(&mut self) {
-        if let Some(why) = self.person.why_not_to("Changing Open at login") {
-            self.toast(Toast::info(why));
+        if self.refuse() {
             return;
         }
         if let Some(next) = self.login.sw.press() {
@@ -288,7 +287,7 @@ impl State {
     pub fn land_schedule(&mut self, outcome: &run::Outcome) {
         if outcome.succeeded {
             self.schedule.failed = None;
-            self.toast(Toast::info("The schedule is installed"));
+            self.toast(Toast::done("The schedule is installed"));
             return;
         }
         self.schedule.failed = Some(outcome.details());

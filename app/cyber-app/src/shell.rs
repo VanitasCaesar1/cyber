@@ -47,6 +47,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     );
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
+    crate::ui::button::set_writes_off(s.person.notice());
     cx.help_look(crate::ui::console::help_look(&t, cx.is_reduced_motion()));
     cx.tab_into_view();
     if s.section == Section::Loadout
@@ -101,6 +102,9 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                     None
                 },
             ))
+            .children(s.person.notice().map(|why| {
+                crate::ui::state::notice(&t, "chrome/agent-notice", Tone::Warn, &why, None)
+            }))
             .child(
                 el().key("body")
                     .w_full()
