@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The site's tab icon matches the app icon.** The page icon is now the whole Cyber mark in white with its die lit green, the app icon's flat drawing, in place of the 16-pixel cut that read as an older logo. It shows on the website, the docs and the registry pages ([design](docs/designs/cyber-mark.md#the-page-icon)).
+
 ### Added
 
 - **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.

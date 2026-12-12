@@ -1367,10 +1367,14 @@ mod tests {
     #[test]
     fn the_icon_is_the_page_icon() {
         assert!(ICON_SVG.starts_with("<svg"));
-        assert!(ICON_SVG.contains("viewBox=\"0 0 16 16\""));
-        assert!(ICON_SVG.contains("fill=\"#141414\""));
+        assert!(ICON_SVG.contains("viewBox=\"0 0 64 64\""));
         assert!(ICON_SVG.contains("aria-label=\"Cyber\""));
         assert!(ICON_SVG.contains("fill=\"#F4F4F4\""));
+        assert!(ICON_SVG.contains("fill=\"#79DC62\""), "the die, lit green");
+        assert!(
+            ICON_SVG.contains("M24 14H54V22H26V42H54V50H24L18 44V20Z"),
+            "the whole mark, not the 16-pixel cut"
+        );
         assert!(!ICON_SVG.contains("#1E2A4A"), "the old ink-blue icon");
         assert!(
             !ICON_SVG.contains("M2167") && !MARK_SVG.contains("M2167"),
