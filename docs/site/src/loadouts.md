@@ -9,8 +9,9 @@ This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/
 - `loadout_defaults` in `config.toml` says which loadout a folder or profile should use ([configuration](configuration.md)).
 - `cyber claude --loadout web` starts Claude Code with a loadout, and `cyber loadout check` confirms it took ([below](#starting-an-agent-with-a-loadout)).
 - `cyber doctor` names a loadout or an instinct that can't be read.
+- `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists none yet, so there is nothing to install.
 
-What doesn't exist yet: `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
+What doesn't exist yet: the maintainers' first loadouts, and the launcher's way of giving an installed loadout's skills to Claude Code (both come later in 1.2.1); `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
 
 ## Where the files go
 
@@ -172,3 +173,31 @@ protocol = "CYBER_V1"
 description = "Releases and operations."
 instincts = ["release"]
 ```
+
+## First-party loadouts
+
+The maintainers will assemble a few loadouts of their own, one per common kind of work, and carry them inside each release of Cyber ([the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/installed-loadouts.md)). This release carries the way to install one, and its list is empty, so `cyber add web` says `no first-party loadout named web; this build lists no first-party loadouts` and writes nothing.
+
+```sh
+cyber add web
+cyber loadout list
+cyber loadout show web
+cyber loadout remove web
+```
+
+`cyber add <name>` works in any folder, with no workspace. Cyber installs a loadout only after every one of these, in order, and writes nothing until the last:
+
+1. It finds the name in the list built into the release, and refuses it if you have your own `loadouts/<name>.toml`.
+2. It rebuilds the loadout from the files in the binary and checks that its hash is the one the list gives and that the binary carries the maintainers' review of exactly that content.
+3. It scans every file for text that looks like an instruction to an agent, a URL, a shell command, an encoded blob or a credential path. A hit doesn't stop the install; it goes to the review and to you.
+4. It sends the loadout's files, the hits and, on an update, the diff to your review runner for a review in a fresh context. It prints the size and the runner first. With no runner set up, it stops.
+5. It shows you every file with its size and a number, every skill's full description, every front-matter key it dropped, every flagged line, and the full text of every file that isn't Markdown or plain text. Type a file's number to read it. Type the loadout's name to install it. Anything else asks again, and end of input is a refusal. It never asks without a terminal, and never when an agent runs it.
+6. It writes the **installed form** to `installed/loadouts/<name>/` in your home, read-only (files `0444`, folders `0555`), with a receipt, `origin.json`, that records the files' hashes, the review and where the loadout came from. The write goes through a temporary folder and a swap, so an interrupted install is repaired by the next `cyber add`.
+
+Each installed `SKILL.md` is rewritten by Cyber from three values it parsed, the skill's `name`, `description` and `license`; `allowed-tools`, `hooks` and any other key are dropped, and the approval screen lists them. Nothing is written into an agent's skill folder, and Cyber fetches nothing: the only traffic is the review's model run.
+
+**Updating.** When a new release carries a different version of an installed loadout, `cyber doctor` says `installed loadout web differs from cyber <version>'s; cyber add web updates it`. `cyber add web` then runs the steps again, shows the diff against the installed copy, and swaps the folder when you approve. It does the same for a copy that was edited on disk, and says `web is up to date` when nothing differs. A loadout a release withdraws is the first row in `cyber doctor`, with the reason.
+
+**Removing.** `cyber loadout remove web` asks, then deletes the folder.
+
+**Not yet.** Nothing starts an agent with an installed loadout yet: `cyber claude --loadout web` doesn't know installed loadouts until a later step, and the guard doesn't yet treat a session with installed skills any harder than any other. Don't install one for use until both are in [the changelog](https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md).

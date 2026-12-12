@@ -1,6 +1,6 @@
 mod frontmatter;
 mod index;
-mod text;
+pub(crate) mod text;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -439,6 +439,42 @@ pub fn review_date(at: OffsetDateTime) -> String {
     )
 }
 
+fn is_listing_review(review: &PackReview, name: &str, index: &Index) -> bool {
+    review.reviewer == LOADOUT_REVIEWER_NAME
+        && review.verdict == Verdict::Confirm
+        && review.source == format!("cyber:loadouts/{name}")
+        && index.personas.contains(&review.persona_hash)
+}
+
+pub fn embedded_reviews<P: AsRef<str>, B: AsRef<[u8]>>(files: &[(P, B)]) -> Vec<PackReview> {
+    files
+        .iter()
+        .filter(|(path, _)| {
+            let parts: Vec<&str> = path.as_ref().split('/').collect();
+            matches!(parts.as_slice(), [REVIEWS_DIR, file] if file.ends_with(".json"))
+        })
+        .filter_map(|(_, bytes)| decode::<PackReview>(bytes.as_ref()).ok())
+        .collect()
+}
+
+pub fn listing_review<'a>(
+    name: &str,
+    hash: &str,
+    reviews: &'a [PackReview],
+    index: &Index,
+) -> Option<&'a PackReview> {
+    let same: Vec<&PackReview> = reviews
+        .iter()
+        .filter(|r| r.pack == name && r.pack_hash == hash)
+        .collect();
+    if same.iter().any(|r| r.verdict == Verdict::Reject) {
+        return None;
+    }
+    same.into_iter()
+        .filter(|r| is_listing_review(r, name, index))
+        .max_by_key(|r| r.at)
+}
+
 fn review_problems(
     listing: &Listing,
     hash: &str,
@@ -462,16 +498,7 @@ fn review_problems(
         problems.push(format!("{name}: no review of this content"));
         return;
     }
-    let confirming: Vec<&&PackReview> = same
-        .iter()
-        .filter(|r| {
-            r.reviewer == LOADOUT_REVIEWER_NAME
-                && r.verdict == Verdict::Confirm
-                && r.source == format!("cyber:loadouts/{name}")
-                && index.personas.contains(&r.persona_hash)
-        })
-        .collect();
-    let Some(latest) = confirming.into_iter().max_by_key(|r| r.at) else {
+    let Some(latest) = listing_review(name, hash, reviews, index) else {
         problems.push(format!(
             "{name}: no confirming review of this content by a persona in index.toml"
         ));

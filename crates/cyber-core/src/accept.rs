@@ -427,6 +427,13 @@ pub enum Action {
         before: Option<crate::skills::SkillValue>,
         after: Option<crate::skills::SkillValue>,
     },
+    LoadoutInstall {
+        name: String,
+        hash: String,
+    },
+    LoadoutRemove {
+        name: String,
+    },
 }
 
 impl Action {
@@ -437,6 +444,8 @@ impl Action {
             Action::ChipUndo { .. } => "cyber chip undo",
             Action::SkillSet { .. } => "cyber skills set",
             Action::SkillUndo { .. } => "cyber skills undo",
+            Action::LoadoutInstall { .. } => "cyber add",
+            Action::LoadoutRemove { .. } => "cyber loadout remove",
         }
     }
 }
@@ -536,9 +545,11 @@ mod tests {
         assert_eq!(
             callers(call, &["crates"]),
             [
+                "crates/cyber/src/cmd/add_loadout.rs",
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
+                "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/skills.rs",
                 "crates/cyber/src/cmd/skills.rs"
             ],
@@ -618,6 +629,15 @@ mod tests {
         };
         let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
         assert!(why.starts_with("cyber skills undo "), "{why}");
+        let install = Action::LoadoutInstall {
+            name: "web".into(),
+            hash: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(install).unwrap_err();
+        assert!(why.starts_with("cyber add "), "{why}");
+        let remove = Action::LoadoutRemove { name: "web".into() };
+        let why = PersonConfirmed::terminal_yes(remove).unwrap_err();
+        assert!(why.starts_with("cyber loadout remove "), "{why}");
     }
 
     #[test]

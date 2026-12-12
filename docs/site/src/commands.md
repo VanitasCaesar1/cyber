@@ -32,7 +32,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`brief`](#cyber-brief) | The start block for a new agent on a task |
 | [`chip`](#cyber-chip) | List your chips, show one, turn chips on, or write or undo one |
 | [`skills`](#cyber-skills) | List the skills your agents have installed, measure what they cost, and turn a Claude Code skill on or off |
-| [`loadout`](#cyber-loadout) | List your loadouts and instincts, show what a loadout keeps and hides, and check a session's skills against it |
+| [`loadout`](#cyber-loadout) | List your loadouts and instincts and the first-party loadouts, show what a loadout keeps and hides, remove an installed one, and check a session's skills against it |
 | [`claude`](#cyber-claude-and-cyber-codex) | Start Claude Code with a loadout's personal skills on and the rest hidden for this run |
 | [`codex`](#cyber-claude-and-cyber-codex) | Start Codex the same way (from 1.2.2; before that it starts Codex unchanged and says so) |
 
@@ -52,7 +52,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 
 | Command | What it does |
 |---|---|
-| [`add`](#cyber-add) | Add a pack from a path or git, after a review |
+| [`add`](#cyber-add) | Install a first-party loadout by name, or add a pack from a path or git, after a review |
 | [`packs`](#cyber-packs) | Check, test, list, diff, update and remove packs |
 
 **Setup and checks**
@@ -310,9 +310,12 @@ The bytes are the name and the description as written in each `SKILL.md`, counte
 cyber loadout list [--json]
 cyber loadout show <name> [--agent claude|codex] [--profile <name>] [--json]
 cyber loadout check <session> [--json]
+cyber loadout remove <name>
 ```
 
-Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. The three commands read files and write nothing; [`cyber claude` and `cyber codex`](#cyber-claude-and-cyber-codex) start an agent with a loadout.
+Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. `list`, `show` and `check` read files and write nothing; `remove` is for you, at a terminal ([below](#removing-an-installed-loadout)); [`cyber claude` and `cyber codex`](#cyber-claude-and-cyber-codex) start an agent with a loadout.
+
+`loadout list` also lists the [first-party loadouts](loadouts.md#first-party-loadouts) built into this release, in the order the maintainers list them, under `First-party loadouts`: each is `installed` or `available`, with its skill count, the bytes of its skills' names and descriptions, its agents and the date of its review. An installed one that is withdrawn, behind this release or changed on disk has a `problem:` line. In `--json`, each personal loadout gains `"installed": null`, and each first-party one is `{"name", "path", "problem", "state", "installed", "description", "skills", "bytes", "agents", "reviewed"}` with `state` `installed` or `available` and `installed` null or `{"hash", "version"}`.
 
 `loadout list` prints the loadouts, then the instincts, each as its name, its description, and the instincts it names or the skills it holds. A file that can't be used says why on the line under it (`problem: instinct "frontend" not found`, a key it shouldn't have, a `protocol` other than `CYBER_V1`, a name that isn't `[a-z][a-z0-9-]{0,31}`, or a reserved name: `loadouts/none.toml`, and `always` named in a loadout's `instincts`). A loadout also has a problem when an instinct it names, or the `always` instinct, can't be read. Only files ending in `.toml` count; dotfiles and folders are passed over. With neither folder it prints `no loadouts or instincts yet` and where to write them. `--json` prints one object, `{"v": 1, "loadouts": […], "instincts": […]}`, each an array of `{"name", "path", "problem"}` with `problem` a string or null.
 
@@ -338,6 +341,12 @@ listed 31 skills; the loadout keeps 23 and hides 171
 ```
 
 The exit code is 0 for `pass`, 1 for `mismatch` (it names the skills listed but hidden by the loadout, and the kept ones that weren't listed) and 2 when the check can't be made: the listing can't be read (a transcript shape Cyber doesn't know is never passed), the session has no loadout in the hook log, or the loadout or profile can't be read now. When the loadout's files or the skills changed since the session, the hash Cyber computes today differs from the one the hook logged, and `check` says it compared with today's list. `--json` prints `{"v": 1, "session", "agent", "loadout", "expected_hash", "listed", "unexpected", "absent", "result"}`, with `result` one of `pass`, `mismatch` and `unreadable`.
+
+`loadout show <name>` for an installed first-party loadout prints its instincts and skills and whether the installed copy is current, and does not resolve it for an agent: nothing delivers an installed loadout's skills to a session yet. A name that is a first-party loadout but is not installed says `cyber add <name>` installs it. With `--json` it prints `{"v": 1, "loadout", "state", "installed", "status", "problem", "description", "instincts", "skills", "bytes", "agents", "reviewed"}`, with `status` one of `current`, `behind`, `withdrawn`, `not-listed` and `broken`. `show` for one of your own loadouts gains `"installed"`, null unless an installed loadout has the same name.
+
+### Removing an installed loadout
+
+`loadout remove <name>` deletes `installed/loadouts/<name>/` in your home and nothing else. It refuses an agent's marker and a missing terminal, asks `[y/N]`, and adds a line to the write log.
 
 ## cyber claude and cyber codex
 
@@ -385,10 +394,13 @@ If the notes folder does not exist, `init` creates it (`created <dir>/ (it did n
 ## cyber add
 
 ```text
+cyber add <name>
 cyber add <source> [--registry <index.json>] [--dry-run]
 ```
 
-Copies a pack into `.cyber/packs/<name>/` after checking it and having it reviewed in a fresh context. `<source>` is a path (`./dir`, `../dir`, `/dir`, `~/dir`) or an https git URL, `https://host/repo[//dir][@ref]`, or the name of a pack listed in a registry index.
+A bare name without `--registry` installs the [first-party loadout](loadouts.md#first-party-loadouts) of that name; it works in any folder and needs no workspace. `--dry-run` is refused with it (`--dry-run is for packs`). Everything below is for a pack.
+
+Copies a pack into `.cyber/packs/<name>/` after checking it and having it reviewed in a fresh context. `<source>` is a path (`./dir`, `../dir`, `/dir`, `~/dir`) or an https git URL, `https://host/repo[//dir][@ref]`, or the name of a pack listed in a registry index. A path or URL whose tree holds a `loadout.toml` is refused: loadouts come only from the list built into Cyber.
 
 | Flag | Meaning |
 |---|---|
