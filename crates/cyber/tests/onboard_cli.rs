@@ -388,6 +388,54 @@ fn a_stdin_line_that_is_not_a_choice_is_ignored_and_said_so() {
     assert_eq!(rig.sessions().len(), 3);
 }
 
+fn files_under(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(dir: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if !name.ends_with("-wal") && !name.ends_with("-shm") {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(root, &mut out);
+    out
+}
+
+#[test]
+fn draft_estimate_leaves_the_home_exactly_as_it_was() {
+    let rig = Rig::new();
+    rig.read_all();
+    fs::write(rig.cyber_home().join("rollup.pending"), "").unwrap();
+    let before = files_under(&rig.cyber_home());
+    let estimate = rig.json(&["onboard", "draft", "--estimate"]);
+    assert_eq!(estimate.code, Some(0));
+    assert_eq!(files_under(&rig.cyber_home()), before);
+}
+
+#[test]
+fn draft_estimate_names_the_runner_the_lessons_role_runs() {
+    let rig = Rig::new();
+    rig.read_all();
+    let config = rig.cyber_home().join("config.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str(
+        "\n[runners.only]\npreset = \"command\"\nargv = [\"claude\", \"--print\", \"{system_prompt}\"]\nreply = \"stdout\"\ndata_domain = \"local\"\n",
+    );
+    fs::write(&config, &text).unwrap();
+    let estimate = rig.json(&["onboard", "draft", "--estimate"]);
+    assert_eq!(estimate.code, Some(0), "{}", estimate.stdout);
+    let line = estimate.event("estimate").unwrap();
+    assert_eq!(
+        line["command"],
+        json!(["claude", "--print", "{system_prompt}"])
+    );
+    assert_eq!(line["model"]["looked_for"], json!(["claude"]));
+}
+
 #[test]
 fn draft_refuses_a_wrong_calls_and_streams_with_the_fake_model() {
     let rig = Rig::new();

@@ -193,6 +193,68 @@ fn status_of(home: &Path, id: ulid::Ulid) -> LessonStatus {
     lessons::get(home, id).unwrap().status
 }
 
+fn snapshot(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy();
+            !name.ends_with("-wal") && !name.ends_with("-shm")
+        })
+        .map(|e| {
+            let bytes = fs::read(e.path()).unwrap();
+            (e.path().to_path_buf(), bytes)
+        })
+        .collect()
+}
+
+#[test]
+fn the_preview_writes_nothing_and_estimates_what_prepare_does() {
+    let fake = Fake::new();
+    fake.history(PNPM);
+    let marker = fake.home().join(crate::ingest::ROLLUP_PENDING);
+    crate::ingest::mark_rollup_pending(&marker);
+    assert!(marker.exists());
+    fs::remove_file(fake.home().join("rollup.sqlite")).ok();
+    let before = snapshot(fake.home());
+    let preview = Plan::preview(fake.cfg(), None).unwrap();
+    assert_eq!(snapshot(fake.home()), before);
+    assert!(marker.exists());
+    assert!(!fake.home().join("rollup.sqlite").exists());
+    let prepared = Plan::prepare(fake.cfg(), None).unwrap();
+    assert!(!marker.exists());
+    assert_eq!(preview.estimate(), prepared.estimate());
+    assert_eq!(preview.estimate().calls, 3);
+    let again = snapshot(fake.home());
+    let second = Plan::preview(fake.cfg(), None).unwrap();
+    assert_eq!(snapshot(fake.home()), again);
+    assert_eq!(second.estimate(), prepared.estimate());
+}
+
+#[test]
+fn the_estimate_names_the_command_the_lessons_role_runs() {
+    let fake = Fake::new();
+    fake.history(PNPM);
+    let mut cfg = fake.cfg().clone();
+    cfg.model_command = crate::config::default_model_command();
+    cfg.runners = toml::from_str(
+        "[a]\npreset = \"command\"\nargv = [\"lessons-model\", \"{system_prompt}\"]\nreply = \"stdout\"\ndata_domain = \"local\"\n\
+         [b]\npreset = \"command\"\nargv = [\"other-model\", \"{system_prompt}\"]\nreply = \"stdout\"\ndata_domain = \"local\"\n",
+    )
+    .unwrap();
+    cfg.roles = toml::from_str("default = \"b\"\nlessons = \"a\"\n").unwrap();
+    let plan = Plan::preview(&cfg, None).unwrap();
+    assert_eq!(
+        plan.estimate().command,
+        ["lessons-model", "{system_prompt}"].map(String::from)
+    );
+    assert_eq!(
+        crate::onboard::model_check(&cfg).looked_for[0],
+        plan.estimate().command[0]
+    );
+}
+
 #[test]
 fn the_estimate_names_the_groups_and_the_calls_and_makes_no_call() {
     let fake = Fake::new();
