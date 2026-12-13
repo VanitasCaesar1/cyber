@@ -2,7 +2,7 @@
 
 The desktop app designed in [`docs/designs/desktop.md`](../docs/designs/desktop.md): a window over Cyber's files, built on [Rune](https://github.com/anomalyco/rune), a Rust UI framework (MIT, pre-release).
 
-**Status: a first window, Home, Search, the Loadout and Settings.** The window opens with its top bar and Home, drawn from a Cyber home it reads (`$CYBER_HOME`, else `~/.cyber`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule, the home, and the page "Instincts, chips and skills": each agent's base, the holdout, the chips and their defaults, and every installed skill, with a switch on Claude Code's personal ones that goes through the same two functions `cyber skills set` and `cyber skills undo` call, behind the same confirmation sheet and only for a `claude` that says 2.1.129 or later. The Loadout lists the chips folder, edits a chip in its own text field, and saves and undoes it through the same two functions `cyber chip write` and `cyber chip undo` call, behind a confirmation sheet whose confirm button is not the default; New chip starts one, and each chip's mark (one of eight shapes and its letter) comes from its name alone. Memory and Welcome come after. Everything else only reads: a button that would change something copies the command that does it.
+**Status: a first window, Home, Search, the Chips section and Settings.** The window opens with its top bar and Home, drawn from a Cyber home it reads (`$CYBER_HOME`, else `~/.cyber`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule, the home, and the page "Session start and skills": each agent's base, the holdout, the chips and their defaults, and every installed skill, with a switch on Claude Code's personal ones that goes through the same two functions `cyber skills set` and `cyber skills undo` call, behind the same confirmation sheet and only for a `claude` that says 2.1.129 or later. The Chips section lists the chips folder, edits a chip in its own text field, and saves and undoes it through the same two functions `cyber chip write` and `cyber chip undo` call, behind a confirmation sheet whose confirm button is not the default; New chip starts one, and each chip's mark (one of eight shapes and its letter) comes from its name alone. Memory and Welcome come after. Everything else only reads: a button that would change something copies the command that does it.
 
 It is its own Cargo workspace, so the engine's build, lockfile and CI never compile Rune. macOS only in 1.0.
 
@@ -47,7 +47,7 @@ To bump it (its own pull request, at most once per minor release, and the headle
 
 Rune's default features include audio and video decoding (MPL-2.0 crates). The app turns them off and keeps the Metal back end, the accessibility tree, PNG, SVG and the headless tooling, so `deny.toml` allows only the licences the root one does.
 
-## What the Loadout's editor checked against Rune
+## What the Chips editor checked against Rune
 
 `desktop.md` asks the check of Rune's text input before the editor is built. The chip editor is `rune::text_input`, and it needed no fallback:
 
@@ -58,7 +58,7 @@ Rune's default features include audio and video decoding (MPL-2.0 crates). The a
 | The system's text undo | `TextEdit` keeps its own history, so ⌘Z inside the field undoes typing; the screen has no ⌘Z for chips (decision 8). A test presses ⌘Z in the field |
 | Monospace | `ty::MONO` is Geist Mono, shipped in the binary |
 
-The read-only fallback the design names (the chip's size and state with **Open in editor**, writing nothing) is still the view for a chip the editor can't hold: over 64 KiB (`chips::read_for_edit` refuses it), a link or other file that is not a plain one, and a name no prompt can use. It is also what the Loadout shows while a home is unreadable. `tests/loadout.rs` and `tests/loadout_edit.rs` keep it working.
+The read-only fallback the design names (the chip's size and state with **Open in editor**, writing nothing) is still the view for a chip the editor can't hold: over 64 KiB (`chips::read_for_edit` refuses it), a link or other file that is not a plain one, and a name no prompt can use. It is also what the Chips section shows while a home is unreadable. `tests/loadout.rs` and `tests/loadout_edit.rs` keep it working.
 
 Saving is the one person-only action the window makes. The confirm button's handler is the only code that calls `PersonConfirmed::sheet` (a test in `cyber-core` lists every caller), the app refuses it when it started with an agent marker (`CLAUDECODE`, Codex's, OpenCode's and the others in `accept.rs`) and in headless mode, and `app/clippy.toml` still bans every `std::fs` write, so the app's writes are `chips::write` and `chips::undo` and nothing else.
 
@@ -72,7 +72,7 @@ Saving is the one person-only action the window makes. The confirm button's hand
 | Tile title | Two uppercase lines; the accessible name is the sentence-case words (asserted in `tests/shell.rs`) |
 | Coverage field | One canvas of rounded rectangles, rings and lines. It is one `img` in the accessibility tree, so its dots are not individually inspectable; its name carries the report's sentence |
 | Dot-matrix numeral | One canvas, 5 × 7 dots a glyph. Digits, `.`, `%`, `K`, `B` so far |
-| Tick meter | One canvas of 32 ticks, lit and unlit, with a cursor tick past the whole (`console::Ticks::of`); its number is always beside it, so it is out of the accessibility tree. The Loadout's sockets and limit, the Settings chip table and Home's start block use it |
+| Tick meter | One canvas of 32 ticks, lit and unlit, with a cursor tick past the whole (`console::Ticks::of`); its number is always beside it, so it is out of the accessibility tree. The Chips section's sockets and limit, the Settings chip table and Home's start block use it |
 | Switch | The kit's `Switch` is a round pill, so the app draws its own square one (`console::square_switch`): a square track and knob and the word ON or OFF, in one element with the `switch` role and a checked state. A skill's switch and the auto-keep switch (on Home and in Settings) are this; the whole thing presses |
 | Section capsule | The kit's `SegmentedControl`, with its radio-group semantics |
 | Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `cyber-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |

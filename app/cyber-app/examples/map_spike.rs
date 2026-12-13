@@ -308,7 +308,7 @@ pub fn kit_view(t: &Tokens, s: &Spike, layer: &mut Vec<El>) -> El {
         .h_full()
         .gap(16.0)
         .child(
-            SegmentedControl::new(&["Home", "Loadout", "Settings"], Some(s.seg))
+            SegmentedControl::new(&["Home", "Chips", "Settings"], Some(s.seg))
                 .label("Sections")
                 .on_pick(|s: &mut Spike, i: usize, _tx: &mut Tx| s.seg = i)
                 .build(&kit)

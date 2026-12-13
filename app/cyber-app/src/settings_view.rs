@@ -52,7 +52,7 @@ impl Pane {
             Pane::Agents => "Agents",
             Pane::Learning => "Learning",
             Pane::Schedule => "Schedule",
-            Pane::Instincts => "Instincts, chips and skills",
+            Pane::Instincts => "Session start and skills",
             Pane::Advanced => "Advanced",
         }
     }

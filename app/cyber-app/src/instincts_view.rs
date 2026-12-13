@@ -136,7 +136,7 @@ fn instructions(t: &Tokens, d: &SettingsData) -> El {
 }
 
 fn open_loadout(t: &Tokens, key: &str) -> El {
-    Button::new(t, key, "Open Loadout", Tier::Secondary)
+    Button::new(t, key, "Open Chips", Tier::Secondary)
         .build()
         .on_press(|s: &mut State| s.section = Section::Loadout)
 }
@@ -166,7 +166,7 @@ fn chips(t: &Tokens, d: &SettingsData, loadout: Option<&Result<LoadoutData, AppE
         } else {
             (
                 "Chips are off",
-                "Turn them on in the Loadout to give sessions a chip.",
+                "Turn them on in Chips to give sessions a chip.",
             )
         };
         return out

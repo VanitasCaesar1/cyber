@@ -5,7 +5,7 @@
 *   **Date:** 2026-12-10
 *   **Written against:** `main` at 3ff21635
 *   **Release:** 1.0 for Claude Code's personal skills; 1.x for every other kind ([Per agent](#per-agent)).
-*   **Parent:** [desktop.md](desktop.md)'s Settings page [Instincts, chips and skills](desktop.md#instincts-chips-and-skills), and [cyber-1.0.md](cyber-1.0.md)'s security model, whose invariant 7 this design amends ([Security model](#security-model)). It reuses [chips.md](chips.md#writing-a-chip)'s `PersonConfirmed`, `util::write_atomic_unique` and write log.
+*   **Parent:** [desktop.md](desktop.md)'s Settings page [Session start and skills](desktop.md#session-start-and-skills), and [cyber-1.0.md](cyber-1.0.md)'s security model, whose invariant 7 this design amends ([Security model](#security-model)). It reuses [chips.md](chips.md#writing-a-chip)'s `PersonConfirmed`, `util::write_atomic_unique` and write log.
 *   **Terms:** as in [cyber 1.0's Terms](cyber-1.0.md#terms). A **skill** is a folder with a `SKILL.md` that an agent lists to its model and loads on demand. A **toggle** turns one skill on or off for one agent through that agent's own documented setting.
 
 **Revision.** A fresh-context review found that undo trusted a path in its record, that the amended invariant 7 left out writers that exist today, that the switch couldn't show all four of Claude Code's values, that nothing checked Claude Code's version, and that one alternative was rejected on an unlinked decision. This version settles each.
@@ -42,7 +42,7 @@ The path is narrow. It changes one key in one file, only when the person confirm
 | **Claude Code, plugin skill** | None per skill: "Plugin skills are not affected by `skillOverrides`." A whole plugin is turned off with `enabledPlugins` or `claude plugin disable <plugin>@<marketplace>` | The same page, and the settings reference's `enabledPlugins` entry | **Read-only.** The row shows Claude Code's command, with **Copy**. Turning a plugin off also turns off its hooks, agents and servers, so it is not a skill toggle |
 | **Codex, user skill** (`~/.agents/skills/<name>/SKILL.md`) | A `[[skills.config]]` entry in `~/.codex/config.toml` (`$CODEX_HOME/config.toml`) with one selector, `path = "<absolute path to SKILL.md>"`, and `enabled = false`; the last matching entry wins; "Restart Codex after changing the configuration" | Codex docs, [Enable or disable local Codex skills](https://developers.openai.com/codex/skills#enable-or-disable-local-codex-skills), read 2026-12-10 | **1.x** ([Codex, in 1.x](#codex-in-1x)). Read-only in 1.0 |
 | **OpenCode** | None outside permissions. A skill is hidden by a `skill` rule under `permissions`, or by `opencode/autoinvoke: false` or `disable-model-invocation: true` in the skill's own frontmatter | OpenCode docs, [Skills](https://opencode.ai/docs/skills/) (Frontmatter, Permissions), read 2026-12-10 | **Read-only.** The first is a permission rule, which cyber never writes; the second edits the skill folder, which cyber never does |
-| **Gemini CLI and the rest** | Not researched for 1.0 | — | Not listed in 1.0 ([desktop.md](desktop.md#instincts-chips-and-skills)) |
+| **Gemini CLI and the rest** | Not researched for 1.0 | — | Not listed in 1.0 ([desktop.md](desktop.md#session-start-and-skills)) |
 
 ### What the switch shows, and which name it uses
 
@@ -91,7 +91,7 @@ The path is narrow. It changes one key in one file, only when the person confirm
 
     When the write will reindent the file, a line says so. Only `y` writes. It never prints the rest of the file, which can hold an `env` block with tokens.
 *   **`cyber skills undo --agent claude-code [--profile <name>]`** puts back the value the last `cyber skills set` replaced in that profile's file. It reads the record and the file once, before the question, and asks the same kind of question: `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before cyber skills set on 10 Dec 2026 at 14:02? [y/N]`.
-*   **`cyber skills [--json]`** lists skills and their state; it is the read path [desktop.md](desktop.md#instincts-chips-and-skills) describes, and writes nothing.
+*   **`cyber skills [--json]`** lists skills and their state; it is the read path [desktop.md](desktop.md#session-start-and-skills) describes, and writes nothing.
 *   **In `cyber-core`:** `skills::set(target, name, value, expected, PersonConfirmed)` and `skills::undo(target, expected, PersonConfirmed)`, where `target` is an agent and a profile, `value` is `Off` or `On`, and `expected` is the settings file's bytes as read before the question (the app passes the bytes its page read). The CLI and the app call these and nothing else to write a toggle.
 
 ### Who may write: the person only
