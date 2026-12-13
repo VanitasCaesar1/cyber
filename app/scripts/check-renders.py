@@ -45,6 +45,58 @@ def keys(tree):
     return out
 
 
+STEPS = ("Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly")
+FOOT = 72
+
+
+def find(node, key):
+    if not isinstance(node, dict):
+        return None
+    if node.get("key") == key:
+        return node
+    for child in node.get("children", []):
+        hit = find(child, key)
+        if hit:
+            return hit
+    return None
+
+
+def welcome_frame(png, tree, size, scale):
+    """The frame every Welcome step shares: the step bar from Install on and never on Hello, the
+    footer fixed at 72 points across the window's foot with the resume line and the main button,
+    and the headline first in the words, on the same top line as the evidence."""
+    problems = []
+    root = tree.get("accessibility", {})
+    hello = png.name.startswith(("welcome-hello", "welcome-arriving"))
+    bar = find(root, "welcome/capsule")
+    if hello:
+        if bar:
+            problems.append(f"{png.name}: Hello shows the step bar")
+    elif not bar:
+        problems.append(f"{png.name}: no step bar (Setup steps)")
+    else:
+        got = tuple(c.get("name", "").split(",")[0] for c in bar.get("children", []))
+        if bar.get("name") != "Setup steps" or got != STEPS:
+            problems.append(f"{png.name}: the step bar names {got}")
+    foot = find(root, "welcome/foot")
+    if not foot:
+        problems.append(f"{png.name}: no footer")
+    elif [round(v) for v in foot["bounds"]] != [0, size[1] - FOOT, size[0], FOOT]:
+        problems.append(f"{png.name}: the footer is at {foot['bounds']}")
+    for key in ("welcome/primary", "welcome/resume"):
+        if not find(foot, key):
+            problems.append(f"{png.name}: no {key} in the footer")
+    headline = find(root, "welcome/headline")
+    panel = find(root, "welcome/evidence-panel")
+    if not headline or not panel:
+        problems.append(f"{png.name}: no headline or evidence panel")
+    elif round(headline["bounds"][1]) != round(panel["bounds"][1]):
+        problems.append(f"{png.name}: the words and the evidence start on different lines")
+    elif find(foot, "welcome/leave") is None and not png.name.startswith("welcome-keep"):
+        problems.append(f"{png.name}: no leave button in the footer")
+    return problems
+
+
 def main():
     out, scale, expected = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
     problems = []
@@ -74,7 +126,8 @@ def main():
                 "welcome-schedule": "Skip schedule",
             }
             leave = next((v for k, v in leaves.items() if png.name.startswith(k)), "Skip setup")
-            needs = ('"Setup steps"', f'"{leave}"')
+            needs = (f'"{leave}"', '"Quit any time. Cyber picks up here."')
+            problems += welcome_frame(png, tree, want, scale)
         elif png.name.startswith("search"):
             needs = ('"Search"',)
         elif png.name.startswith("home-checks"):

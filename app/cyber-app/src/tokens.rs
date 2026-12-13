@@ -304,7 +304,15 @@ pub mod space {
     pub const WINDOW: (f32, f32) = (1280.0, 760.0);
     pub const WINDOW_MIN: (f32, f32) = (880.0, 600.0);
     pub const WELCOME_COLUMN: f32 = 300.0;
-    pub const WELCOME_STEP_H: f32 = 24.0;
+    pub const WELCOME_MARGIN: f32 = 48.0;
+    pub const WELCOME_MARGIN_NARROW: f32 = 32.0;
+    pub const WELCOME_GUTTER: f32 = 24.0;
+    pub const WELCOME_WIDE: f32 = 1100.0;
+    pub const WELCOME_FOOT: f32 = 72.0;
+    pub const WELCOME_FACT_LABEL: f32 = 64.0;
+    pub const WELCOME_UNDERLINE: f32 = 2.0;
+    pub const WELCOME_PRIMARY_W: f32 = 156.0;
+    pub const WELCOME_LEAVE_W: f32 = 132.0;
     pub const WELCOME_TICK: f32 = 16.0;
     pub const WELCOME_DOT: f32 = 6.0;
     pub const WELCOME_ROW: f32 = 52.0;

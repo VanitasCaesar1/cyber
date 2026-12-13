@@ -14,7 +14,7 @@ use crate::ui::error::{AppError, ErrorCode};
 use crate::ui::toast::Toast;
 
 pub const CAPSULE: [&str; 7] = [
-    "Install", "Detect", "Index", "Draft", "Keep", "Deliver", "Schedule",
+    "Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -366,7 +366,7 @@ impl Welcome {
 
     pub fn announcement(&self) -> String {
         match self.step.capsule() {
-            Some(n) => format!("Step {} of {}, {}", n + 1, CAPSULE.len(), self.step.name()),
+            Some(n) => format!("Step {} of {}, {}", n + 1, CAPSULE.len(), CAPSULE[n]),
             None => "Welcome".to_owned(),
         }
     }
