@@ -449,13 +449,32 @@ fn each_case_that_cannot_apply_a_loadout_starts_the_agent_unchanged_with_its_rea
         "claude",
         &["--settings={}"],
     );
-    fails_open(
-        &w,
-        &["codex", "--loadout", "web", "exec", "go"],
-        "cyber: web not applied: codex loadouts come in 1.2.2",
-        "codex",
-        &["exec", "go"],
+}
+
+#[test]
+fn a_codex_loadout_adds_one_skills_config_argument_the_variables_and_one_line() {
+    let w = World::new(false);
+    w.files();
+    let o = w.run(&["codex", "--loadout", "web", "exec", "go"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(err(&o).starts_with("cyber: web: "), "{}", err(&o));
+    let seen = w.seen();
+    let hidden = w.user.join(".agents/skills/cx-extra/SKILL.md");
+    assert_eq!(
+        seen.args,
+        [
+            "-c".to_owned(),
+            format!(
+                "skills.config=[{{path=\"{}\",enabled=false}}]",
+                hidden.display()
+            ),
+            "exec".to_owned(),
+            "go".to_owned(),
+        ]
     );
+    assert_eq!(seen.env["CYBER_LOADOUT"], "web");
+    assert_eq!(seen.env["CYBER_LOADOUT_VIA"], "flag");
+    assert_eq!(seen.env["CYBER_LOADOUT_HASH"].len(), 64);
 }
 
 #[test]

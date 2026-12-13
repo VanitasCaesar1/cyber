@@ -14,9 +14,6 @@ use cyber_core::skills::{self, Ctx, CODEX_PROFILE};
 
 use super::loadout::{pick, visible_summary, AgentArg};
 
-pub const CODEX_LOADOUTS: bool = false;
-pub const CODEX_LOADOUTS_REASON: &str = "codex loadouts come in 1.2.2";
-
 #[derive(clap::Args)]
 #[command(disable_help_flag = true, disable_version_flag = true)]
 pub struct Args {
@@ -109,7 +106,7 @@ pub struct Plan {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 
-pub fn plan(which: Which, args: &Args, world: &World, codex_on: bool) -> Result<Plan, Refused> {
+pub fn plan(which: Which, args: &Args, world: &World) -> Result<Plan, Refused> {
     let name = which.name();
     let looped = world
         .launched
@@ -134,7 +131,7 @@ pub fn plan(which: Which, args: &Args, world: &World, codex_on: bool) -> Result<
     let Some(choice) = chosen(which, args, world) else {
         return Ok(plain);
     };
-    match apply(which, args, world, &choice, codex_on, &plain) {
+    match apply(which, args, world, &choice, &plain) {
         Ok(plan) => Ok(plan),
         Err(reason) => Ok(Plan {
             notice: Some(format!(
@@ -176,7 +173,6 @@ fn apply(
     args: &Args,
     world: &World,
     choice: &Choice,
-    codex_on: bool,
     plain: &Plan,
 ) -> Result<Plan, String> {
     let installed = match loadouts::source(&world.ctx.home, &choice.name) {
@@ -191,9 +187,6 @@ fn apply(
     };
     if installed && which == Which::Codex {
         return Err(loadouts::CODEX_INSTALLED_REASON.to_owned());
-    }
-    if which == Which::Codex && !codex_on {
-        return Err(CODEX_LOADOUTS_REASON.to_owned());
     }
     if let Some(reason) = conflict(which, &args.rest) {
         return Err(reason.to_owned());
@@ -314,7 +307,7 @@ fn conflict(which: Which, rest: &[OsString]) -> Option<&'static str> {
 
 #[cfg(unix)]
 pub fn run(which: Which, args: Args, old_umask: u32) -> Result<ExitCode> {
-    let launch = match plan(which, &args, &World::real(), CODEX_LOADOUTS) {
+    let launch = match plan(which, &args, &World::real()) {
         Ok(launch) => launch,
         Err(Refused(line)) => {
             eprintln!("{line}");
