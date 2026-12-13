@@ -840,7 +840,7 @@ fn self_protection(
                     {
                         Some("cyber add of a loadout".to_owned())
                     }
-                    ["loadout", "remove", ..] => Some("cyber loadout remove".to_owned()),
+                    ["loadout", w @ ("remove" | "apply"), ..] => Some(format!("cyber loadout {w}")),
                     ["review", ..] if args.contains(&"--ok") => {
                         Some("cyber review --ok".to_owned())
                     }

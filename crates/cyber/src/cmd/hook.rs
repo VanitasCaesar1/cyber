@@ -11,7 +11,8 @@ use cyber_core::context::topic::{self, Topic};
 use cyber_core::context::{self, Compiled, PartSelection};
 use cyber_core::error::Error as CoreError;
 use cyber_core::hook_log::{
-    self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedScope, Outcome, ScopeKind, Why,
+    self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedLoadoutVia, LoggedScope,
+    Outcome, ScopeKind, Why,
 };
 use cyber_core::hooks::{self, AgentDirs, GuardAgent, RowAgent};
 use cyber_core::records::Tool;
@@ -284,7 +285,7 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
         d.run.profile = Some(RowAgent::from(agent).as_str().to_owned());
     }
     if command.is_start() {
-        name_loadout(&mut d.run);
+        name_loadout(&mut d.run, d.home.as_deref(), agent == AgentArg::ClaudeCode);
     }
     let home = d.home.clone().ok_or(HookError::Home)?;
     let cfg = match Config::load_quiet_in(&home) {
@@ -318,11 +319,25 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
     }
 }
 
+fn name_loadout(run: &mut HookRun, home: Option<&Path>, claude_code: bool) {
+    if launched_loadout(run) || !claude_code {
+        return;
+    }
+    let (Some(home), Some(profile)) = (home, run.profile.as_deref()) else {
+        return;
+    };
+    if let Some(applied) = cyber_core::skills::applied_loadout(home, profile) {
+        run.loadout = Some(applied.loadout);
+        run.loadout_hash = Some(applied.hash);
+        run.loadout_via = Some(LoggedLoadoutVia::Apply);
+    }
+}
+
 #[cfg(unix)]
-fn name_loadout(run: &mut HookRun) {
+fn launched_loadout(run: &mut HookRun) -> bool {
     use cyber_core::loadouts;
     if std::env::var_os(loadouts::LAUNCHED_VAR).is_none() {
-        return;
+        return false;
     }
     let parent = std::os::unix::process::parent_id();
     let found = loadouts::launched_from_env(
@@ -330,15 +345,21 @@ fn name_loadout(run: &mut HookRun) {
         Some(parent),
         || loadouts::parent_of(parent),
     );
-    if let Some(found) = found {
-        run.loadout = Some(found.loadout);
-        run.loadout_hash = Some(found.hash);
-        run.loadout_via = Some(found.via);
+    match found {
+        Some(found) => {
+            run.loadout = Some(found.loadout);
+            run.loadout_hash = Some(found.hash);
+            run.loadout_via = Some(found.via);
+            true
+        }
+        None => false,
     }
 }
 
 #[cfg(not(unix))]
-fn name_loadout(_: &mut HookRun) {}
+fn launched_loadout(_: &mut HookRun) -> bool {
+    false
+}
 
 fn cyber_home(dirs: &AgentDirs) -> Option<PathBuf> {
     cyber_core::names::home_choice_from_env(dirs.user_home.as_deref()).map(|c| c.path)

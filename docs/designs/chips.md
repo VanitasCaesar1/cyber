@@ -211,6 +211,8 @@ Every write and undo that changes a chip appends one line to `$CYBER_HOME/logs/p
 | `chip-undo` | the chip's name | `chip_before`: the chip before the undo, never null; `chip_after`: the chip after it, or null when the undo deleted it |
 | `skill-set` | `claude-code/<profile>/<skill>` | `value_before`: the `skillOverrides.<skill>` value before, `"on"`, `"off"` or null for absent; `value_after`: `"off"` or null. Added by [skill-toggles.md](skill-toggles.md) |
 | `skill-undo` | `claude-code/<profile>/<skill>` | `value_before` and `value_after`, the same shapes, for the undo itself. Added by skill-toggles.md |
+| `loadout-apply` | `claude-code/<profile>/<loadout>` | `hash`: the loadout's hash; `skills`: how many skills it switched off. Added by [loadouts.md](loadouts.md#the-profile-wide-route) |
+| `loadout-undo` | `claude-code/<profile>/<loadout>` | `hash` and `skills`, for the skills the undo restored. Added by loadouts.md |
 
 *   **Sizes and hashes only:** chip text is never logged.
 *   **A refusal writes no line;** the command or the sheet says why.

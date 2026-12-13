@@ -282,7 +282,7 @@ Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown
 
 `write` reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (`\u{1b}`, never sent to your terminal raw), a summary line (`craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.`, or `new chip craft: 7 020 bytes of 9 000.`), and asks `Write chip craft? [y/N]`. Only `y` goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn't exist (it never creates one: that stays your decision), the name isn't a chip name, the file isn't a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn't UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another `cyber chip` is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can't be undone, and the question says so first.
 
-`undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before cyber chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which cyber chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `chips-undo/` in your home for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. Each write and undo adds one line, with sizes and hashes and no text, to `logs/person-<yyyy-mm>.jsonl` in your home.
+`undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before cyber chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which cyber chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `chips-undo/` in your home for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. While a loadout is applied in the profile with [`cyber loadout apply`](#applying-a-loadout-to-a-profile), both are refused. Each write and undo adds one line, with sizes and hashes and no text, to `logs/person-<yyyy-mm>.jsonl` in your home.
 
 ## cyber skills
 
@@ -358,6 +358,8 @@ cyber loadout list [--json]
 cyber loadout show <name> [--agent claude|codex] [--profile <name>] [--json]
 cyber loadout check <session> [--json]
 cyber loadout remove <name>
+cyber loadout apply <name> --profile <name>
+cyber loadout apply --undo --profile <name>
 ```
 
 Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. `list`, `show` and `check` read files and write nothing; `remove` is for you, at a terminal ([below](#removing-an-installed-loadout)); [`cyber claude` and `cyber codex`](#cyber-claude-and-cyber-codex) start an agent with a loadout.
@@ -390,6 +392,12 @@ listed 31 skills; the loadout keeps 23 and hides 171
 The exit code is 0 for `pass`, 1 for `mismatch` (it names the skills listed but hidden by the loadout, and the kept ones that weren't listed) and 2 when the check can't be made: the listing can't be read (a transcript shape Cyber doesn't know is never passed), the session has no loadout in the hook log, or the loadout or profile can't be read now. When the loadout's files or the skills changed since the session, the hash Cyber computes today differs from the one the hook logged, and `check` says it compared with today's list. `--json` prints `{"v": 1, "session", "agent", "loadout", "expected_hash", "listed", "unexpected", "absent", "result"}`, with `result` one of `pass`, `mismatch` and `unreadable`.
 
 `loadout show <name>` for an installed first-party loadout prints its instincts and skills and whether the installed copy is current, and does not resolve it for an agent: nothing delivers an installed loadout's skills to a session yet. A name that is a first-party loadout but is not installed says `cyber add <name>` installs it. With `--json` it prints `{"v": 1, "loadout", "state", "installed", "status", "problem", "description", "instincts", "skills", "bytes", "agents", "reviewed"}`, with `status` one of `current`, `behind`, `withdrawn`, `not-listed` and `broken`. `show` for one of your own loadouts gains `"installed"`, null unless an installed loadout has the same name.
+
+### Applying a loadout to a profile
+
+`loadout apply <name> --profile <p>` writes `skillOverrides.<skill>: "off"` into a Claude Code profile's `settings.json` for each personal skill outside the loadout and `always`, so apps that start the agent themselves get the loadout too. It is for you, at a terminal: it refuses an agent's marker and a missing terminal, and the guard refuses an agent's shell call to it. It prints the skills it will switch off, the ones it can't, and the file, asks `[y/N]`, then writes one change under the profile's lock with the checks [`cyber skills set`](#cyber-skills) makes, once for the whole list. It adds a `loadout-apply` line to the write log. `--profile` has no default.
+
+`--undo` (no name) puts back each skill that still holds `"off"` from the record, names the ones you changed since, and deletes the record. While a loadout is applied in a profile, `cyber skills set` and `cyber skills undo` for it are refused. Installed loadouts are refused (`cyber: <name> is installed, and only cyber claude can add its skills`); Codex has no profile-wide switch. See [applying a loadout to a profile](loadouts.md#applying-a-loadout-to-a-profile).
 
 ### Removing an installed loadout
 

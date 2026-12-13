@@ -541,3 +541,52 @@ fn every_switch_and_button_on_the_page_has_a_name() {
         }
     }
 }
+
+const APPLIED_LINE: &str = "Loadout web is applied in Claude Code (default); undo it with cyber loadout apply --undo first.";
+
+fn apply_record(w: &World) {
+    put(
+        &w.home.join("skills-undo/claude-code-default.json"),
+        &serde_json::json!({
+            "v": 2,
+            "at": "2026-12-13T09:30:00Z",
+            "agent": "claude-code",
+            "profile": "default",
+            "loadout": "web",
+            "hash": "a".repeat(64),
+            "skills": [{"skill": "design", "before": null, "after": "off"}],
+            "added_parent": false,
+        })
+        .to_string(),
+    );
+}
+
+#[test]
+fn a_profile_with_a_loadout_applied_says_so_and_refuses_the_switch() {
+    let w = world(Some("2.1.340"));
+    apply_record(&w);
+    let mut rt = runtime(state(&w, Person::present()));
+    assert!(
+        has_name(&rt, APPLIED_LINE),
+        "the page names the applied loadout"
+    );
+    let before = read(&w.settings());
+    click(&mut rt, DESIGN_SWITCH);
+    assert!(rt.state.confirm.is_none(), "no sheet opens");
+    assert_eq!(rt.state.skill_problem.as_deref(), Some(APPLIED_LINE));
+    assert_eq!(read(&w.settings()), before);
+    assert!(person_log(&w.home).is_empty());
+}
+
+#[test]
+fn a_profile_with_no_loadout_applied_shows_no_such_line() {
+    let w = world(Some("2.1.340"));
+    let rt = runtime(state(&w, Person::present()));
+    assert!(name_starting(&rt, "Loadout ").is_none());
+    let mut rt = rt;
+    click(&mut rt, DESIGN_SWITCH);
+    assert!(matches!(
+        rt.state.confirm.as_ref().map(|c| &c.sheet),
+        Some(Sheet::SkillSet(_))
+    ));
+}

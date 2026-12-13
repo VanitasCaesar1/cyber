@@ -10,8 +10,8 @@ use time::OffsetDateTime;
 
 use super::claude::{self, tilde, Lookup};
 use super::read::{
-    leftovers_beside, parse_settings, profile, profile_dir, read_capped, Override, Raw, Source,
-    SETTINGS_MAX,
+    leftovers_beside, parse_settings, profile, profile_dir, read_capped, Override, Raw, Skill,
+    Source, SETTINGS_MAX,
 };
 use super::SkillValue;
 use crate::accept::{Action, PersonConfirmed};
@@ -131,6 +131,18 @@ pub enum SkillError {
         name: String,
     },
     WrongProof,
+    LoadoutApplied {
+        loadout: String,
+        target: String,
+    },
+    NoLoadoutApplied {
+        target: String,
+    },
+    NothingToSwitchOff {
+        loadout: String,
+        target: String,
+    },
+    WrongLoadoutProof,
     Io(String),
 }
 
@@ -242,6 +254,22 @@ impl fmt::Display for SkillError {
             ),
             SkillError::WrongProof => f.write_str(
                 "cyber: the confirmation was not for this skill, profile and value; nothing written.",
+            ),
+            SkillError::LoadoutApplied { loadout, target } => write!(
+                f,
+                "cyber: loadout {} is applied in {target}; undo it with cyber loadout apply --undo first.",
+                escape(loadout)
+            ),
+            SkillError::NoLoadoutApplied { target } => {
+                write!(f, "cyber: no loadout is applied in {target}; nothing undone.")
+            }
+            SkillError::NothingToSwitchOff { loadout, target } => write!(
+                f,
+                "cyber: loadout {} switches no skill off in {target}: every skill outside it is already off or has no switch cyber can write; nothing written.",
+                escape(loadout)
+            ),
+            SkillError::WrongLoadoutProof => f.write_str(
+                "cyber: the confirmation was not for this loadout, profile and list; nothing written.",
             ),
             SkillError::Io(why) => write!(f, "cyber: {why}"),
         }
@@ -439,10 +467,124 @@ fn parse_record(target: &Target, bytes: &[u8]) -> Result<Record, SkillError> {
     }
 }
 
-pub fn undo_record(home: &Path, target: &Target) -> Result<Option<Record>, SkillError> {
+const LOADOUT_RECORD_V: u32 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadoutSkill {
+    pub skill: String,
+    pub before: Option<SkillValue>,
+    pub after: Option<SkillValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadoutRecord {
+    pub v: u32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    pub agent: RowAgent,
+    pub profile: String,
+    pub loadout: String,
+    pub hash: String,
+    pub skills: Vec<LoadoutSkill>,
+    pub added_parent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoredRecord {
+    One(Record),
+    Loadout(LoadoutRecord),
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn parse_loadout_record(target: &Target, value: Value) -> Result<LoadoutRecord, SkillError> {
+    let bad = || SkillError::BadRecord {
+        target: target.who(),
+    };
+    let has_all =
+        |o: &serde_json::Map<String, Value>, keys: &[&str]| keys.iter().all(|k| o.contains_key(*k));
+    let shaped = value.as_object().is_some_and(|o| {
+        has_all(
+            o,
+            &[
+                "v",
+                "at",
+                "agent",
+                "profile",
+                "loadout",
+                "hash",
+                "skills",
+                "added_parent",
+            ],
+        ) && o["skills"].as_array().is_some_and(|items| {
+            items.iter().all(|i| {
+                i.as_object()
+                    .is_some_and(|o| has_all(o, &["skill", "before", "after"]))
+            })
+        })
+    });
+    if !shaped {
+        return Err(bad());
+    }
+    let record: LoadoutRecord = serde_json::from_value(value).map_err(|_| bad())?;
+    let mut seen = std::collections::BTreeSet::new();
+    let skills_ok = !record.skills.is_empty()
+        && record.skills.iter().all(|s| {
+            !s.skill.is_empty()
+                && seen.insert(s.skill.as_str())
+                && s.after == Some(SkillValue::Off)
+                && producible(s.before, s.after)
+        });
+    let ok = record.v == LOADOUT_RECORD_V
+        && record.agent == target.agent
+        && record.profile == target.profile
+        && crate::loadouts::valid_name(&record.loadout)
+        && is_hash(&record.hash)
+        && skills_ok
+        && (!record.added_parent || record.skills.iter().all(|s| s.before.is_none()));
+    if ok {
+        Ok(record)
+    } else {
+        Err(bad())
+    }
+}
+
+fn parse_stored(target: &Target, bytes: &[u8]) -> Result<StoredRecord, SkillError> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|_| SkillError::BadRecord {
+        target: target.who(),
+    })?;
+    if value.as_object().is_some_and(|o| o.contains_key("v")) {
+        parse_loadout_record(target, value).map(StoredRecord::Loadout)
+    } else {
+        parse_record(target, bytes).map(StoredRecord::One)
+    }
+}
+
+pub fn undo_record(home: &Path, target: &Target) -> Result<Option<StoredRecord>, SkillError> {
     match read_record_bytes(home, target)? {
         None => Ok(None),
-        Some(bytes) => parse_record(target, &bytes).map(Some),
+        Some(bytes) => parse_stored(target, &bytes).map(Some),
+    }
+}
+
+pub fn applied_loadout(home: &Path, profile: &str) -> Option<LoadoutRecord> {
+    match undo_record(home, &Target::claude_code(profile)) {
+        Ok(Some(StoredRecord::Loadout(record))) => Some(record),
+        _ => None,
+    }
+}
+
+fn refuse_when_applied(home: &Path, target: &Target) -> Result<(), SkillError> {
+    match applied_loadout(home, &target.profile) {
+        Some(record) => Err(SkillError::LoadoutApplied {
+            loadout: record.loadout,
+            target: target.who(),
+        }),
+        None => Ok(()),
     }
 }
 
@@ -468,14 +610,22 @@ pub enum UndoStatus {
 }
 
 fn write_record(home: &Path, record: &Record) -> UndoStatus {
-    let path = record_path(home, &record.profile);
+    write_record_bytes(home, &record.profile, serde_json::to_vec(record))
+}
+
+fn write_record_bytes(
+    home: &Path,
+    profile: &str,
+    bytes: Result<Vec<u8>, serde_json::Error>,
+) -> UndoStatus {
+    let path = record_path(home, profile);
     let result = (|| -> Result<(), String> {
         #[cfg(test)]
         if FAIL_RECORD.with(|f| f.replace(false)) {
             return Err("test: the record write failed".to_owned());
         }
         crate::perms::create_private_dir(&undo_dir(home)).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
+        let bytes = bytes.map_err(|e| e.to_string())?;
         write_atomic(&path, &bytes).map_err(|e| e.to_string())
     })();
     match result {
@@ -554,12 +704,21 @@ fn read_expected(landing: &Path) -> Result<Expected, SkillError> {
     }
 }
 
-fn check_skill(ctx: &Ctx, target: &Target, place: &Place, name: &str) -> Result<(), SkillError> {
+fn check_version(ctx: &Ctx) -> Result<(), SkillError> {
     let found = claude::check(&ctx.lookup);
-    if let Some(why) = found.why_read_only(ctx.dirs.user_home.as_deref()) {
-        return Err(SkillError::Version { why });
+    match found.why_read_only(ctx.dirs.user_home.as_deref()) {
+        Some(why) => Err(SkillError::Version { why }),
+        None => Ok(()),
     }
+}
+
+fn check_skill(ctx: &Ctx, target: &Target, place: &Place, name: &str) -> Result<(), SkillError> {
+    check_version(ctx)?;
     let skills = profile(&place.dir).skills;
+    check_name(&skills, target, name)
+}
+
+fn check_name(skills: &[Skill], target: &Target, name: &str) -> Result<(), SkillError> {
     if let Some(s) = skills
         .iter()
         .find(|s| s.source == Source::Personal && s.folder == name)
@@ -635,13 +794,13 @@ fn apply_edit(tree: &mut J, edit: &Edit) -> bool {
     added_parent
 }
 
-fn without_key(tree: &J, name: &str, drop_empty: bool) -> J {
+fn without_keys(tree: &J, names: &[&str], drop_empty: bool) -> J {
     let mut tree = tree.clone();
     if let J::Object(root) = &mut tree {
         if let Some(at) = root.iter().position(|(k, _)| k == "skillOverrides") {
             let empty = match &mut root[at].1 {
                 J::Object(keys) => {
-                    keys.retain(|(k, _)| k != name);
+                    keys.retain(|(k, _)| !names.contains(&k.as_str()));
                     keys.is_empty()
                 }
                 _ => false,
@@ -661,6 +820,13 @@ struct Built {
     reformats: bool,
 }
 
+struct ManyBuilt {
+    text: Vec<u8>,
+    befores: Vec<Option<SkillValue>>,
+    added_parent: bool,
+    reformats: bool,
+}
+
 fn current(tree: &J, name: &str, file: &str) -> Result<Override, SkillError> {
     match tree.get("skillOverrides") {
         None => Ok(Override::Absent),
@@ -671,41 +837,75 @@ fn current(tree: &J, name: &str, file: &str) -> Result<Override, SkillError> {
     }
 }
 
+fn parse_tree(expected: &Expected, file: &str) -> Result<J, SkillError> {
+    match expected {
+        Expected::Absent => Ok(J::Object(Vec::new())),
+        Expected::Bytes(bytes) => parse_settings(bytes).map_err(|why| SkillError::NotStrict {
+            file: file.to_owned(),
+            why: why.to_string(),
+        }),
+    }
+}
+
 fn build(
     expected: &Expected,
     file: &str,
     edit: &Edit,
     permits: impl FnOnce(&Override) -> Result<(), SkillError>,
 ) -> Result<Built, SkillError> {
-    let (bytes, tree) = match expected {
-        Expected::Absent => (None, J::Object(Vec::new())),
-        Expected::Bytes(bytes) => (
-            Some(bytes.as_slice()),
-            parse_settings(bytes).map_err(|why| SkillError::NotStrict {
-                file: file.to_owned(),
-                why: why.to_string(),
-            })?,
-        ),
+    let mut permits = Some(permits);
+    let built = build_many(
+        expected,
+        file,
+        std::slice::from_ref(edit),
+        &mut |_, value| permits.take().map_or(Ok(()), |permits| permits(value)),
+    )?;
+    Ok(Built {
+        text: built.text,
+        before: built.befores[0],
+        added_parent: built.added_parent,
+        reformats: built.reformats,
+    })
+}
+
+fn build_many(
+    expected: &Expected,
+    file: &str,
+    edits: &[Edit],
+    permits: &mut dyn FnMut(usize, &Override) -> Result<(), SkillError>,
+) -> Result<ManyBuilt, SkillError> {
+    let tree = parse_tree(expected, file)?;
+    let bytes = match expected {
+        Expected::Absent => None,
+        Expected::Bytes(bytes) => Some(bytes.as_slice()),
     };
-    let value = current(&tree, edit.name, file)?;
-    permits(&value)?;
-    let before = match value {
-        Override::On => Some(SkillValue::On),
-        Override::Off => Some(SkillValue::Off),
-        _ => None,
-    };
+    let mut befores = Vec::new();
+    for (i, edit) in edits.iter().enumerate() {
+        let value = current(&tree, edit.name, file)?;
+        permits(i, &value)?;
+        befores.push(match value {
+            Override::On => Some(SkillValue::On),
+            Override::Off => Some(SkillValue::Off),
+            _ => None,
+        });
+    }
     let mut out = tree.clone();
-    let added_parent = apply_edit(&mut out, edit);
+    let mut added_parent = false;
+    for edit in edits {
+        added_parent |= apply_edit(&mut out, edit);
+    }
     let mut text = String::new();
     out.write(&mut text, 0);
     text.push('\n');
     let reread = parse_settings(text.as_bytes()).map_err(|_| SkillError::MoreThanOneKey {
         file: file.to_owned(),
     })?;
-    let same_but_key = without_key(&tree, edit.name, edit.drop_empty_parent)
-        == without_key(&reread, edit.name, added_parent)
+    let names: Vec<&str> = edits.iter().map(|e| e.name).collect();
+    let drop_before = edits.iter().any(|e| e.drop_empty_parent);
+    let same_but_keys = without_keys(&tree, &names, drop_before)
+        == without_keys(&reread, &names, added_parent)
         && tree.get("permissions") == reread.get("permissions");
-    if !same_but_key || reread != out {
+    if !same_but_keys || reread != out {
         return Err(SkillError::MoreThanOneKey {
             file: file.to_owned(),
         });
@@ -716,9 +916,9 @@ fn build(
         canonical.push('\n');
         !b.iter().all(u8::is_ascii_whitespace) && canonical.as_bytes() != b
     });
-    Ok(Built {
+    Ok(ManyBuilt {
         text: text.into_bytes(),
-        before,
+        befores,
         added_parent,
         reformats,
     })
@@ -847,6 +1047,7 @@ pub fn plan_set(
     value: SkillValue,
 ) -> Result<SetPlan, SkillError> {
     let place = place(ctx, target)?;
+    refuse_when_applied(&ctx.home, target)?;
     let expected = read_expected(&place.landing)?;
     let file = escape(&place.landing.display().to_string());
     check_skill(ctx, target, &place, name)?;
@@ -924,6 +1125,7 @@ pub(super) fn set_waiting(
         _ => return Err(SkillError::WrongProof),
     }
     let place = place(ctx, target)?;
+    refuse_when_applied(&ctx.home, target)?;
     let file = escape(&place.landing.display().to_string());
     check_skill(ctx, target, &place, name)?;
     let built = build(
@@ -934,6 +1136,7 @@ pub(super) fn set_waiting(
     )?;
     let after = (value == SkillValue::Off).then_some(SkillValue::Off);
     let _lock = lock(&ctx.home, &target.profile, wait)?;
+    refuse_when_applied(&ctx.home, target)?;
     write_under_lock(&place, expected, &built.text, &file)?;
     let at = OffsetDateTime::now_utc();
     let undo = write_record(
@@ -1019,6 +1222,16 @@ impl UndoPlan {
     }
 }
 
+fn one_record(target: &Target, bytes: &[u8]) -> Result<Record, SkillError> {
+    match parse_stored(target, bytes)? {
+        StoredRecord::One(record) => Ok(record),
+        StoredRecord::Loadout(record) => Err(SkillError::LoadoutApplied {
+            loadout: record.loadout,
+            target: target.who(),
+        }),
+    }
+}
+
 fn undo_permits(
     name: &str,
     after: Option<SkillValue>,
@@ -1051,7 +1264,7 @@ pub fn plan_undo(ctx: &Ctx, target: &Target) -> Result<UndoPlan, SkillError> {
     let bytes = read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NothingToUndo {
         target: target.who(),
     })?;
-    let record = parse_record(target, &bytes)?;
+    let record = one_record(target, &bytes)?;
     let expected = read_expected(&place.landing)?;
     let file = escape(&place.landing.display().to_string());
     check_skill(ctx, target, &place, &record.skill)?;
@@ -1129,7 +1342,7 @@ pub(super) fn undo_waiting(
     let bytes = read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NothingToUndo {
         target: target.who(),
     })?;
-    let record = parse_record(target, &bytes)?;
+    let record = one_record(target, &bytes)?;
     if record.skill != skill || record.before != before || record.after != after {
         return Err(SkillError::RecordChanged {
             target: target.who(),
@@ -1173,6 +1386,531 @@ pub(super) fn undo_waiting(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManyRequest {
+    pub loadout: String,
+    pub hash: String,
+    pub hidden: Vec<String>,
+}
+
+struct Switched {
+    skill: String,
+    before: Option<SkillValue>,
+    carried: bool,
+}
+
+struct Derived {
+    off: Vec<Switched>,
+    already_off: Vec<String>,
+    restore: Vec<(String, Option<SkillValue>)>,
+    left_alone: Vec<String>,
+    replaces: Option<String>,
+    replaces_skill: Option<String>,
+    added_parent: bool,
+    reformats: bool,
+    text: Vec<u8>,
+    record_seen: Option<Vec<u8>>,
+}
+
+fn derive_many(
+    ctx: &Ctx,
+    target: &Target,
+    place: &Place,
+    request: &ManyRequest,
+    expected: &Expected,
+) -> Result<Derived, SkillError> {
+    let file = escape(&place.landing.display().to_string());
+    check_version(ctx)?;
+    let skills = profile(&place.dir).skills;
+    let tree = parse_tree(expected, &file)?;
+    let record_seen = read_record_bytes(&ctx.home, target).ok().flatten();
+    let (old, replaces_skill) = match record_seen
+        .as_deref()
+        .and_then(|b| parse_stored(target, b).ok())
+    {
+        Some(StoredRecord::Loadout(record)) => (Some(record), None),
+        Some(StoredRecord::One(record)) => (None, Some(record.skill)),
+        None => (None, None),
+    };
+    let mut names: Vec<&str> = request.hidden.iter().map(String::as_str).collect();
+    names.sort_unstable();
+    names.dedup();
+    let mut off = Vec::new();
+    let mut already_off = Vec::new();
+    for name in &names {
+        check_name(&skills, target, name)?;
+        let value = current(&tree, name, &file)?;
+        let carried = old
+            .as_ref()
+            .and_then(|r| r.skills.iter().find(|s| s.skill == *name));
+        let (before, carried) = match (&value, carried) {
+            (Override::Off, Some(c)) => (c.before, true),
+            (Override::Off, None) => {
+                already_off.push((*name).to_owned());
+                continue;
+            }
+            (Override::Absent, _) => (None, false),
+            (Override::On, _) => (Some(SkillValue::On), false),
+            (other, _) => {
+                return Err(SkillError::Fixed {
+                    name: (*name).to_owned(),
+                    value: value_text(other),
+                    target: target.who(),
+                })
+            }
+        };
+        off.push(Switched {
+            skill: (*name).to_owned(),
+            before,
+            carried,
+        });
+    }
+    if off.is_empty() {
+        return Err(SkillError::NothingToSwitchOff {
+            loadout: request.loadout.clone(),
+            target: target.who(),
+        });
+    }
+    let mut restore = Vec::new();
+    let mut left_alone = Vec::new();
+    if let Some(old) = &old {
+        for s in old
+            .skills
+            .iter()
+            .filter(|s| !names.contains(&s.skill.as_str()))
+        {
+            match current(&tree, &s.skill, &file)? {
+                Override::Off => restore.push((s.skill.clone(), s.before)),
+                _ => left_alone.push(s.skill.clone()),
+            }
+        }
+    }
+    let mut edits: Vec<Edit> = off
+        .iter()
+        .map(|o| Edit {
+            name: &o.skill,
+            value: Some(SkillValue::Off),
+            drop_empty_parent: false,
+        })
+        .collect();
+    edits.extend(restore.iter().map(|(name, before)| Edit {
+        name,
+        value: *before,
+        drop_empty_parent: false,
+    }));
+    let must_hold_off: Vec<bool> = off
+        .iter()
+        .map(|o| o.carried)
+        .chain(restore.iter().map(|_| true))
+        .collect();
+    let built = build_many(expected, &file, &edits, &mut |i, value| {
+        let holds = if must_hold_off[i] {
+            *value == Override::Off
+        } else {
+            matches!(value, Override::Absent | Override::On)
+        };
+        if holds {
+            Ok(())
+        } else {
+            Err(SkillError::Changed { file: file.clone() })
+        }
+    })?;
+    let added_parent = (built.added_parent || old.as_ref().is_some_and(|r| r.added_parent))
+        && off.iter().all(|o| o.before.is_none());
+    Ok(Derived {
+        off,
+        already_off,
+        restore,
+        left_alone,
+        replaces: old.map(|r| r.loadout),
+        replaces_skill,
+        added_parent,
+        reformats: built.reformats,
+        text: built.text,
+        record_seen,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetManyPlan {
+    pub target: Target,
+    pub request: ManyRequest,
+    pub file: PathBuf,
+    pub expected: Expected,
+    pub off: Vec<String>,
+    pub already_off: Vec<String>,
+    pub restored: Vec<String>,
+    pub left_alone: Vec<String>,
+    pub replaces: Option<String>,
+    pub replaces_skill: Option<String>,
+    pub reformats: bool,
+    pub shown: String,
+    pub question: String,
+}
+
+fn many_lines(target: &Target, landing: &Path, expected: &Expected, reformats: bool) -> String {
+    let mut shown = format!(
+        "{}: {}\n",
+        target.who(),
+        escape(&landing.display().to_string())
+    );
+    if *expected == Expected::Absent {
+        shown.push_str("The file doesn't exist yet; cyber creates it.\n");
+    }
+    if reformats {
+        shown.push_str("This also reformats the file.\n");
+    }
+    shown
+}
+
+pub fn plan_set_many(
+    ctx: &Ctx,
+    target: &Target,
+    request: &ManyRequest,
+) -> Result<SetManyPlan, SkillError> {
+    let place = place(ctx, target)?;
+    let expected = read_expected(&place.landing)?;
+    let derived = derive_many(ctx, target, &place, request, &expected)?;
+    let mut shown = many_lines(target, &place.landing, &expected, derived.reformats);
+    if let Some(skill) = &derived.replaces_skill {
+        shown.push_str(&format!(
+            "This replaces the undo of your last cyber skills set ({}).\n",
+            escape(skill)
+        ));
+    }
+    shown.push_str(&sessions_line(&target.profile));
+    shown.push('\n');
+    let question = format!(
+        "Switch off {} skills in {} so that only loadout {} stays on? [y/N] ",
+        derived.off.len(),
+        target.who(),
+        escape(&request.loadout)
+    );
+    Ok(SetManyPlan {
+        target: target.clone(),
+        request: request.clone(),
+        file: place.landing,
+        expected,
+        off: derived.off.iter().map(|o| o.skill.clone()).collect(),
+        already_off: derived.already_off,
+        restored: derived.restore.into_iter().map(|(name, _)| name).collect(),
+        left_alone: derived.left_alone,
+        replaces: derived.replaces,
+        replaces_skill: derived.replaces_skill,
+        reformats: derived.reformats,
+        shown,
+        question,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetMany {
+    pub loadout: String,
+    pub file: PathBuf,
+    pub off: Vec<String>,
+    pub restored: Vec<String>,
+    pub left_alone: Vec<String>,
+    pub undo: UndoStatus,
+    pub log_error: Option<String>,
+}
+
+pub fn set_many(
+    ctx: &Ctx,
+    target: &Target,
+    request: &ManyRequest,
+    expected: &Expected,
+    confirmed: PersonConfirmed,
+) -> Result<SetMany, SkillError> {
+    set_many_waiting(ctx, target, request, expected, confirmed, LOCK_WAIT)
+}
+
+pub(super) fn set_many_waiting(
+    ctx: &Ctx,
+    target: &Target,
+    request: &ManyRequest,
+    expected: &Expected,
+    confirmed: PersonConfirmed,
+    wait: Duration,
+) -> Result<SetMany, SkillError> {
+    match confirmed.action() {
+        Action::LoadoutApply {
+            agent,
+            profile,
+            loadout,
+            hash,
+        } if *agent == target.agent
+            && *profile == target.profile
+            && *loadout == request.loadout
+            && *hash == request.hash => {}
+        _ => return Err(SkillError::WrongLoadoutProof),
+    }
+    let place = place(ctx, target)?;
+    let file = escape(&place.landing.display().to_string());
+    let derived = derive_many(ctx, target, &place, request, expected)?;
+    let _lock = lock(&ctx.home, &target.profile, wait)?;
+    if read_record_bytes(&ctx.home, target).ok().flatten() != derived.record_seen {
+        return Err(SkillError::RecordChanged {
+            target: target.who(),
+        });
+    }
+    write_under_lock(&place, expected, &derived.text, &file)?;
+    let at = OffsetDateTime::now_utc();
+    let record = LoadoutRecord {
+        v: LOADOUT_RECORD_V,
+        at,
+        agent: target.agent,
+        profile: target.profile.clone(),
+        loadout: request.loadout.clone(),
+        hash: request.hash.clone(),
+        skills: derived
+            .off
+            .iter()
+            .map(|o| LoadoutSkill {
+                skill: o.skill.clone(),
+                before: o.before,
+                after: Some(SkillValue::Off),
+            })
+            .collect(),
+        added_parent: derived.added_parent,
+    };
+    let undo = write_record_bytes(&ctx.home, &target.profile, serde_json::to_vec(&record));
+    let log_error = person_log::append(
+        &ctx.home,
+        at,
+        confirmed.via(),
+        &Entry::LoadoutApply {
+            profile: target.profile.clone(),
+            loadout: request.loadout.clone(),
+            hash: request.hash.clone(),
+            skills: record.skills.len() as u64,
+        },
+    )
+    .err()
+    .map(|e| e.to_string());
+    Ok(SetMany {
+        loadout: request.loadout.clone(),
+        file: place.landing,
+        off: record.skills.into_iter().map(|s| s.skill).collect(),
+        restored: derived.restore.into_iter().map(|(name, _)| name).collect(),
+        left_alone: derived.left_alone,
+        undo,
+        log_error,
+    })
+}
+
+struct UndoDerived {
+    restore: Vec<(String, Option<SkillValue>)>,
+    left_alone: Vec<String>,
+    text: Option<Vec<u8>>,
+    reformats: bool,
+}
+
+fn derive_undo_many(
+    record: &LoadoutRecord,
+    expected: &Expected,
+    file: &str,
+) -> Result<UndoDerived, SkillError> {
+    let tree = parse_tree(expected, file)?;
+    let mut restore = Vec::new();
+    let mut left_alone = Vec::new();
+    for s in &record.skills {
+        match current(&tree, &s.skill, file)? {
+            Override::Off => restore.push((s.skill.clone(), s.before)),
+            _ => left_alone.push(s.skill.clone()),
+        }
+    }
+    if restore.is_empty() {
+        return Ok(UndoDerived {
+            restore,
+            left_alone,
+            text: None,
+            reformats: false,
+        });
+    }
+    let edits: Vec<Edit> = restore
+        .iter()
+        .map(|(name, before)| Edit {
+            name,
+            value: *before,
+            drop_empty_parent: record.added_parent,
+        })
+        .collect();
+    let built = build_many(expected, file, &edits, &mut |_, _| Ok(()))?;
+    Ok(UndoDerived {
+        restore,
+        left_alone,
+        text: Some(built.text),
+        reformats: built.reformats,
+    })
+}
+
+fn loadout_record(target: &Target, bytes: &[u8]) -> Result<LoadoutRecord, SkillError> {
+    match parse_stored(target, bytes)? {
+        StoredRecord::Loadout(record) => Ok(record),
+        StoredRecord::One(_) => Err(SkillError::NoLoadoutApplied {
+            target: target.who(),
+        }),
+    }
+}
+
+fn record_sha256(bytes: &[u8]) -> String {
+    crate::util::hex(&crate::util::sha256(bytes))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadoutUndoPlan {
+    pub target: Target,
+    pub record: LoadoutRecord,
+    pub record_sha256: String,
+    pub file: PathBuf,
+    pub expected: Expected,
+    pub restored: Vec<String>,
+    pub left_alone: Vec<String>,
+    pub reformats: bool,
+    pub shown: String,
+    pub question: String,
+}
+
+impl LoadoutUndoPlan {
+    pub fn action(&self) -> Action {
+        Action::LoadoutUndo {
+            agent: self.target.agent,
+            profile: self.target.profile.clone(),
+            loadout: self.record.loadout.clone(),
+            record_sha256: self.record_sha256.clone(),
+        }
+    }
+}
+
+pub fn plan_undo_loadout(ctx: &Ctx, target: &Target) -> Result<LoadoutUndoPlan, SkillError> {
+    let place = place(ctx, target)?;
+    let bytes =
+        read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NoLoadoutApplied {
+            target: target.who(),
+        })?;
+    let record = loadout_record(target, &bytes)?;
+    let expected = read_expected(&place.landing)?;
+    let file = escape(&place.landing.display().to_string());
+    check_version(ctx)?;
+    let derived = derive_undo_many(&record, &expected, &file)?;
+    let mut shown = many_lines(target, &place.landing, &expected, derived.reformats);
+    shown.push_str(&sessions_line(&target.profile));
+    shown.push('\n');
+    let question = format!(
+        "Put back {} skills in {}, as before cyber loadout apply {} on {}? [y/N] ",
+        derived.restore.len(),
+        target.who(),
+        escape(&record.loadout),
+        when(&record.at)
+    );
+    Ok(LoadoutUndoPlan {
+        target: target.clone(),
+        record_sha256: record_sha256(&bytes),
+        file: place.landing,
+        expected,
+        restored: derived.restore.into_iter().map(|(name, _)| name).collect(),
+        left_alone: derived.left_alone,
+        reformats: derived.reformats,
+        shown,
+        question,
+        record,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadoutUndone {
+    pub loadout: String,
+    pub file: PathBuf,
+    pub restored: Vec<String>,
+    pub left_alone: Vec<String>,
+    pub log_error: Option<String>,
+}
+
+pub fn undo_loadout(
+    ctx: &Ctx,
+    target: &Target,
+    expected: &Expected,
+    confirmed: PersonConfirmed,
+) -> Result<LoadoutUndone, SkillError> {
+    undo_loadout_waiting(ctx, target, expected, confirmed, LOCK_WAIT)
+}
+
+pub(super) fn undo_loadout_waiting(
+    ctx: &Ctx,
+    target: &Target,
+    expected: &Expected,
+    confirmed: PersonConfirmed,
+    wait: Duration,
+) -> Result<LoadoutUndone, SkillError> {
+    let (loadout, sha) = match confirmed.action() {
+        Action::LoadoutUndo {
+            agent,
+            profile,
+            loadout,
+            record_sha256,
+        } if *agent == target.agent && *profile == target.profile => {
+            (loadout.clone(), record_sha256.clone())
+        }
+        _ => return Err(SkillError::WrongLoadoutProof),
+    };
+    let place = place(ctx, target)?;
+    let bytes =
+        read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NoLoadoutApplied {
+            target: target.who(),
+        })?;
+    let record = loadout_record(target, &bytes)?;
+    let changed = || SkillError::RecordChanged {
+        target: target.who(),
+    };
+    if record.loadout != loadout || record_sha256(&bytes) != sha {
+        return Err(changed());
+    }
+    let file = escape(&place.landing.display().to_string());
+    check_version(ctx)?;
+    let derived = derive_undo_many(&record, expected, &file)?;
+    let _lock = lock(&ctx.home, &target.profile, wait)?;
+    if read_record_bytes(&ctx.home, target)?.as_deref() != Some(bytes.as_slice()) {
+        return Err(changed());
+    }
+    if let Some(text) = &derived.text {
+        write_under_lock(&place, expected, text, &file)?;
+    }
+    let _ = fs::remove_file(record_path(&ctx.home, &target.profile));
+    let log_error = person_log::append(
+        &ctx.home,
+        OffsetDateTime::now_utc(),
+        confirmed.via(),
+        &Entry::LoadoutUndo {
+            profile: target.profile.clone(),
+            loadout: record.loadout.clone(),
+            hash: record.hash.clone(),
+            skills: derived.restore.len() as u64,
+        },
+    )
+    .err()
+    .map(|e| e.to_string());
+    Ok(LoadoutUndone {
+        loadout: record.loadout,
+        file: place.landing,
+        restored: derived.restore.into_iter().map(|(name, _)| name).collect(),
+        left_alone: derived.left_alone,
+        log_error,
+    })
+}
+
+fn names_a_loadout(path: &Path) -> bool {
+    match read_capped(path, RECORD_MAX) {
+        Raw::Bytes(bytes) => serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| {
+                v.as_object()
+                    .map(|o| o.contains_key("v") && o.contains_key("loadout"))
+            })
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 pub fn sweep(home: &Path, now: SystemTime) {
     let limit = Duration::from_secs(RECORD_KEEP_DAYS * 86_400);
     let Ok(entries) = fs::read_dir(undo_dir(home)) else {
@@ -1193,7 +1931,7 @@ pub fn sweep(home: &Path, now: SystemTime) {
                 .ok()
                 .and_then(|t| now.duration_since(t).ok())
                 .is_some_and(|age| age > limit);
-        if !old {
+        if !old || names_a_loadout(&e.path()) {
             continue;
         }
         let lock = undo_dir(home).join(format!("{stem}.lock"));

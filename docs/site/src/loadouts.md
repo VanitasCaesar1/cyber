@@ -11,10 +11,10 @@ This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/
 - `cyber doctor` names a loadout or an instinct that can't be read.
 - `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists five: web, ios, backend, data and writing.
 - `cyber claude --loadout <name>` starts Claude Code with an installed loadout's skills, after checks that fail open ([below](#starting-an-installed-loadout)).
-
+- `cyber loadout apply <name> --profile <p>` switches a Claude Code profile's skills for apps that start the agent themselves, and `--undo` puts them back ([below](#applying-a-loadout-to-a-profile)).
 - `cyber codex --loadout web` starts Codex with a loadout the same way ([below](#starting-an-agent-with-a-loadout)).
 
-What doesn't exist yet: the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
+What doesn't exist yet: a profile-wide switch for Codex, which has none. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude` or `cyber codex`, or apply a loadout to a Claude Code profile.
 
 ## Where the files go
 
@@ -123,6 +123,25 @@ cyber loadout check <session>
 ```
 
 reads the skills the agent listed in that session's transcript and compares them with what the loadout should have hidden and kept: `pass`, `mismatch` (the skills it names) or `unreadable` when the transcript doesn't hold a listing Cyber knows how to read. `cyber xray` shows the loadout of a session, `cyber stats skills` groups skill loads by loadout, and `cyber doctor --coverage` counts the sessions in a folder or profile with a default that started without one, which is how you find the threads the launcher never reached.
+
+## Applying a loadout to a profile
+
+```sh
+cyber loadout apply web --profile work
+cyber loadout apply --undo --profile work
+```
+
+For apps that start Claude Code themselves, where `cyber claude` never runs. `apply` writes `skillOverrides.<skill>: "off"` into that profile's `settings.json` for each personal skill outside the loadout and your `always` instinct, so every new session in the profile starts with the loadout's skills. It is Claude Code only, and it is for you, at a terminal: an agent's call is refused, and the guard stops an agent's shell from running it. `--profile` is required and names the profile as [`cyber hooks status`](commands.md#cyber-hooks) does.
+
+It prints the skills it will switch off, the ones it can't (a plugin's, a skill whose folder and name differ, and the like) and the one file it writes, then asks `[y/N]`. It never prints the rest of the file. A skill already off is left out, so undo leaves it off. A loadout installed from Cyber's list is refused here (`cyber: <name> is installed, and only cyber claude can add its skills`), since only the launcher can add its plugin folder.
+
+- **Undo.** `--undo` puts back each skill that still holds the value apply wrote, names any you changed since and leaves those alone, and deletes the record. Cyber keeps one record per profile in `skills-undo/` in your home.
+- **A second apply** restores the first loadout's skills and applies the second's in one write; undo then returns to the state before the first.
+- **While a loadout is applied,** `cyber skills set` and `cyber skills undo` for that profile, and the app's skill switch, are refused with `cyber: loadout web is applied in Claude Code (work); undo it with cyber loadout apply --undo first.` The record stays however old it is.
+- **`cyber claude --loadout ios`** in an applied profile also passes `"on"` for the skills in `ios` that apply switched off, and only those, so a skill you turned off yourself stays off.
+- **The hook log** records `loadout_via: apply` for a session that no launcher started in an applied profile, and `cyber xray` shows it.
+
+New sessions use the change; a session already running may not. The write log gets a `loadout-apply` or `loadout-undo` line with the profile, the loadout, its hash and the number of skills.
 
 ## Choosing a loadout by folder or profile
 

@@ -334,6 +334,15 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
             None,
         ));
     }
+    for (n, line) in i.applied.iter().enumerate() {
+        out = out.child(notice(
+            t,
+            &format!("instincts/skills/applied/{n}"),
+            Tone::Warn,
+            line,
+            None,
+        ));
+    }
     let user_home = s.dirs.user_home.as_deref();
     if let Some(found) = &s.claude
         && let Some(why) = found.check.why_read_only(user_home)

@@ -2375,6 +2375,10 @@ fn an_agent_cannot_install_remove_or_allow_for_the_person() {
         "cyber loadout remove web",
         "cyber loadout remove web --yes",
         "env X=1 cyber loadout remove web",
+        "cyber loadout apply web --profile work",
+        "cyber loadout apply --undo --profile work",
+        "/usr/local/bin/cyber loadout apply web --profile default --yes",
+        "cd /tmp && cyber loadout apply web --profile work",
         "cyber guard allow host paste.example --yes",
     ] {
         assert!(blocked(command), "{command}");
@@ -2385,6 +2389,8 @@ fn an_agent_cannot_install_remove_or_allow_for_the_person() {
         "cyber add https://github.com/someone/pack",
         "cyber loadout list",
         "cyber loadout show web",
+        "cyber loadout check 01JCA5ZB",
+        "echo cyber loadout apply web --profile work",
         "cyber guard status",
         "echo cyber add web",
     ] {
@@ -2396,6 +2402,14 @@ fn an_agent_cannot_install_remove_or_allow_for_the_person() {
         "{}",
         d.message
     );
+    let d = decide(
+        evaluate(
+            &c,
+            &w.call(&w.root, "cyber loadout apply web --profile work"),
+        ),
+        false,
+    );
+    assert!(d.message.contains("cyber loadout apply"), "{}", d.message);
     let mut installed = w.call(&w.root, "cyber loadout remove web");
     installed.installed = Some("web".into());
     let hits = evaluate(&c, &installed);

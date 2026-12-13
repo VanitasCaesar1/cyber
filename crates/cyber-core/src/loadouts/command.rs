@@ -24,13 +24,19 @@ fn claude(resolved: &Resolved) -> Result<Vec<String>, String> {
         args.push("--plugin-dir".to_owned());
         args.push(dir.to_owned());
     }
-    if resolved.hidden.is_empty() {
+    if resolved.hidden.is_empty() && resolved.unhide.is_empty() {
         return Ok(args);
     }
     let overrides: serde_json::Map<String, serde_json::Value> = resolved
         .hidden
         .iter()
         .map(|name| (name.clone(), json!("off")))
+        .chain(
+            resolved
+                .unhide
+                .iter()
+                .map(|name| (name.clone(), json!("on"))),
+        )
         .collect();
     args.push("--settings".to_owned());
     args.push(json!({ "skillOverrides": overrides }).to_string());

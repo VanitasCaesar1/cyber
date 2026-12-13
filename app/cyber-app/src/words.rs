@@ -1,6 +1,6 @@
 const SUBCOMMANDS: &[&str] = &[
-    "ask", "chip", "config", "context", "doctor", "dream", "hooks", "init", "lessons", "recall",
-    "schedule", "setup", "show", "skills", "stats",
+    "ask", "chip", "config", "context", "doctor", "dream", "hooks", "init", "lessons", "loadout",
+    "recall", "schedule", "setup", "show", "skills", "stats",
 ];
 
 pub fn plain(line: &str) -> String {
