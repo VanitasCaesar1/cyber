@@ -586,6 +586,8 @@ Today the first learned rule arrives a day after install, after at least one nig
 *   **Kept off the first run:** the backup and the recovery key. The digest offers them once the first rules are kept, and no backup runs until the person sets one up.
 *   **What the person is told:** rules are drafted and checked by models, not guaranteed; redaction is pattern matching; step 4 is the only point where content leaves the machine.
 
+> Amended on 2026-12-13 by [Welcome, rebuilt](welcome-rebuild.md#what-onboard-prints-and-the-contract-number), in review: `onboard status` carries `engine: {version, contract}`; `onboard install --to <dir>` lets the engine place itself; `read`, `draft --estimate`, `deliver --plan`, `preview` and `keep --list` gain fields. The app still writes nothing itself.
+
 **Amended 2026-12-12, for the app's [Welcome](desktop.md#welcome).** Four `onboard` inputs and outputs, the same in every face:
 
 *   **The included set.** Detect starts reading as soon as it lists the agents, newest sessions first, each agent into its own scratch part under the home, redacted on ingest. Confirming Detect commits the included agents' parts to the index, deletes the rest, and goes on reading the included agents straight into the index; the excluded agents' folders and profiles go to `exclude_roots` in `config.toml`, so the nightly read leaves them out too. Leaving Detect without confirming stops the read and deletes every scratch part, and the next run deletes any a crash left behind, once it holds the ingest lock. In the terminal, Detect is a checklist with every agent ticked; `--yes` keeps them all.
