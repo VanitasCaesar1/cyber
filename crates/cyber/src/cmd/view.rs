@@ -108,7 +108,7 @@ fn load(with_repeats: bool) -> Result<Loaded> {
     } else {
         None
     };
-    let pending = morning::pending_for(&config.home);
+    let pending = morning::pending_for(&config.home, now);
     Ok(Loaded {
         ws,
         history,

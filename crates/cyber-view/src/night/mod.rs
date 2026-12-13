@@ -288,7 +288,7 @@ pub fn load_with(
         .map(|r| (r.path.clone(), r.title.clone()))
         .collect();
     let repeats = compute.and_then(|compute| compute());
-    let pending = morning::pending_for(&cfg.home);
+    let pending = morning::pending_for(&cfg.home, now);
     let morning = morning::build(&morning::Inputs {
         ws,
         history: &history,
