@@ -37,6 +37,10 @@ pub enum Command {
     #[command(about = "The start block a new session would get now, as one JSON line")]
     Preview,
     #[command(
+        about = "Copy this cyber into a folder, record it for hooks and doctor, and print where; the app runs it to place its bundled engine"
+    )]
+    Install(face::InstallArgs),
+    #[command(
         about = "Leave the first run here and remember where; the next cyber offers to resume"
     )]
     Skip,

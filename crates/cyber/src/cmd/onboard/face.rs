@@ -91,6 +91,15 @@ pub struct ScheduleArgs {
     skip: bool,
 }
 
+#[derive(clap::Args)]
+pub struct InstallArgs {
+    #[arg(
+        help = "The folder to put cyber in; refused for a Homebrew folder or one holding a cyber this command did not place"
+    )]
+    #[arg(long, value_name = "DIR")]
+    to: PathBuf,
+}
+
 pub struct Done {
     fields: Map<String, Value>,
     ok: bool,
@@ -162,6 +171,7 @@ pub fn run(ctx: &Ctx, command: Command) -> ExitCode {
         Command::Deliver(args) => deliver(ctx, &args),
         Command::Schedule(args) => schedule(ctx, &args),
         Command::Preview => preview(ctx),
+        Command::Install(args) => install(ctx, &args),
         Command::Skip => skip(ctx),
     };
     match result {
@@ -487,6 +497,27 @@ fn preview(ctx: &Ctx) -> Result<Done> {
     let block = onboard::preview(&cfg, ws.as_ref())?;
     emit("preview", serde_json::to_value(&block)?);
     Ok(Done::new().put("rules", block.rules.len()))
+}
+
+fn install(ctx: &Ctx, args: &InstallArgs) -> Result<Done> {
+    if let Some((var, agent)) = cyber_core::accept::agent_marker(|k| std::env::var(k).ok()) {
+        return Err(Error::Refused(format!(
+            "onboard install is for the person's app, not an agent: {var} is set, so {agent} is running this. Nothing was installed."
+        ))
+        .into());
+    }
+    let placed = onboard::install::install(&ctx.home, &args.to)?;
+    emit(
+        "installed",
+        json!({
+            "path": placed.path,
+            "version": placed.version,
+            "replaced": placed.replaced,
+        }),
+    );
+    Ok(Done::new()
+        .put("path", &placed.path)
+        .put("replaced", placed.replaced))
 }
 
 fn skip(ctx: &Ctx) -> Result<Done> {

@@ -1,6 +1,8 @@
 mod security;
 
-pub use security::{install_record, install_record_path, InstallRecord};
+#[cfg(test)]
+pub(crate) use security::install_check;
+pub use security::{install_record, install_record_path, write_install_record, InstallRecord};
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
