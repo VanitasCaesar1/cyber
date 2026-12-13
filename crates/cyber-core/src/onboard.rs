@@ -32,5 +32,6 @@ pub use preview::{preview, preview_of, StartBlock};
 pub use read::{Handle, Outcome, Reader};
 pub use scratch::{abandon, cleanup, commit, Cleanup, Committed};
 pub use state::{
-    declined, drafting_skipped, finish, path, reach, skip, status, Status, Step, FILE_NAME,
+    declined, drafting_skipped, finish, path, reach, skip, status, Status, Step, CONTRACT,
+    FILE_NAME,
 };
