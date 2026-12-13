@@ -1,3 +1,4 @@
+mod entry;
 mod files;
 mod map;
 mod plan;
@@ -7,12 +8,15 @@ mod sudo;
 mod write;
 
 #[cfg(test)]
+mod entry_tests;
+#[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
 
+pub use entry::{production, resolve, Course, Entry, Gate, Mapped};
 pub use files::{
     claude_drop_in, claude_plugin_tree, codex_entries, codex_merge, codex_pin, codex_remove,
     is_managed_ours, ClaudePluginTree, CodexEntries, MARKETPLACE_NAME, PLUGIN_NAME, PLUGIN_ROOT,
@@ -22,7 +26,7 @@ pub use plan::{plan, Change, ManagedPlan, UserArg};
 pub use policy::{
     policy, AgentPolicy, PlistReader, PlutilReader, PolicyUser, PolicyWhy, PLUTIL, PLUTIL_TIMEOUT,
 };
-pub use rule::{Account, Accounts, SystemAccounts};
+pub use rule::{Account, Accounts, AccountsByUid, SystemAccounts};
 pub use sudo::{parse_sudo_list, sudo_without_password};
 pub use write::{install, uninstall, InstallError, Installed, Uninstalled};
 

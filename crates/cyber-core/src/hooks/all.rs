@@ -15,6 +15,10 @@ use super::{
 };
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::fleet::managed::{
+    self, AccountsByUid, AgentPolicy, ManagedAgent, NodeMap, Paths, PlistReader, PolicyUser,
+    PolicyWhy,
+};
 use crate::index::Index;
 use crate::names;
 use crate::rollup::Rollup;
@@ -461,6 +465,52 @@ fn files_of(
         }
     }
     out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ManagedRow {
+    pub agent: &'static str,
+    pub installed: bool,
+    pub allowed: bool,
+    pub why: &'static str,
+    pub unpinned: bool,
+    pub user_off: bool,
+}
+
+pub fn managed_rows(
+    paths: &Paths,
+    accounts: &dyn AccountsByUid,
+    plist: &dyn PlistReader,
+) -> Vec<ManagedRow> {
+    let Ok(Some(map)) = NodeMap::read(&paths.node_map) else {
+        return Vec::new();
+    };
+    let users: Vec<PolicyUser> = map
+        .users
+        .iter()
+        .filter_map(|(uid, user)| {
+            Some(PolicyUser {
+                name: user.name.clone(),
+                home: accounts.home_of(*uid)?,
+            })
+        })
+        .collect();
+    let rows = managed::policy(paths, &users, plist);
+    ManagedAgent::ALL
+        .iter()
+        .map(|&agent| {
+            let own: Vec<&AgentPolicy> = rows.iter().filter(|r| r.agent == agent).collect();
+            let blocking = own.iter().find(|r| !r.allowed || r.why != PolicyWhy::None);
+            ManagedRow {
+                agent: agent.name(),
+                installed: own.iter().all(|r| r.installed),
+                allowed: own.iter().all(|r| r.allowed),
+                why: blocking.or(own.first()).map_or("none", |r| r.why.as_str()),
+                unpinned: own.iter().any(|r| r.unpinned),
+                user_off: own.iter().any(|r| r.user_off),
+            }
+        })
+        .collect()
 }
 
 pub fn status_all(home: &Path, dirs: &AgentDirs, cfg: &Config) -> Vec<StatusRow> {

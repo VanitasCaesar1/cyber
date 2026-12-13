@@ -1073,7 +1073,24 @@ pub struct Stop {
     pub ends_at: i64,
 }
 
+fn drop_builtin_holds(waiting: &mut Vec<String>, candidate: &RuleSet) {
+    waiting.retain(|w| {
+        !(is_holding(w)
+            && candidate
+                .acting_kinds
+                .iter()
+                .any(|k| w.contains(&format!("{k} (built-in)"))))
+    });
+}
+
 impl Compiled {
+    pub fn pinned(mut self) -> Compiled {
+        self.unattended = true;
+        self.fail = Fail::Closed;
+        drop_builtin_holds(&mut self.waiting, &self.candidate);
+        self
+    }
+
     pub fn has_repo_rules(&self) -> bool {
         self.in_force
             .rules
@@ -1172,13 +1189,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
     let fleet = fleetset::load(home);
     problems.extend(fleet.problems);
     if fleet.unattended {
-        waiting.retain(|w| {
-            !(is_holding(w)
-                && candidate
-                    .acting_kinds
-                    .iter()
-                    .any(|k| w.contains(&format!("{k} (built-in)"))))
-        });
+        drop_builtin_holds(&mut waiting, &candidate);
     }
     let (fail, timeout_ms) = match ws {
         Some(ws) => (

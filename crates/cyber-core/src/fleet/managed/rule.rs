@@ -15,6 +15,11 @@ pub(crate) fn geteuid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
+pub(crate) fn getuid() -> u32 {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    unsafe { libc::getuid() }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub uid: u32,
@@ -27,42 +32,64 @@ pub trait Accounts {
 
 pub struct SystemAccounts;
 
+type Fetch<'a> =
+    dyn Fn(&mut libc::passwd, *mut libc::c_char, usize, &mut *mut libc::passwd) -> libc::c_int + 'a;
+
+fn passwd_entry(fetch: &Fetch<'_>) -> Option<Account> {
+    let mut size = PASSWD_BUFFER;
+    loop {
+        // SAFETY: passwd is plain integers and pointers, for which all-zero is valid.
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut buffer = vec![0u8; size];
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let rc = fetch(
+            &mut entry,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut found,
+        );
+        if rc == libc::ERANGE && size < PASSWD_BUFFER_MAX {
+            size *= 2;
+            continue;
+        }
+        if rc != 0 || found.is_null() || entry.pw_dir.is_null() {
+            return None;
+        }
+        // SAFETY: the lookup succeeded, so pw_dir points to a NUL-terminated string in
+        // `buffer`, which is still alive.
+        let dir = unsafe { CStr::from_ptr(entry.pw_dir) };
+        let home = PathBuf::from(OsString::from(std::ffi::OsStr::from_bytes(dir.to_bytes())));
+        return Some(Account {
+            uid: entry.pw_uid,
+            home,
+        });
+    }
+}
+
 impl Accounts for SystemAccounts {
     fn lookup(&self, name: &str) -> Option<Account> {
         let name = CString::new(name).ok()?;
-        let mut size = PASSWD_BUFFER;
-        loop {
-            // SAFETY: passwd is plain integers and pointers, for which all-zero is valid.
-            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-            let mut buffer = vec![0u8; size];
-            let mut found: *mut libc::passwd = std::ptr::null_mut();
+        passwd_entry(&|entry, buffer, len, found| {
             // SAFETY: every pointer is valid for the call: the name is a C string, the entry and
-            // result slot are locals, and the buffer is `size` bytes long.
-            let rc = unsafe {
-                libc::getpwnam_r(
-                    name.as_ptr(),
-                    &mut entry,
-                    buffer.as_mut_ptr().cast(),
-                    buffer.len(),
-                    &mut found,
-                )
-            };
-            if rc == libc::ERANGE && size < PASSWD_BUFFER_MAX {
-                size *= 2;
-                continue;
-            }
-            if rc != 0 || found.is_null() || entry.pw_dir.is_null() {
-                return None;
-            }
-            // SAFETY: getpwnam_r succeeded, so pw_dir points to a NUL-terminated string in
-            // `buffer`, which is still alive.
-            let dir = unsafe { CStr::from_ptr(entry.pw_dir) };
-            let home = PathBuf::from(OsString::from(std::ffi::OsStr::from_bytes(dir.to_bytes())));
-            return Some(Account {
-                uid: entry.pw_uid,
-                home,
-            });
-        }
+            // result slot are the caller's locals, and the buffer is `len` bytes long.
+            unsafe { libc::getpwnam_r(name.as_ptr(), entry, buffer, len, found) }
+        })
+    }
+}
+
+pub trait AccountsByUid {
+    fn home_of(&self, uid: u32) -> Option<PathBuf>;
+}
+
+impl AccountsByUid for SystemAccounts {
+    fn home_of(&self, uid: u32) -> Option<PathBuf> {
+        passwd_entry(&|entry, buffer, len, found| {
+            // SAFETY: every pointer is valid for the call: the entry and result slot are the
+            // caller's locals, and the buffer is `len` bytes long.
+            unsafe { libc::getpwuid_r(uid, entry, buffer, len, found) }
+        })
+        .filter(|account| account.uid == uid)
+        .map(|account| account.home)
     }
 }
 

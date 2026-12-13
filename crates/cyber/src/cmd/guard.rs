@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 use cyber_core::accept::Fail;
 use cyber_core::config::{self, Config, Workspace};
+use cyber_core::fleet::managed::{self, Course, Gate, Mapped};
 use cyber_core::guard::{self, Action, Decision};
 use cyber_core::hooks::{self, GuardAgent};
 use cyber_core::lessons;
@@ -47,6 +48,11 @@ pub enum Command {
         #[arg(help = "The agent whose payload and answer format to use")]
         #[arg(long, value_parser = guard::AGENTS)]
         agent: String,
+        #[arg(
+            help = "As a managed hook on a shared machine: answer only for a user in the node map, with that user's rules and home, and block when the node is broken"
+        )]
+        #[arg(long)]
+        managed: bool,
     },
     #[command(
         about = "Count what the rules would have flagged in your indexed history, without acting"
@@ -121,7 +127,7 @@ pub enum Command {
 
 pub fn run(command: Command) -> Result<ExitCode> {
     match command {
-        Command::Check { agent } => Ok(check(&agent)),
+        Command::Check { agent, managed } => Ok(check(&agent, managed)),
         Command::Test { days, json } => test(days, json),
         Command::Install { agent, yes } => install(agent.agent(), yes, false),
         Command::Uninstall { agent, yes } => install(agent.agent(), yes, true),
@@ -186,21 +192,61 @@ fn failed(agent: &str, fail: Fail, unattended: bool, installed: bool, why: &str)
     }
 }
 
-fn check(agent: &str) -> ExitCode {
+fn panic_answer(agent: &str) -> String {
+    failed(agent, Fail::Closed, true, true, "the guard panicked")
+}
+
+fn answer_on_panic(agent: &str, answered: &Arc<AtomicBool>) {
+    let agent = agent.to_owned();
+    let answered = Arc::clone(answered);
+    std::panic::set_hook(Box::new(move |_| {
+        answer_once(&answered, &panic_answer(&agent));
+        std::process::exit(0);
+    }));
+}
+
+fn check(agent: &str, managed: bool) -> ExitCode {
+    let answered = Arc::new(AtomicBool::new(false));
+    if managed {
+        answer_on_panic(agent, &answered);
+    }
+    let mapped = match managed::production().course(Gate::Guard, managed) {
+        Course::Silent => return ExitCode::SUCCESS,
+        Course::Refuse(why) => {
+            answer_once(&answered, &failed(agent, Fail::Closed, true, true, &why));
+            return ExitCode::SUCCESS;
+        }
+        Course::Run(mapped) => mapped,
+    };
+    if let Some(mapped) = &mapped {
+        mapped.apply_env();
+    }
+    check_as(agent, mapped.as_ref(), answered)
+}
+
+fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> ExitCode {
     let started = Instant::now();
     let home = config::home();
     let installed = guard::installed_session();
     let refuse = installed.is_some();
-    let compiled = guard::for_check(&home);
+    let pinned = mapped.is_some_and(|m| m.unattended);
+    let cap = |ms: u64| mapped.map_or(ms, |m| m.timeout_ms(ms));
+    let compiled = guard::for_check(&home).map(|c| match mapped {
+        Some(m) => m.shape(c),
+        None => c,
+    });
     let (fail, unattended, timeout_ms) = match &compiled {
         Ok(c) => (c.fail, c.unattended, c.timeout_ms),
         Err(_) => {
-            let unattended = cyber_core::fleet::unattended(&home);
+            let unattended = pinned || cyber_core::fleet::unattended(&home);
             let fail = if unattended { Fail::Closed } else { Fail::Open };
-            (fail, unattended, cyber_core::accept::DEFAULT_TIMEOUT_MS)
+            (
+                fail,
+                unattended,
+                cap(cyber_core::accept::DEFAULT_TIMEOUT_MS),
+            )
         }
     };
-    let answered = Arc::new(AtomicBool::new(false));
     {
         let answered = Arc::clone(&answered);
         let agent = agent.to_owned();
@@ -641,4 +687,39 @@ fn status() -> Result<ExitCode> {
         a.checked_today, a.matched_day, a.failures_day
     );
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_answers_with_a_block_in_each_agents_format() {
+        let word = |agent: &str, key: &str, value: &str| {
+            let v: serde_json::Value = serde_json::from_str(&panic_answer(agent)).unwrap();
+            v.pointer(key).and_then(|x| x.as_str()).map(str::to_owned) == Some(value.to_owned())
+        };
+        assert!(word(
+            "claude-code",
+            "/hookSpecificOutput/permissionDecision",
+            "deny"
+        ));
+        assert!(word(
+            "codex",
+            "/hookSpecificOutput/permissionDecision",
+            "deny"
+        ));
+        assert!(word("cursor", "/permission", "deny"));
+        assert!(word("gemini", "/decision", "deny"));
+        assert!(word("opencode", "/decision", "block"));
+        assert!(word("dsh", "/decision", "block"));
+        assert!(panic_answer("claude-code").contains("panicked"));
+    }
+
+    #[test]
+    fn the_panic_answer_and_a_timer_answer_are_written_once() {
+        let answered = AtomicBool::new(false);
+        assert!(answer_once(&answered, &panic_answer("claude-code")));
+        assert!(!answer_once(&answered, &panic_answer("claude-code")));
+    }
 }

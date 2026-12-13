@@ -944,6 +944,57 @@ pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>>
     Ok(guard_entry(path, agent)?.map(|e| e.command))
 }
 
+pub fn managed_guard_file(
+    paths: &crate::fleet::managed::Paths,
+    agent: GuardAgent,
+) -> Option<PathBuf> {
+    match agent {
+        GuardAgent::ClaudeCode => Some(paths.drop_in.clone()),
+        GuardAgent::Codex => Some(paths.codex_hooks.clone()),
+        GuardAgent::Gemini | GuardAgent::Cursor => None,
+    }
+}
+
+pub fn guard_installed_managed(
+    paths: &crate::fleet::managed::Paths,
+    agent: GuardAgent,
+) -> Result<Option<String>> {
+    match managed_guard_file(paths, agent) {
+        Some(file) => managed_guard_at(&file, agent),
+        None => Ok(None),
+    }
+}
+
+pub fn managed_guard_at(path: &Path, agent: GuardAgent) -> Result<Option<String>> {
+    let Some(tree) = read(path)? else {
+        return Ok(None);
+    };
+    let wanted = agent.suffix_via(true);
+    let Some(J::Array(entries)) = tree.get("hooks").and_then(|h| h.get(agent.event())) else {
+        return Ok(None);
+    };
+    for entry in entries {
+        let flat = std::slice::from_ref(entry);
+        let hooks = match entry.get("hooks") {
+            Some(J::Array(hooks)) => hooks.as_slice(),
+            _ => flat,
+        };
+        for h in hooks {
+            if let Some(J::Scalar(Value::String(c))) = h.get("command") {
+                if crate::fleet::managed::is_managed_ours(c) && c.trim_end().ends_with(&wanted) {
+                    return Ok(Some(c.clone()));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub fn guard_present(path: &Path, agent: GuardAgent) -> bool {
+    matches!(guard_installed(path, agent), Ok(Some(_)))
+        || matches!(managed_guard_at(path, agent), Ok(Some(_)))
+}
+
 pub fn guard_entry(path: &Path, agent: GuardAgent) -> Result<Option<GuardEntry>> {
     let Some(tree) = read(path)? else {
         return Ok(None);

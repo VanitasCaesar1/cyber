@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cyber_core::fleet::managed;
 use cyber_core::hooks::{self, Agent, GuardAgent};
 use regex::Regex;
 use serde_json::Value;
@@ -71,6 +72,14 @@ fn every_hook_is_on_the_page() {
         let m = run.find(&command).expect("the plugin runs cyber hook");
         found.push((event, format!("cyber {}", m.as_str())));
     }
+    let tree = managed::claude_plugin_tree(BIN, 2000);
+    for text in [
+        managed::claude_drop_in(BIN, 2000),
+        tree.hooks_json,
+        managed::codex_merge("{}", &managed::codex_entries(BIN, 2000)).unwrap(),
+    ] {
+        found.extend(hooks_in(&text));
+    }
     assert!(found.len() >= 15, "{found:?}");
     for (event, command) in found {
         assert!(
@@ -81,6 +90,23 @@ fn every_hook_is_on_the_page() {
             page.contains(&format!("`{command}`")),
             "docs/is-it-safe.md does not name the hook command `{command}` ({event})"
         );
+    }
+}
+
+#[test]
+fn the_managed_commands_end_with_the_flag_and_are_on_the_page() {
+    let page = page();
+    let commands: Vec<String> = managed::claude_drop_in(BIN, 2000)
+        .lines()
+        .chain(managed::claude_plugin_tree(BIN, 2000).hooks_json.lines())
+        .map(str::to_owned)
+        .collect();
+    assert!(commands.iter().any(|l| l.contains("--managed")));
+    for agent in ["claude-code", "codex"] {
+        let guard = format!("cyber guard check --agent {agent} --managed");
+        assert!(page.contains(&format!("`{guard}`")), "{guard}");
+        let start = format!("cyber hook session-start --agent {agent} --managed");
+        assert!(page.contains(&format!("`{start}`")), "{start}");
     }
 }
 
@@ -118,7 +144,11 @@ fn shipped_sources() -> Vec<(PathBuf, String)> {
                     }
                     continue;
                 }
-                if path.extension().is_none_or(|e| e != "rs") || path.ends_with("tests.rs") {
+                if path.extension().is_none_or(|e| e != "rs")
+                    || path
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().ends_with("tests.rs"))
+                {
                     continue;
                 }
                 let text = fs::read_to_string(&path).unwrap();

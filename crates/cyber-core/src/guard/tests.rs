@@ -2888,6 +2888,76 @@ mod fleet_rules {
         assert!(other.iter().all(|h| h.action != Action::Block));
     }
 
+    fn mapped(unattended: bool, guard_timeout_ms: u64) -> crate::fleet::managed::Mapped {
+        crate::fleet::managed::Mapped {
+            uid: 1001,
+            user_home: PathBuf::from("/home/agent"),
+            cyber_home: PathBuf::from("/home/agent/.cyber"),
+            unattended,
+            guard_timeout_ms,
+            node_present: true,
+        }
+    }
+
+    #[test]
+    fn a_node_file_that_says_attended_does_not_loosen_a_mapped_uid() {
+        let w = Ws::new();
+        node(&w, true);
+        let attended = w.compiled();
+        assert!(!attended.unattended);
+        assert_eq!(attended.fail, Fail::Open);
+        assert!(!attended.waiting.is_empty());
+
+        let pinned = mapped(true, 2000).shape(attended.clone());
+        assert!(pinned.unattended);
+        assert_eq!(pinned.fail, Fail::Closed);
+        assert!(pinned.waiting.is_empty(), "{:?}", pinned.waiting);
+
+        node(&w, false);
+        let by_node = w.compiled();
+        let call = w.call(&w.root, REMOTE);
+        assert_eq!(evaluate(&pinned, &call), evaluate(&by_node, &call));
+        assert_eq!(
+            decide(evaluate(&pinned, &call), pinned.unattended).action,
+            Some(Action::Block)
+        );
+        assert_eq!(pinned.fail, by_node.fail);
+        assert_eq!(pinned.waiting, by_node.waiting);
+
+        let loose = mapped(false, 2000).shape(attended.clone());
+        assert!(!loose.unattended);
+        assert_eq!(loose.fail, Fail::Open);
+    }
+
+    #[test]
+    fn the_pin_is_applied_after_the_cache_so_a_stale_compile_cannot_loosen_it() {
+        let w = Ws::new();
+        node(&w, true);
+        let first = for_check(&w.home).unwrap();
+        assert!(!first.unattended);
+        let pinned = mapped(true, 2000).shape(first);
+        assert!(pinned.unattended);
+        let cached = read_compiled(&w.home).unwrap();
+        assert!(!cached.unattended, "the file keeps what node.toml says");
+        let again = mapped(true, 2000).shape(for_check(&w.home).unwrap());
+        assert!(again.unattended);
+        assert_eq!(again.fail, Fail::Closed);
+    }
+
+    #[test]
+    fn a_compiled_timeout_above_the_maps_is_capped_and_never_raised() {
+        let w = Ws::new();
+        let c = w.compiled();
+        assert_eq!(c.timeout_ms, crate::accept::DEFAULT_TIMEOUT_MS);
+        assert_eq!(mapped(true, 500).shape(c.clone()).timeout_ms, 500);
+        assert_eq!(
+            mapped(true, 60_000).shape(c.clone()).timeout_ms,
+            c.timeout_ms
+        );
+        assert_eq!(mapped(true, 500).timeout_ms(2000), 500);
+        assert_eq!(mapped(true, 5000).timeout_ms(2000), 2000);
+    }
+
     #[test]
     fn a_node_file_or_copy_that_cannot_be_read_is_read_strictly() {
         let w = Ws::new();
@@ -2976,4 +3046,27 @@ mod fleet_rules {
         assert!(d.message.contains(&want), "{}", d.message);
         assert!(d.message.starts_with("cyber guard blocked this: "));
     }
+}
+
+#[test]
+fn the_tool_use_id_is_carried_and_made_safe() {
+    let call = |id: serde_json::Value| {
+        parse_call(
+            "claude-code",
+            &json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_use_id": id}),
+        )
+        .unwrap()
+        .tool_use_id
+    };
+    assert_eq!(
+        call(json!("toolu_01AbC-9")).as_deref(),
+        Some("toolu_01AbC-9")
+    );
+    let odd = call(json!("a/b c\n../x")).unwrap();
+    assert!(odd.starts_with('h') && odd.chars().all(|c| c.is_ascii_alphanumeric()));
+    assert_eq!(call(json!("")), None);
+    assert_eq!(call(json!(7)), None);
+    assert_eq!(call(serde_json::Value::Null), None);
+    let long = call(json!("x".repeat(500))).unwrap();
+    assert!(long.len() <= 52);
 }
