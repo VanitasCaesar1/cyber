@@ -98,3 +98,7 @@ pub fn decide(
 pub fn leave(home: &std::path::Path) -> Result<()> {
     state::reach(home, Step::Deliver)
 }
+
+pub fn skip_drafting(home: &std::path::Path) -> Result<()> {
+    state::reach_skipping_drafting(home, Step::Deliver)
+}
