@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::read::{frontmatter_cut, hideable, installed_in, read_capped, Raw, Why};
+use super::read::{frontmatter_cut, hideable, installed_in, read_capped, CodexListing, Raw, Why};
 use super::{Skill, Source, Switch};
 use crate::hooks::{AgentDirs, RowAgent};
 
@@ -93,10 +93,19 @@ pub fn cost(dirs: &AgentDirs, folder: &Path) -> Cost {
         })
         .collect();
     if !found.codex.is_empty() {
+        let listing = CodexListing::read(dirs);
         profiles.push(ProfileCost {
             agent: RowAgent::Codex,
             profile: CODEX_PROFILE.to_owned(),
-            skills: found.codex.iter().map(counted).collect(),
+            skills: found
+                .codex
+                .iter()
+                .map(|skill| {
+                    let mut counted = counted(skill);
+                    counted.listed &= listing.lists(skill);
+                    counted
+                })
+                .collect(),
         });
     }
     let not_counted = if found.claude_code.is_empty() {

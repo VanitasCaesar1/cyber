@@ -327,7 +327,7 @@ Only `y` writes. It refuses, and writes nothing, when: `claude --version` can't 
 | `other value` | A personal skill whose `skillOverrides` value is one Cyber doesn't write (`name-only`, `user-invocable-only`) |
 | `settings unreadable` | A personal skill in a profile whose `settings.json` can't be read |
 
-The bytes are the name and the description as written in each `SKILL.md`, counted by Cyber's own reader before any cut the host makes (`cyber skills` itself shortens a description to 1,024 characters for display; `cost` does not). A skill a profile has switched off is not counted. Claude Code's built-in skills have no `SKILL.md` on disk and are named as not counted. `cost` reads files and writes nothing.
+The bytes are the name and the description as written in each `SKILL.md`, counted by Cyber's own reader before any cut the host makes (`cyber skills` itself shortens a description to 1,024 characters for display; `cost` does not). A skill a profile has switched off is not counted, and neither is a Codex skill Codex leaves out of its listing: one whose `agents/openai.yaml` sets `policy.allow_implicit_invocation: false`, or that `[[skills.config]]` in Codex's `config.toml` turns off. Claude Code's built-in skills have no `SKILL.md` on disk and are named as not counted. `cost` reads files and writes nothing.
 
 `--loadout <name>` adds, for each block, the bytes the [loadout](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md) in `loadouts/<name>.toml` in your home would leave, and how many it removes; `--loadout none` is no loadout. A loadout that can't be read stops the command with one line naming the file. `--json` prints one object:
 

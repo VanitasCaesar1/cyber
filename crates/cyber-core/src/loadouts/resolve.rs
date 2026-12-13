@@ -116,7 +116,9 @@ pub(super) fn resolve_names(
     let mut bytes_after = profile.bytes();
     for counted in &profile.skills {
         let folder = counted.skill.folder.clone();
+        let unlisted = profile.agent == RowAgent::Codex && !counted.listed;
         match hideable(profile.agent, &counted.skill) {
+            Ok(()) if kept.contains(&folder) && unlisted => {}
             Ok(()) if kept.contains(&folder) => {
                 on.insert(folder);
             }
@@ -126,6 +128,7 @@ pub(super) fn resolve_names(
                 }
                 hidden.insert(folder);
             }
+            Err(_) if unlisted => {}
             Err(why) => {
                 visible.insert((folder, why));
             }

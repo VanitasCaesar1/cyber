@@ -243,6 +243,45 @@ fn each_row_of_the_hideable_table_lands_in_its_list() {
     );
 }
 
+#[test]
+fn a_codex_skill_codex_does_not_list_is_neither_on_nor_visible_and_costs_nothing() {
+    let kept: BTreeSet<String> = names(&["cx-kept", "cx-quiet"]).into_iter().collect();
+    let unlisted = |folder: &str, source: Source| {
+        let mut counted = skill(folder, source, Switch::Unavailable("x".into()));
+        counted.listed = false;
+        counted
+    };
+    let codex = ProfileCost {
+        agent: RowAgent::Codex,
+        profile: "codex".to_owned(),
+        skills: vec![
+            skill(
+                "cx-kept",
+                Source::CodexUser,
+                Switch::Unavailable("x".into()),
+            ),
+            unlisted("cx-quiet", Source::CodexUser),
+            unlisted("cx-off", Source::CodexUser),
+            unlisted("cx-sys-quiet", Source::CodexSystem),
+            skill(
+                "cx-sys",
+                Source::CodexSystem,
+                Switch::Unavailable("x".into()),
+            ),
+        ],
+    };
+    let got = resolve_names(&kept, "web", &codex);
+    assert_eq!(got.on, names(&["cx-kept"]));
+    assert_eq!(got.hidden, names(&["cx-off"]));
+    assert_eq!(got.visible, vec![("cx-sys".to_owned(), Why::System)]);
+    assert!(got.missing.is_empty());
+    assert_eq!(got.bytes_before, got.bytes_after);
+    assert_eq!(
+        got.bytes_before,
+        ("cx-kept".len() + "cx-sys".len() + 20) as u64
+    );
+}
+
 fn codex_skill_at(folder: &str, path: &str, source: Source) -> Counted {
     let mut counted = skill(folder, source, Switch::Unavailable("x".into()));
     counted.skill.path = PathBuf::from(path);
