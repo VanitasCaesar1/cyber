@@ -229,7 +229,7 @@ impl State {
         if o.status.action.is_some() || self.map_is_empty() {
             return None;
         }
-        o.next_step.clone()
+        o.next_step.clone().map(|a| self.live(a))
     }
 
     pub fn next_step_in_empty_state(&self) -> Option<Action> {
@@ -237,7 +237,13 @@ impl State {
         if o.status.action.is_some() {
             return None;
         }
-        o.next_step.clone()
+        o.next_step.clone().map(|a| self.live(a))
+    }
+
+    pub fn live(&self, a: Action) -> Action {
+        let runs = matches!(a.kind, ActionKind::RunNow | ActionKind::RunAgain);
+        let busy = runs && self.runner.is_running(crate::run::Job::Dream);
+        a.running(busy)
     }
 
     pub fn clear_area(&self) -> Rect {
@@ -1530,7 +1536,7 @@ fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
         buttons = buttons.child(crate::ui::error::primary_action_button(
             t,
             "home/status/primary",
-            a,
+            &s.live(a.clone()),
         ));
         any = true;
     }
