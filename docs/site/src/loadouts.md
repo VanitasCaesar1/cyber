@@ -12,7 +12,9 @@ This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/
 - `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists five: web, ios, backend, data and writing.
 - `cyber claude --loadout <name>` starts Claude Code with an installed loadout's skills, after checks that fail open ([below](#starting-an-installed-loadout)).
 
-What doesn't exist yet: `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
+- `cyber codex --loadout web` starts Codex with a loadout the same way ([below](#starting-an-agent-with-a-loadout)).
+
+What doesn't exist yet: the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
 
 ## Where the files go
 
@@ -110,7 +112,7 @@ cyber: web: 23 skills on, 171 hidden, 8 visible (project: 2, plugin: 6)
 
 **It fails open.** When the loadout can't be applied (a file doesn't parse, an instinct is missing, your own arguments hold `--settings`), Cyber says so and starts the agent as it would have started without Cyber, for example `cyber: web not applied: instinct design not found; starting claude unchanged`. A loadout is a saving, never a reason an agent doesn't start.
 
-**Codex.** `cyber codex --loadout web` is the same command for Codex, and passes one `-c skills.config=[{path="…/SKILL.md",enabled=false},…]`. Codex 0.177.3 is the oldest version checked with that selector. It is switched off in this release: until 1.2.2, `cyber codex --loadout` (and a Codex default) fails open with `codex loadouts come in 1.2.2` and starts Codex unchanged.
+**Codex.** `cyber codex --loadout web` is the same command for Codex, and passes one `-c skills.config=[{path="…/SKILL.md",enabled=false},…]`. Codex 0.177.3 is the oldest version checked with that selector. It hides the skills in `~/.agents/skills` and `$CODEX_HOME/skills`; project, plugin and system skills stay visible, and an installed loadout is Claude Code only, so `cyber codex` fails open for one.
 
 ### Checking that it took
 

@@ -34,7 +34,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`skills`](#cyber-skills) | List the skills your agents have installed, measure what they cost, and turn a Claude Code skill on or off |
 | [`loadout`](#cyber-loadout) | List your loadouts and instincts and the first-party loadouts, show what a loadout keeps and hides, remove an installed one, and check a session's skills against it |
 | [`claude`](#cyber-claude-and-cyber-codex) | Start Claude Code with a loadout's personal skills on and the rest hidden for this run |
-| [`codex`](#cyber-claude-and-cyber-codex) | Start Codex the same way (from 1.2.2; before that it starts Codex unchanged and says so) |
+| [`codex`](#cyber-claude-and-cyber-codex) | Start Codex with a loadout's skills on and the rest of your own hidden for this run |
 
 **Notes and dreaming**
 
@@ -414,7 +414,7 @@ With a loadout, `cyber claude` passes one `--settings '{"skillOverrides":{…:"o
 
 **Finding the real agent.** It looks through `PATH` in order for an executable named `claude` or `codex` that isn't Cyber's own binary. A script named `claude` that itself runs `cyber claude` would loop, so when `CYBER_LAUNCHED` names the launcher's own process or its parent, it prints `cyber: the claude on PATH runs cyber claude again; run the real claude by its path` and exits 127. With no agent on `PATH` besides Cyber it prints `cyber: no claude on PATH besides cyber` and exits 127. The launcher doesn't run `claude --version` on each start; `cyber doctor` checks that the agent on `PATH` is new enough (Claude Code 2.1.129 or later, Codex 0.177.3 or later) when you have loadouts, and an older Claude Code simply shows every skill.
 
-**Codex.** `cyber codex` is built the same way, but until 1.2.2, `cyber codex --loadout` (or a Codex default) fails open with the reason `codex loadouts come in 1.2.2`, and starts Codex unchanged.
+**Codex.** `cyber codex` works the same way for the skills in `~/.agents/skills` and `$CODEX_HOME/skills`; Codex's project, plugin and system skills stay visible. An installed loadout is Claude Code only, so `cyber codex --loadout <installed>` fails open with `installed loadouts are claude code only`.
 
 ## cyber init
 
