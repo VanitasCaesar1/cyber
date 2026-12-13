@@ -250,6 +250,17 @@ impl Rig {
         serde_json::from_str(&text).unwrap()
     }
 
+    fn refused_usage(&self, args: &[&str]) {
+        let run = self.run(args, "");
+        assert_eq!(run.code, Some(2), "{args:?}: {}", run.stdout);
+        assert_eq!(run.events(), ["error"], "{args:?}: {}", run.stdout);
+        assert!(
+            !run.last()["message"].as_str().unwrap().is_empty(),
+            "{args:?}"
+        );
+        assert!(!run.stderr.is_empty(), "{args:?}");
+    }
+
     fn settings(&self, profile: &str) -> bool {
         self.home().join(profile).join("settings.json").exists()
     }
@@ -604,8 +615,7 @@ fn keep_skip_drafting_goes_on_and_records_that_drafting_was_skipped() {
     let leave = rig.json(&["onboard", "keep", "--leave"]);
     assert_eq!(leave.code, Some(0), "{}", leave.stdout);
     assert_eq!(rig.state_file()["drafting_skipped"], true);
-    let both = rig.run(&["onboard", "keep", "--leave", "--skip-drafting"], "");
-    assert_eq!(both.code, Some(2));
+    rig.refused_usage(&["onboard", "keep", "--leave", "--skip-drafting"]);
 }
 
 #[test]
@@ -621,19 +631,14 @@ fn keep_with_a_bad_id_or_no_action_is_an_error() {
     let run = rig.json(&["onboard", "keep", "01JF0000000000000000000099", "--keep"]);
     assert_eq!(run.code, Some(1));
     assert_eq!(run.events(), ["error"]);
-    let run = rig.run(&["onboard", "keep", "01JF0000000000000000000099"], "");
-    assert_eq!(run.code, Some(2));
-    let run = rig.run(
-        &[
-            "onboard",
-            "keep",
-            "--list",
-            "--keep",
-            "01JF0000000000000000000099",
-        ],
-        "",
-    );
-    assert_eq!(run.code, Some(2));
+    rig.refused_usage(&["onboard", "keep", "01JF0000000000000000000099"]);
+    rig.refused_usage(&[
+        "onboard",
+        "keep",
+        "--list",
+        "--keep",
+        "01JF0000000000000000000099",
+    ]);
 }
 
 #[test]
@@ -690,10 +695,8 @@ fn deliver_refuses_an_agent_with_no_kept_sessions_and_an_unknown_name() {
     assert_eq!(run.events(), ["error"]);
     assert!(run.last()["message"].as_str().unwrap().contains("codex"));
     assert!(!rig.settings(".claude"));
-    let run = rig.run(&["onboard", "deliver", "--agent", "emacs"], "");
-    assert_eq!(run.code, Some(2));
-    let run = rig.run(&["onboard", "deliver"], "");
-    assert_eq!(run.code, Some(2));
+    rig.refused_usage(&["onboard", "deliver", "--agent", "emacs"]);
+    rig.refused_usage(&["onboard", "deliver"]);
 }
 
 #[test]
@@ -745,12 +748,8 @@ fn schedule_refuses_a_time_that_is_not_hh_mm_and_needs_one_choice() {
         assert!(run.last()["message"].as_str().unwrap().contains("HH:MM"));
     }
     assert_ne!(rig.state()["state"], "done");
-    assert_eq!(rig.run(&["onboard", "schedule"], "").code, Some(2));
-    assert_eq!(
-        rig.run(&["onboard", "schedule", "--at", "04:15", "--skip"], "")
-            .code,
-        Some(2)
-    );
+    rig.refused_usage(&["onboard", "schedule"]);
+    rig.refused_usage(&["onboard", "schedule", "--at", "04:15", "--skip"]);
 }
 
 #[test]
@@ -772,6 +771,94 @@ fn skip_records_the_step_and_a_finished_home_refuses_it() {
     assert_eq!(run.code, Some(1));
     assert_eq!(run.events(), ["error"]);
     assert_eq!(rig.state()["state"], "done");
+}
+
+#[test]
+fn a_usage_error_in_the_onboard_tree_prints_an_error_line_before_exiting_2() {
+    let rig = Rig::new();
+    rig.refused_usage(&["onboard", "status", "--nope"]);
+    rig.refused_usage(&["onboard", "nope"]);
+    rig.refused_usage(&["onboard", "draft"]);
+    let other = rig.run(&["recall", "--nope"], "");
+    assert_eq!(other.code, Some(2));
+    assert!(other.stdout.is_empty(), "{}", other.stdout);
+    let help = rig.run(&["onboard", "--help"], "");
+    assert_eq!(help.code, Some(0));
+    assert!(help.lines.is_empty(), "{}", help.stdout);
+}
+
+#[test]
+fn deliver_refuses_an_agent_onboard_does_not_deliver_to_and_names_the_ones_it_does() {
+    let rig = Rig::new();
+    rig.read_all();
+    for agent in ["opencode", "dsh", "muse", "command-code"] {
+        let run = rig.run(&["onboard", "deliver", "--agent", agent], "");
+        assert_eq!(run.code, Some(2), "{agent}: {}", run.stdout);
+        assert_eq!(run.events(), ["error"], "{agent}");
+        let message = run.last()["message"].as_str().unwrap();
+        assert!(!message.contains("no sessions Detect kept"), "{message}");
+        for offered in ["claude-code", "codex", "cursor", "gemini"] {
+            assert!(message.contains(offered), "{agent}: {message}");
+        }
+    }
+    assert!(!rig.settings(".claude"));
+}
+
+#[test]
+fn a_read_draft_and_keep_on_a_finished_home_leave_it_finished() {
+    let rig = Rig::new();
+    rig.read_all();
+    assert_eq!(rig.json(&["onboard", "schedule", "--skip"]).code, Some(0));
+    let done = |rig: &Rig| {
+        let state = rig.state();
+        assert_eq!(state["state"], "done", "{state}");
+        assert_eq!(state["resume_at"], Value::Null, "{state}");
+    };
+    done(&rig);
+    rig.read_all();
+    done(&rig);
+    let run = rig.json(&["onboard", "draft", "--calls", "2"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    done(&rig);
+    let run = rig.json(&["onboard", "keep", "--skip-drafting"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    done(&rig);
+    let run = rig.json(&["onboard", "keep", "--leave"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    done(&rig);
+    let run = rig.json(&["onboard", "deliver", "--none"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    done(&rig);
+}
+
+#[test]
+fn skip_with_a_read_holding_the_lock_is_an_error_and_records_nothing() {
+    let rig = Rig::new();
+    rig.read_all();
+    let scratch = rig.cyber_home().join("onboard-scratch/part-left");
+    fs::create_dir_all(&scratch).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(rig.cyber_home().join("ingest.lock"))
+        .unwrap();
+    held.try_lock().unwrap();
+    let run = rig.json(&["onboard", "skip"]);
+    assert_eq!(run.code, Some(1), "{}", run.stdout);
+    assert_eq!(run.events(), ["error"]);
+    assert!(run.last()["message"]
+        .as_str()
+        .unwrap()
+        .contains("a read is still running"));
+    assert!(scratch.exists());
+    assert_eq!(rig.state()["state"], "in_progress");
+    drop(held);
+    let run = rig.json(&["onboard", "skip"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert!(!scratch.exists());
+    assert_eq!(rig.state()["state"], "skipped");
 }
 
 #[test]

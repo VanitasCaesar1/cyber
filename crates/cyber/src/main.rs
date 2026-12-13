@@ -248,7 +248,13 @@ fn main() -> ExitCode {
     command = command.help_template(format!(
         "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n{groups}\nOptions:\n{{options}}{{after-help}}"
     ));
-    let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
+    let matches = command.try_get_matches().unwrap_or_else(|e| {
+        if e.use_stderr() && cmd::onboard::is_onboard(std::env::args_os().skip(1)) {
+            cmd::onboard::usage_error(&e);
+        }
+        e.exit()
+    });
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let filter = if matches!(cli.command, Some(Command::Hook(_))) {
         EnvFilter::new("off")
     } else {

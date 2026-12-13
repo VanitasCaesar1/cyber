@@ -145,12 +145,30 @@ pub fn hook_plan(cfg: &Config, dirs: &AgentDirs, listing: &Listing) -> Result<Ho
     Ok(HookPlan { agents })
 }
 
+pub fn deliverable() -> Vec<RowAgent> {
+    RowAgent::ALL
+        .into_iter()
+        .filter(|a| !a.file_agents().is_empty())
+        .collect()
+}
+
 pub fn deliver(
     cfg: &Config,
     dirs: &AgentDirs,
     listing: &Listing,
     chosen: &[RowAgent],
 ) -> Result<Delivered> {
+    if let Some(agent) = chosen.iter().find(|a| a.file_agents().is_empty()) {
+        return Err(Error::Refused(format!(
+            "onboard does not install hooks for {}; it delivers to {}",
+            agent.as_str(),
+            deliverable()
+                .iter()
+                .map(|a| a.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
     let plan = hook_plan(cfg, dirs, listing)?;
     let mut picked: Vec<RowAgent> = Vec::new();
     for agent in chosen {

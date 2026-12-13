@@ -42,6 +42,16 @@ pub enum Command {
     Skip,
 }
 
+pub fn is_onboard(args: impl Iterator<Item = std::ffi::OsString>) -> bool {
+    args.into_iter()
+        .find(|a| !a.to_string_lossy().starts_with('-'))
+        .is_some_and(|a| a == "onboard")
+}
+
+pub fn usage_error(err: &clap::Error) {
+    face::usage_error(&err.render().to_string());
+}
+
 pub fn run(command: Command) -> Result<ExitCode> {
     let ctx = steps::Ctx::from_env();
     Ok(face::run(&ctx, command))
