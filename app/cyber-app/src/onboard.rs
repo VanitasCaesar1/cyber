@@ -129,13 +129,20 @@ pub fn bare_version(line: &str) -> String {
     line.strip_prefix("cyber ").unwrap_or(line).to_owned()
 }
 
-pub fn update_line(engine: &std::path::Path) -> &'static str {
-    let brewed = engine.parent().is_some_and(|dir| {
+pub fn is_homebrew(engine: &std::path::Path) -> bool {
+    engine.parent().is_some_and(|dir| {
         crate::run::HOMEBREW_BINS
             .iter()
             .any(|b| dir == std::path::Path::new(b))
-    });
-    if brewed { BREW_LINE } else { INSTALL_LINE }
+    })
+}
+
+pub fn update_line(engine: &std::path::Path) -> &'static str {
+    if is_homebrew(engine) {
+        BREW_LINE
+    } else {
+        INSTALL_LINE
+    }
 }
 
 pub fn home_status(home: &std::path::Path) -> Status {

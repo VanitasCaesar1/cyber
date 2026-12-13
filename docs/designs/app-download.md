@@ -27,6 +27,14 @@ For a browser download from the releases page, the docs say plainly that the app
 
 The release workflow gains a macOS job: Cyber.app built for `aarch64-apple-darwin` and `x86_64-apple-darwin`, the two binaries joined with `lipo` into one universal binary, bundled by `app/scripts/bundle.sh` (Info.plist with the version, the icon), signed ad hoc, then `Cyber-<version>-macos.tar.gz` (one top-level `Cyber.app/`) and `Cyber-<version>-macos.tar.gz.sha256` (`<hex>  <name>`, as the CLI's), attached to the release beside the CLI's assets. `app/scripts/release-app.sh <version>` does the same locally.
 
+## Signing order
+
+The bundle holds two programs: the app, `Contents/MacOS/cyber-app`, and the engine, `Contents/Helpers/cyber` ([the engine in the app](welcome-rebuild.md#the-engine-in-the-app-d2-a)).
+
+- **Helper first, then the app.** `app/scripts/bundle.sh` signs `Contents/Helpers/cyber`, then the bundle, in the same mode for both: ad hoc (`codesign --sign -`), or with `CYBER_SIGN_IDENTITY` set, the hardened runtime and a secure timestamp. The app's seal is made last so that it covers the signed helper. Signing the app alone does not sign the helper, and a helper left ad hoc under a Developer ID app fails notarisation.
+- **Verified.** `bundle.sh` ends with `codesign --verify --strict --deep` on the bundle. `app/scripts/check-bundle.sh <zip or Cyber.app>` repeats it on the unpacked zip, and also checks that the helper is executable and that its `onboard status` prints an `engine.contract` equal to the app's `ONBOARD_CONTRACT`. `app.yml` runs both on every pull request that touches the app or the engine, and the release job runs the check on the zip it will attach.
+- **Notarising stays manual, after CI.** CI builds the zip signed ad hoc. To ship a notarised one, the maintainer unpacks it, signs the helper and then the app with the Developer ID, in that order, with `codesign --force --options runtime --timestamp --sign "$IDENTITY"`, runs the same verify, submits the zip with `xcrun notarytool submit … --wait`, and staples the ticket with `xcrun stapler staple`. No script here reads a certificate or a password, and CI holds none.
+
 ## install.json
 
 `install.sh` writes the CLI's record (`version`, `target`, `binary`, `sha256`, `asset`, `asset_sha256`). `cyber app install` adds one key and keeps the rest:

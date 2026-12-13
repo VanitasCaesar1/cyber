@@ -11,6 +11,7 @@ on:
       - "app/**"
       - "crates/cyber-core/**"
       - "crates/cyber-view/**"
+      - "crates/cyber/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "scripts/demo-home.sh"
@@ -110,3 +111,36 @@ jobs:
           name: app-screens
           path: ${{ runner.temp }}/screens
           if-no-files-found: ignore
+
+  # The app carries its engine (docs/designs/welcome-rebuild.md, "The engine in
+  # the app"): build the bundle as a release does, signed ad hoc, and check it.
+  # The app builds with the toolchain Rune pins and the engine with the root's
+  # stable one; each directory's rust-toolchain.toml picks its own.
+  bundle:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            app
+            .
+      - name: Build the bundle
+        env:
+          CYBER_DIST_DIR: ${{ runner.temp }}/dist
+        run: app/scripts/bundle.sh 0.0.0-pr aarch64-apple-darwin
+      - name: Check the bundle
+        run: |
+          set -eu
+          zips=$(ls "$RUNNER_TEMP"/dist/Cyber-*.zip)
+          [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
+          app/scripts/check-bundle.sh "$zips"

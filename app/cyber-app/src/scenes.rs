@@ -366,8 +366,43 @@ pub fn welcome_arriving(s: &mut State) {
     open_welcome(s, w);
 }
 
+fn carrying_the_engine(s: &mut State, w: &mut crate::welcome::Welcome) {
+    s.dirs.user_home = Some(std::path::PathBuf::from("/Users/sample"));
+    w.bundle = Some(std::path::PathBuf::from(
+        "/Applications/Cyber.app/Contents/Helpers/cyber",
+    ));
+    w.bundled_version = Some("cyber 1.1.0".to_owned());
+    w.target = Some(std::path::PathBuf::from("/Users/sample/.local/bin/cyber"));
+    w.path_on_shell = false;
+}
+
+fn welcome_add(s: &mut State) -> crate::welcome::Welcome {
+    let mut w = welcome_at(crate::welcome::Step::Install);
+    w.engine = None;
+    carrying_the_engine(s, &mut w);
+    w
+}
+
 pub fn welcome_install(s: &mut State) {
-    open_welcome(s, welcome_at(crate::welcome::Step::Install));
+    let w = welcome_add(s);
+    open_welcome(s, w);
+}
+
+pub fn welcome_install_brew(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Install);
+    carrying_the_engine(s, &mut w);
+    w.engine = Some(crate::welcome::Engine {
+        path: std::path::PathBuf::from("/opt/homebrew/bin/cyber"),
+        version: Some("cyber 1.0.1".to_owned()),
+    });
+    w.check = crate::welcome::Check::TooOld;
+    open_welcome(s, w);
+}
+
+pub fn welcome_install_translocated(s: &mut State) {
+    let mut w = welcome_add(s);
+    w.moved = true;
+    open_welcome(s, w);
 }
 
 pub fn welcome_engine_old(s: &mut State) {

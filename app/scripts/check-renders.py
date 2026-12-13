@@ -130,10 +130,13 @@ def main():
             engine = {
                 "welcome-engine-old": ("Cyber needs an update.", "Update engine", "Check again"),
                 "welcome-engine-broken": ("Cyber didn't start.", "Try again", "Details"),
+                "welcome-install": ("Add Cyber to your terminal.", "Add to terminal", "Copy line"),
+                "welcome-install-brew": ("Cyber needs an update.", "Update engine", "Check again"),
+                "welcome-install-translocated": ("Move Cyber to Applications.", "Add to terminal"),
             }
-            for k, words in engine.items():
-                if png.name.startswith(k):
-                    needs += tuple(f'"{w}"' for w in words)
+            kind = max((k for k in engine if png.name.startswith(k)), key=len, default=None)
+            if kind:
+                needs += tuple(f'"{w}"' for w in engine[kind])
             problems += welcome_frame(png, tree, want, scale)
         elif png.name.startswith("search"):
             needs = ('"Search"',)

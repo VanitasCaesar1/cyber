@@ -185,6 +185,8 @@ pub struct State {
     pub skip_after_read: Option<u64>,
     pub skip_quiet: bool,
     pub engine_old: Option<Option<String>>,
+    pub app_exe: Option<std::path::PathBuf>,
+    pub bundle: Option<std::path::PathBuf>,
 }
 
 impl Default for State {
@@ -254,6 +256,8 @@ impl Default for State {
             skip_after_read: None,
             skip_quiet: false,
             engine_old: None,
+            app_exe: None,
+            bundle: None,
         }
     }
 }
@@ -268,6 +272,8 @@ impl State {
         s.zoom = s.prefs.zoom();
         s.sidebar_size = s.prefs.sidebar_width();
         s.welcome = welcome::Slot::Unasked;
+        s.app_exe = std::env::current_exe().ok();
+        s.bundle = s.app_exe.as_deref().and_then(run::bundled_engine);
         s
     }
 
@@ -1115,6 +1121,11 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-hello", scenes::welcome_hello),
             ("welcome-arriving", scenes::welcome_arriving),
             ("welcome-install", scenes::welcome_install),
+            ("welcome-install-brew", scenes::welcome_install_brew),
+            (
+                "welcome-install-translocated",
+                scenes::welcome_install_translocated,
+            ),
             ("welcome-engine-old", scenes::welcome_engine_old),
             ("welcome-engine-broken", scenes::welcome_engine_broken),
             ("welcome-detect", scenes::welcome_detect),

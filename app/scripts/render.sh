@@ -185,12 +185,13 @@ for theme in dark light; do
   done
   # Welcome, each step over made-up engine lines; no engine is run. Every step is also taken at
   # the window's least size, where the words keep their 300 points and the footer keeps its 72.
-  for scene in welcome-hello welcome-arriving welcome-install welcome-engine-old welcome-engine-broken \
-    welcome-detect welcome-detect-none \
+  for scene in welcome-hello welcome-arriving welcome-install welcome-install-brew welcome-install-translocated \
+    welcome-engine-old welcome-engine-broken welcome-detect welcome-detect-none \
     welcome-counting welcome-ranked welcome-draft welcome-keep welcome-deliver welcome-schedule; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
-  for scene in welcome-hello welcome-install welcome-engine-old welcome-engine-broken welcome-detect \
+  for scene in welcome-hello welcome-install welcome-install-brew welcome-install-translocated \
+    welcome-engine-old welcome-engine-broken welcome-detect \
     welcome-counting welcome-ranked \
     welcome-draft welcome-keep welcome-deliver welcome-schedule; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
@@ -253,9 +254,11 @@ done
 # Draft, Keep, Deliver and Schedule scenes and Keep's and Deliver's at the least size 6, and the
 # two Needs you scenes for a skipped draft and a missing model 2, and the five Welcome steps that
 # were not yet taken at the least size (Hello, Install, Detect, Draft, Schedule) 10, and the two
-# Install screens for an engine too old and an engine that did not start, each at both sizes, 4.
+# Install screens for an engine too old and an engine that did not start, each at both sizes, 4,
+# and the two Install screens for an older Homebrew engine and an app run from Downloads, each at
+# both sizes in both appearances, 8.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"
