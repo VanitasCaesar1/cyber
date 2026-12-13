@@ -195,6 +195,13 @@ fn status(ctx: &Ctx) -> Result<Done> {
         "set_up".to_owned(),
         json!(ctx.home.join("config.toml").exists()),
     );
+    fields.insert(
+        "engine".to_owned(),
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "contract": onboard::CONTRACT,
+        }),
+    );
     emit("status", Value::Object(fields));
     Ok(Done::new())
 }

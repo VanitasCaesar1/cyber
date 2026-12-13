@@ -277,6 +277,8 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["resume_at"], "install");
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
+    assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(line["engine"]["contract"], 2);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
