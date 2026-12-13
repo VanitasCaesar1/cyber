@@ -69,14 +69,14 @@ impl Undecided {
 
 pub const PENDING_NOTE: &str = "These stay on this machine until you decide.";
 
-pub fn pending_for(home: &Path) -> Vec<PendingRule> {
+pub fn pending_for(home: &Path, now: OffsetDateTime) -> Vec<PendingRule> {
     if !cyber_core::fleet::marks::is_primary(home) {
         return Vec::new();
     }
     let Ok(index) = Index::open_read_only(home) else {
         return Vec::new();
     };
-    cyber_core::fleet::pending::pending(home, &index).unwrap_or_default()
+    cyber_core::fleet::pending::pending_at(home, &index, now).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
