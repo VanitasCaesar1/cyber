@@ -121,9 +121,10 @@ Hello ─► Install ─► Detect ─► Index ─► Draft ─► Keep ─► 
   │                  │          │ no model command ─► Home, "Add a model to draft rules" in Needs you
   │                  │          │ no corrections ────────────►│
   │                  │          └─ Stop drafting (on Draft) ─► Keep
-  │                  └─ Restore a backup (in a terminal) ─► Home
   └─ Skip setup, on Hello, Install or Detect ─► Home, with Set up Cyber
 A home already set up (from the CLI or a restore) opens on Home.
+
+Detect has no **Restore a backup** branch yet: `cyber restore` does not exist, so the app shows no command for it. The branch returns when the backup design ships `cyber restore`.
 ```
 
 The steps are the parent's [first run](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), through `cyber_core::onboard`, with the same names. Quitting at any step resumes there. Hello is the app's opening screen and is not a step of `onboard`: it shows when `onboard` has not started, and a skip on it is recorded through `onboard` like any other. [Welcome](#welcome) gives each screen.
@@ -203,7 +204,7 @@ At the window's minimum (880 × 600) the column keeps 300 points and the evidenc
 |---|---|---|---|---|
 | **Hello** | "Teach your agents." "Cyber reads your coding agent sessions on this Mac and turns what you keep correcting into rules. Nothing leaves this Mac until you press Draft rules." | The step capsule, with no step marked | **Set up Cyber** · **Skip setup** | **Skip setup**, below |
 | **Install** | "Add Cyber to your terminal." "It goes in one folder, and your shell finds it there." | Where the engine goes ([The engine the app uses](#the-engine-the-app-uses)), the version and its checked signature; the `PATH` line in Geist Mono when `~/.local/bin` is not on it | **Add to terminal** · **Skip setup** | As Hello |
-| **Detect** | "Which agents to read?" "Cyber found 3 agents and 1 240 sessions on this Mac. Untick any to leave them out." | The agents and profiles as ticked rows, each with its sessions and date span; the hero total of sessions changes as a row is ticked; a Quiet line, **Restore a backup**, which shows the `cyber restore` command to run in a terminal and waits for the restored home | **Read sessions** · **Skip setup** | Unticking every row disables the Primary, and the sentence says "Tick one agent to read." |
+| **Detect** | "Which agents to read?" "Cyber found 3 agents and 1 240 sessions on this Mac. Untick any to leave them out." | The agents and profiles as ticked rows, each with its sessions and date span; the hero total of sessions changes as a row is ticked (a **Restore a backup** line returns when the backup design ships `cyber restore`) | **Read sessions** · **Skip setup** | Unticking every row disables the Primary, and the sentence says "Tick one agent to read." |
 | **Index** | Counting: "Counting your corrections." "Read 480 of 1 240 sessions." Then: "Your repeated corrections." "You corrected your agents 212 times in 30 days. The three you repeated most:" | The quotes from the person's sessions, each with its count, last date and agents; the hero total of corrections; the corrections per agent, one row each | **Draft rules** · **Skip drafting** | **Skip drafting** goes to Deliver, since a start block still helps, and Home lists "Draft rules" in Needs you |
 | **Draft** | "Drafting rules." "About 9 calls to claude -p, one at a time." | Each draft as it arrives, with the reviewer's verdict; rejections with their reasons | **Review drafts** · **Stop drafting** | **Stop drafting** ends the calls in flight, keeps the drafts already confirmed, and goes to Keep |
 | **Keep** | "Keep these rules?" "You decide each one; a dismissed draft is not asked again." | One confirmed draft at a time with its evidence and "2 of 5" (of the drafts confirmed); its **Edit**, then Dismiss (a ✕) and **Keep** together at the row's end, as app-system.md places a waiting rule's; beside it, the start block as the next session will get it, growing as rules are kept | **Review hooks** · none: each draft is decided in its row | Drafts left unreviewed stay in Needs you |
@@ -939,7 +940,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 #### Restore inside the app
 *   **Pros:** no terminal on a new laptop.
 *   **Cons:** the restore needs the recovery key and a bucket's keys typed into a window an agent might drive, and it replaces the whole home.
-*   **Reason for rejection:** restore stays in the terminal in 1.0; Welcome shows the command and waits for the restored home.
+*   **Reason for rejection:** restore stays in the terminal in 1.0; Welcome will show the command and wait for the restored home once `cyber restore` ships.
 
 #### A ready-made glass component library ([Liquid Glass UI](https://liquidglass.onemorethink.dev/docs/button-group), MIT)
 *   **Pros:** real refraction, springs and accessible components (button group, tabs, sheets, toasts) already built and documented.
