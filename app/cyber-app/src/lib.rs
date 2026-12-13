@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod data;
+pub mod fleet_edit;
 pub mod home;
 pub mod instincts;
 pub mod instincts_view;

@@ -396,3 +396,75 @@ fn a_home_row_opens_the_sheet_at_its_rule_with_the_cross_first_and_keep_last() {
         Some("01SAMPLERULE000000000000A")
     );
 }
+
+fn answer_of(home: &std::path::Path, id: &str) -> Option<cyber_core::fleet::marks::Answer> {
+    let held = cyber_core::fleet::marks::Marks::load(home).unwrap()?;
+    held.marks
+        .get(&cyber_core::fleet::marks::lesson_key(id))
+        .map(|m| m.answer)
+}
+
+fn ask_toast(rt: &Runtime<State>) -> Option<u64> {
+    rt.state
+        .toasts
+        .visible()
+        .iter()
+        .find(|t| t.options.title == "Where does this rule go?")
+        .map(|t| t.id)
+}
+
+#[test]
+fn on_a_primary_keeping_a_rule_offers_this_machine_or_the_fleet_and_the_choice_is_recorded() {
+    use cyber_core::fleet::marks::{Answer, Marks};
+    let (_tmp, home) = scratch(2);
+    Marks::minted().save(&home).unwrap();
+    let mut rt = runtime(&home, Person::present());
+    click(&mut rt, "rules/keep");
+    assert_eq!(answer_of(&home, NEWEST), Some(Answer::Undecided));
+    let id = ask_toast(&rt).expect("the question is offered");
+    assert!(has_key(&rt, &format!("toast/{id}/first")));
+    assert!(says(&rt, "Name the branch"));
+    click(&mut rt, &format!("toast/{id}/second"));
+    assert_eq!(answer_of(&home, NEWEST), Some(Answer::Fleet));
+    assert!(says(&rt, "Rule goes to the fleet"));
+    assert!(ask_toast(&rt).is_none());
+}
+
+#[test]
+fn this_machine_is_a_choice_too() {
+    use cyber_core::fleet::marks::{Answer, Marks};
+    let (_tmp, home) = scratch(2);
+    Marks::minted().save(&home).unwrap();
+    let mut rt = runtime(&home, Person::present());
+    click(&mut rt, "rules/keep");
+    let id = ask_toast(&rt).unwrap();
+    click(&mut rt, &format!("toast/{id}/first"));
+    assert_eq!(answer_of(&home, NEWEST), Some(Answer::ThisMachine));
+    assert!(says(&rt, "Rule stays on this machine"));
+}
+
+#[test]
+fn off_a_primary_keeping_a_rule_asks_nothing_about_the_fleet() {
+    let (_tmp, home) = scratch(2);
+    let mut rt = runtime(&home, Person::present());
+    click(&mut rt, "rules/keep");
+    assert_eq!(status(&home, NEWEST), LessonStatus::Kept);
+    assert!(ask_toast(&rt).is_none());
+    assert!(!home.join("fleet").join("marks.json").exists());
+}
+
+#[test]
+fn an_answer_under_an_agent_is_refused_and_the_rule_stays_undecided() {
+    use cyber_core::fleet::marks::{Answer, Marks};
+    let (_tmp, home) = scratch(2);
+    Marks::minted().save(&home).unwrap();
+    let mut rt = runtime(&home, Person::present());
+    click(&mut rt, "rules/keep");
+    let id = ask_toast(&rt).unwrap();
+    rt.state.person = Person {
+        agent: Some(("CLAUDECODE", "Claude Code")),
+        headless: false,
+    };
+    click(&mut rt, &format!("toast/{id}/second"));
+    assert_eq!(answer_of(&home, NEWEST), Some(Answer::Undecided));
+}

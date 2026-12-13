@@ -2,6 +2,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
+use cyber_core::accept::{Action, PersonConfirmed};
+use cyber_core::fleet::marks::{self, FleetAnswer};
 use cyber_core::index::Index;
 use cyber_core::lessons::{self, detect, draft, Lesson, State, Status};
 use cyber_core::rollup::Rollup;
@@ -187,6 +189,55 @@ pub(crate) fn agent_may_decide(cfg: &cyber_core::config::Config, id: &str) -> Re
     )
 }
 
+fn fleet_choice(answer: &str) -> Option<FleetAnswer> {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "m" | "machine" | "this machine" => Some(FleetAnswer::ThisMachine),
+        "f" | "fleet" => Some(FleetAnswer::Fleet),
+        _ => None,
+    }
+}
+
+fn ask_fleet(home: &std::path::Path, shown: &str, id: Ulid) {
+    if !marks::is_primary(home) || cyber_core::accept::person_refusal("cyber fleet mark").is_some()
+    {
+        return;
+    }
+    print!("{shown}: this machine only, or the fleet too? [m/f] ");
+    let mut answer = String::new();
+    if io::stdout().flush().is_err() || io::stdin().read_line(&mut answer).is_err() {
+        println!("{shown}: left undecided; it stays on this machine until you choose");
+        return;
+    }
+    let Some(answer) = fleet_choice(&answer) else {
+        println!("{shown}: left undecided; it stays on this machine until you choose");
+        return;
+    };
+    let action = Action::FleetMark {
+        content_key: marks::lesson_key(id),
+        answer,
+    };
+    let proof = match PersonConfirmed::terminal_yes(action) {
+        Ok(proof) => proof,
+        Err(why) => {
+            println!("{shown}: {} Left undecided.", visible(&why));
+            return;
+        }
+    };
+    match marks::mark(home, &proof, OffsetDateTime::now_utc()) {
+        Ok(_) => println!(
+            "{shown}: {}",
+            match answer {
+                FleetAnswer::Fleet => "goes to the fleet at the next cyber fleet bundle",
+                FleetAnswer::ThisMachine => "stays on this machine",
+            }
+        ),
+        Err(e) => println!(
+            "{shown}: {} Left undecided; it stays on this machine.",
+            visible(&e.to_string())
+        ),
+    }
+}
+
 fn parse_id(text: &str) -> Result<Ulid> {
     super::parse_id(
         text,
@@ -274,6 +325,9 @@ pub fn run(args: Args) -> Result<ExitCode> {
             }
             for line in &kept.replaced {
                 println!("  {}", visible(line));
+            }
+            if kept.note.is_none() {
+                ask_fleet(&cfg.home, &id, kept.lesson.id);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1111,4 +1165,22 @@ fn list_candidates(days: u32, as_json: bool) -> Result<ExitCode> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod fleet_question_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_clear_answer_decides() {
+        assert_eq!(fleet_choice("m\n"), Some(FleetAnswer::ThisMachine));
+        assert_eq!(
+            fleet_choice(" This Machine "),
+            Some(FleetAnswer::ThisMachine)
+        );
+        assert_eq!(fleet_choice("F"), Some(FleetAnswer::Fleet));
+        assert_eq!(fleet_choice("fleet\n"), Some(FleetAnswer::Fleet));
+        assert_eq!(fleet_choice("\n"), None);
+        assert_eq!(fleet_choice("yes"), None);
+    }
 }
