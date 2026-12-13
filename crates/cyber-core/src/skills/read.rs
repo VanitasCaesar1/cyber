@@ -431,6 +431,80 @@ fn tree_skills(
     out
 }
 
+const CODEX_POLICY_MAX: u64 = 64 * 1024;
+
+pub(crate) struct CodexListing {
+    disabled: HashSet<PathBuf>,
+}
+
+impl CodexListing {
+    pub(crate) fn read(dirs: &AgentDirs) -> CodexListing {
+        let mut disabled = HashSet::new();
+        let Some(home) = &dirs.codex_home else {
+            return CodexListing { disabled };
+        };
+        let Raw::Bytes(bytes) = read_capped(&home.join("config.toml"), SETTINGS_MAX) else {
+            return CodexListing { disabled };
+        };
+        let entries = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .and_then(|config| match config.get("skills") {
+                Some(toml::Value::Table(skills)) => match skills.get("config") {
+                    Some(toml::Value::Array(entries)) => Some(entries.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_default();
+        for entry in entries {
+            let off = matches!(entry.get("enabled"), Some(toml::Value::Boolean(false)));
+            let Some(path) = entry.get("path").and_then(toml::Value::as_str) else {
+                continue;
+            };
+            if !off {
+                continue;
+            }
+            let path = match (path.strip_prefix("~/"), &dirs.user_home) {
+                (Some(rest), Some(user)) => user.join(rest),
+                _ => PathBuf::from(path),
+            };
+            let path = if path.file_name().is_some_and(|f| f == "SKILL.md") {
+                path
+            } else {
+                path.join("SKILL.md")
+            };
+            disabled.insert(fs::canonicalize(&path).unwrap_or(path));
+        }
+        CodexListing { disabled }
+    }
+
+    pub(crate) fn lists(&self, skill: &Skill) -> bool {
+        let path = fs::canonicalize(&skill.path).unwrap_or_else(|_| skill.path.clone());
+        !self.disabled.contains(&path) && !no_implicit_invocation(&skill.path)
+    }
+}
+
+fn no_implicit_invocation(skill_md: &Path) -> bool {
+    let Some(dir) = skill_md.parent() else {
+        return false;
+    };
+    let Raw::Bytes(bytes) = read_capped(&dir.join("agents/openai.yaml"), CODEX_POLICY_MAX) else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return false;
+    };
+    serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text)
+        .ok()
+        .and_then(|doc| {
+            doc.get("policy")?
+                .get("allow_implicit_invocation")?
+                .as_bool()
+        })
+        == Some(false)
+}
+
 fn codex_plugin_skills(codex_home: &Path) -> Vec<Skill> {
     let cache = codex_home.join("plugins/cache");
     let mut active: Vec<(String, String)> = Vec::new();

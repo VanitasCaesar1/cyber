@@ -1827,6 +1827,61 @@ fn an_unreadable_codex_config_leaves_user_skills_and_no_plugin_skills() {
 }
 
 #[test]
+fn codex_skills_codex_leaves_out_of_its_listing_are_not_counted() {
+    let w = World::new();
+    codex_skill(&w, ".agents/skills/mine", "mine");
+    codex_skill(&w, ".agents/skills/switched-off", "switched-off");
+    codex_skill(&w, ".agents/skills/by-name-only", "by-name-only");
+    put(
+        &w.user
+            .join(".agents/skills/by-name-only/agents/openai.yaml"),
+        "interface:\n  display_name: By name\npolicy:\n  allow_implicit_invocation: false\n",
+    );
+    codex_skill(&w, ".codex/skills/.system/shown", "shown");
+    codex_skill(&w, ".codex/skills/.system/asked-for", "asked-for");
+    put(
+        &w.user
+            .join(".codex/skills/.system/asked-for/agents/openai.yaml"),
+        "policy:\n  allow_implicit_invocation: false\n",
+    );
+    codex_skill(&w, ".codex/skills/.system/allowed", "allowed");
+    put(
+        &w.user
+            .join(".codex/skills/.system/allowed/agents/openai.yaml"),
+        "policy:\n  allow_implicit_invocation: true\n",
+    );
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[[skills.config]]\npath = \"~/.agents/skills/switched-off/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"~/.agents/skills/mine\"\nenabled = true\n",
+    );
+    let got = cost(&w.ctx.dirs, &w.user.join("proj"));
+    let codex = got
+        .profiles
+        .iter()
+        .find(|p| p.agent == RowAgent::Codex)
+        .unwrap();
+    let mut listed: Vec<&str> = codex
+        .skills
+        .iter()
+        .filter(|c| c.listed)
+        .map(|c| c.skill.folder.as_str())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, ["allowed", "mine", "shown"]);
+    assert_eq!(codex.skill_count(), 3);
+    assert_eq!(codex.skills.len(), 6);
+    assert_eq!(
+        codex.visible(),
+        vec![Bucket {
+            why: Why::System,
+            skills: 2,
+            bytes: ("allowed".len() + "About allowed".len() + "shown".len() + "About shown".len())
+                as u64
+        }]
+    );
+}
+
+#[test]
 fn codex_plugin_skills_count_with_their_namespace_in_the_cost() {
     let w = World::new();
     put(
