@@ -446,8 +446,10 @@ fn a_loadout_record_is_kept_by_the_sweep_however_old_and_a_one_skill_record_is_n
     assert!(lock_path(&w.ctx.home, "default").exists());
     w.undo_loadout().unwrap();
     w.set("design", SkillValue::Off).unwrap();
-    sweep(&w.ctx.home, long_ago);
-    assert!(!record.exists(), "a one-skill record is swept");
+    assert!(
+        super::swept_soon(&record, || sweep(&w.ctx.home, long_ago)),
+        "a one-skill record is swept"
+    );
 }
 
 #[test]

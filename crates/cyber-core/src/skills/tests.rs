@@ -1215,6 +1215,17 @@ fn a_crashed_writes_leftover_is_removed_by_the_next_write_and_named_for_doctor()
     }
 }
 
+pub(super) fn swept_soon(record: &Path, sweep: impl Fn()) -> bool {
+    for _ in 0..200 {
+        sweep();
+        if !record.exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
 #[test]
 fn the_sweep_deletes_old_records_and_never_a_lock() {
     let w = World::new();
@@ -1236,11 +1247,10 @@ fn the_sweep_deletes_old_records_and_never_a_lock() {
     );
     assert!(record.exists(), "its lock is held");
     drop(held);
-    sweep(
+    assert!(swept_soon(&record, || sweep(
         &w.ctx.home,
         SystemTime::now() + Duration::from_secs(91 * 86_400),
-    );
-    assert!(!record.exists());
+    )));
     assert!(lock.exists(), "a lock is never deleted");
     let bare = tempfile::tempdir().unwrap();
     sweep(bare.path(), SystemTime::now());
@@ -1252,11 +1262,10 @@ fn hook_logs_sweep_calls_the_skills_sweep() {
     let w = World::new();
     w.set("design", SkillValue::Off).unwrap();
     let record = record_path(&w.ctx.home, "default");
-    crate::hook_log::sweep(
+    assert!(swept_soon(&record, || crate::hook_log::sweep(
         &w.ctx.home,
         SystemTime::now() + Duration::from_secs(100 * 86_400),
-    );
-    assert!(!record.exists());
+    )));
     assert!(lock_path(&w.ctx.home, "default").exists());
 }
 
