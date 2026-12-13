@@ -181,6 +181,8 @@ In 1.0 or 1.0.x, with scorecard.md's PR 4. Home, the tall tile's Scorecard block
 
 ### Welcome
 
+> Amended on 2026-12-13 by [Welcome, rebuilt](welcome-rebuild.md#what-this-amends), in review: the frame becomes a twelve-column grid with a full-width footer, the steps are shown as Install, Agents, Read, Draft, Keep, Hooks and Nightly, the consent note moves to Draft, Back and Esc go back on every step through the existing undo commands, and Hello's agent name is a fourth move. Rule 8 and Return's rule stand.
+
 > Rewritten on 2026-12-12 to set the pacing: one decision per step, in one frame. It replaces the earlier two-tile layout, its table and its mockup. The engine's side of this change is in the parent's [first run](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd) (its 2026-12-12 amendment). Welcome ships in 1.x ([decision 17](#decisions)).
 
 Welcome walks a person through the parent's seven steps, after an opening screen, **Hello**. Each step asks one thing. The order of the moves was studied from public recordings of another app's first launch; none of its look, words or art is used.
@@ -804,6 +806,8 @@ Ingest, a nightly run, backup, check, rekey and forget run as the CLI in a child
 ### The engine the app uses
 
 > Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the lookup tries the home's `bin-path` first and `~/.cargo/bin` last.
+>
+> Amended on 2026-12-13 by [Welcome, rebuilt](welcome-rebuild.md#the-engine-in-the-app-d2-a), in review: the bundle carries `cyber` only, at `Contents/Helpers/cyber`; `cyber onboard install` places it and records it, and the app compares engines by `onboard status`'s contract number, not by version. `cyber-sync` comes with the backup design.
 
 *   **One engine, at one stable path.** In 1.0 the app runs the `cyber` that `install.sh` or Homebrew put on the machine, found at the two paths below, and says so on Home when there is none. From 1.x, the bundle carries `cyber` and `cyber-sync`. At Welcome's Install step the app looks at `~/.local/bin/cyber` and the Homebrew path:
     *   none there: it copies both binaries to `~/.local/bin`, records the path in `bin-path`, and shows the `PATH` line when `~/.local/bin` is not on `PATH`;
