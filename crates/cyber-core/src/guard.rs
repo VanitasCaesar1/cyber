@@ -14,8 +14,9 @@ use crate::error::{Error, Result};
 use crate::util::flatten;
 
 pub use check::{
-    decide, effective, evaluate, evaluate_at, log, measure, parse_call, payload_agent, replay_rule,
-    respond, test_history, test_history_in, Call, CallResult, Decision, Hit, TestCount, AGENTS,
+    decide, effective, evaluate, evaluate_at, log, measure, parse_call, payload_agent,
+    payload_session, replay_rule, respond, test_history, test_history_in, Call, CallResult,
+    Decision, Hit, TestCount, AGENTS,
 };
 
 pub use crate::incidents::guard::LAYER_KINDS as INSTALLED_KINDS;
@@ -1287,14 +1288,38 @@ pub fn calls_path(home: &Path, day: &str) -> PathBuf {
     dir(home).join("calls").join(day)
 }
 
-fn today() -> String {
-    let now = time::OffsetDateTime::now_utc();
+pub(crate) fn day_of(at: time::OffsetDateTime) -> String {
     format!(
         "{:04}-{:02}-{:02}",
-        now.year(),
-        u8::from(now.month()),
-        now.day()
+        at.year(),
+        u8::from(at.month()),
+        at.day()
     )
+}
+
+fn today() -> String {
+    day_of(time::OffsetDateTime::now_utc())
+}
+
+pub fn sessions_path(home: &Path, day: &str) -> PathBuf {
+    dir(home).join("calls").join(format!("{day}.sessions"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallState {
+    Answered,
+    Stale,
+    Override,
+}
+
+impl CallState {
+    pub fn byte(self) -> u8 {
+        match self {
+            CallState::Answered => b'.',
+            CallState::Stale => b's',
+            CallState::Override => b'o',
+        }
+    }
 }
 
 fn now_rfc3339() -> String {
@@ -1316,22 +1341,37 @@ fn append(path: &Path, line: &[u8]) -> Result<()> {
     file.write_all(line).map_err(|e| Error::io_at(path, e))
 }
 
-pub fn count_call(home: &Path) {
-    let _ = append(&calls_path(home, &today()), b".");
+pub fn count_call(home: &Path, session: Option<&str>, state: CallState) {
+    let day = today();
+    let _ = append(&calls_path(home, &day), b".");
+    if let Some(session) = session.filter(|s| !s.is_empty()) {
+        let file = sessions_path(home, &day).join(crate::adapters::dsh::id_part(session));
+        let _ = append(&file, &[state.byte()]);
+    }
 }
 
-pub fn log_failure(home: &Path, agent: &str, what: &str, fail: Fail, installed: bool) {
+pub fn log_failure(
+    home: &Path,
+    agent: &str,
+    session: Option<&str>,
+    what: &str,
+    fail: Fail,
+    installed: bool,
+) {
     let call = match (fail, installed) {
         (Fail::Closed, _) => "refused (fail = closed)",
         (Fail::Open, true) => "refused (installed session)",
         (Fail::Open, false) => "proceeded (fail = open)",
     };
-    let line = serde_json::json!({
+    let mut line = serde_json::json!({
         "at": now_rfc3339(),
         "agent": agent,
         "failure": what,
         "call": call,
     });
+    if let Some(session) = session.filter(|s| !s.is_empty()) {
+        line["session"] = serde_json::Value::from(session);
+    }
     let _ = append(&failures_path(home), format!("{line}\n").as_bytes());
 }
 
@@ -1398,16 +1438,16 @@ pub fn activity(home: &Path) -> Activity {
 }
 
 pub fn prune_counts(home: &Path) {
-    let cutoff = time::OffsetDateTime::now_utc() - time::Duration::days(14);
-    let cutoff = format!(
-        "{:04}-{:02}-{:02}",
-        cutoff.year(),
-        u8::from(cutoff.month()),
-        cutoff.day()
-    );
+    let cutoff = day_of(time::OffsetDateTime::now_utc() - time::Duration::days(14));
     if let Ok(entries) = fs::read_dir(dir(home).join("calls")) {
         for e in entries.flatten() {
-            if e.file_name().to_string_lossy().as_ref() < cutoff.as_str() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.get(..10).unwrap_or(&name) >= cutoff.as_str() {
+                continue;
+            }
+            if e.path().is_dir() {
+                let _ = fs::remove_dir_all(e.path());
+            } else {
                 let _ = fs::remove_file(e.path());
             }
         }

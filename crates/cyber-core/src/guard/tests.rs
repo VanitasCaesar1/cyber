@@ -1254,6 +1254,68 @@ fn call_counts_older_than_14_days_are_pruned() {
 }
 
 #[test]
+fn count_call_writes_the_daily_byte_and_the_session_byte() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    count_call(h, Some("sess-1"), CallState::Answered);
+    count_call(h, Some("sess-1"), CallState::Answered);
+    count_call(h, None, CallState::Answered);
+    let day = today();
+    assert_eq!(fs::read(calls_path(h, &day)).unwrap(), b"...");
+    let file = sessions_path(h, &day).join("sess-1");
+    assert_eq!(fs::read(file).unwrap(), b"..");
+    assert_eq!(fs::read_dir(sessions_path(h, &day)).unwrap().count(), 1);
+    assert_eq!(activity(h).checked_today, 3);
+}
+
+#[test]
+fn count_call_writes_the_state_byte_and_makes_the_session_safe_for_a_file_name() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    count_call(h, Some("../../etc/passwd"), CallState::Stale);
+    count_call(h, Some("../../etc/passwd"), CallState::Override);
+    count_call(h, Some(""), CallState::Answered);
+    let folder = sessions_path(h, &today());
+    let names: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names.len(), 1);
+    assert!(names[0].starts_with('h') && !names[0].contains('/') && !names[0].contains('.'));
+    assert_eq!(fs::read(folder.join(&names[0])).unwrap(), b"so");
+    assert!(!h.join("etc").exists());
+}
+
+#[test]
+fn old_session_folders_are_pruned_with_the_daily_files() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let day = |ago: i64| day_of(time::OffsetDateTime::now_utc() - time::Duration::days(ago));
+    for ago in [0, 13, 20, 400] {
+        append(&calls_path(h, &day(ago)), b".").unwrap();
+        append(&sessions_path(h, &day(ago)).join("s"), b".").unwrap();
+    }
+    prune_counts(h);
+    for (ago, kept) in [(0, true), (13, true), (20, false), (400, false)] {
+        assert_eq!(calls_path(h, &day(ago)).exists(), kept, "{ago} days ago");
+        assert_eq!(sessions_path(h, &day(ago)).exists(), kept, "{ago} days ago");
+    }
+}
+
+#[test]
+fn a_logged_failure_carries_the_session_when_there_is_one() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    log_failure(h, "codex", Some("s-9"), "boom", Fail::Open, false);
+    log_failure(h, "codex", None, "boom", Fail::Closed, false);
+    let lines = read_lines(&failures_path(h));
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["session"], "s-9");
+    assert_eq!(lines[0]["call"], "proceeded (fail = open)");
+    assert!(lines[1].get("session").is_none());
+}
+
+#[test]
 fn self_protection_covers_chip_writes_and_their_records() {
     let w = Ws::new();
     let c = w.compiled();

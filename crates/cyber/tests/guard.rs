@@ -274,16 +274,48 @@ fn check_warns_on_a_remote_script_and_blocks_self_protection() {
     let counted = fs::metadata(
         fs::read_dir(s.cyber_home().join("guard/calls"))
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path(),
+            .map(|e| e.unwrap().path())
+            .find(|p| p.is_file())
+            .unwrap(),
     )
     .unwrap()
     .len();
     assert_eq!(counted, 3);
     let row = text(&s.run(&["doctor"], None).stdout);
     assert!(row.contains("guard |"), "{row}");
+}
+
+#[test]
+fn check_appends_one_byte_for_the_session_under_the_utc_day() {
+    let s = Setup::new();
+    let payload = json!({"session_id": "sess/odd:1", "transcript_path": "/t", "cwd": s.ws, "permission_mode": "default",
+        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}});
+    assert!(s.check("claude-code", &payload).status.success());
+    let now = time::OffsetDateTime::now_utc();
+    let day = format!(
+        "{:04}-{:02}-{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day()
+    );
+    let folder = s.cyber_home().join(format!("guard/calls/{day}.sessions"));
+    let files: Vec<PathBuf> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let name = files[0].file_name().unwrap().to_string_lossy().into_owned();
+    assert!(!name.contains('/') && !name.contains(':'), "{name}");
+    assert_eq!(fs::read(&files[0]).unwrap(), b".");
+    let no_session = json!({"cwd": s.ws, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}});
+    assert!(s.check("claude-code", &no_session).status.success());
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    assert_eq!(
+        fs::metadata(s.cyber_home().join(format!("guard/calls/{day}")))
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]
