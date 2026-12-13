@@ -56,7 +56,8 @@ pub fn run(args: Args) -> Result<ExitCode> {
     )?;
     if selection != PartSelection::Optional {
         let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace));
-        compiled.add_rules(&rules, true, config.remember.rules_budget(), budget);
+        let fleet = cyber_core::context::fleet_lessons(&config.home);
+        compiled.add_rules_with(&rules, &fleet, true, config.remember.rules_budget(), budget);
     }
     if args.json {
         let paths = |paths: &[std::path::PathBuf]| -> Vec<String> {

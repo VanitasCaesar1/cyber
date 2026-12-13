@@ -341,8 +341,10 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
                 PartSelection::All,
             )?;
             let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace));
-            compiled.add_rules(
+            let fleet = cyber_core::context::fleet_lessons(&config.home);
+            compiled.add_rules_with(
                 &rules,
+                &fleet,
                 true,
                 config.remember.rules_budget(),
                 workspace.budget_bytes,

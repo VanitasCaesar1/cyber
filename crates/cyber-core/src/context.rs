@@ -79,12 +79,23 @@ impl Compiled {
         cap: usize,
         budget: usize,
     ) -> Vec<ulid::Ulid> {
+        self.add_rules_with(rules, &[], in_workspace, cap, budget)
+    }
+
+    pub fn add_rules_with(
+        &mut self,
+        rules: &[crate::lessons::Rule],
+        fleet: &[String],
+        in_workspace: bool,
+        cap: usize,
+        budget: usize,
+    ) -> Vec<ulid::Ulid> {
         let wanted: Vec<&crate::lessons::Rule> =
             rules.iter().filter(|r| in_workspace || r.machine).collect();
-        if wanted.is_empty() {
+        if wanted.is_empty() && fleet.is_empty() {
             return Vec::new();
         }
-        let want = rules_text(&wanted, cap).0.len();
+        let want = rules_text_with(&wanted, fleet, cap).0.len();
         while self.bytes + 2 + want > budget
             && self
                 .parts
@@ -101,7 +112,7 @@ impl Compiled {
             self.bytes = self.text().len();
         }
         let room = budget.saturating_sub(self.bytes + if self.parts.is_empty() { 1 } else { 2 });
-        let (text, ids) = rules_text(&wanted, cap.min(room));
+        let (text, ids) = rules_text_with(&wanted, fleet, cap.min(room));
         if text.is_empty() {
             return ids;
         }
@@ -135,6 +146,14 @@ impl Compiled {
 pub const RULES_HEADING: &str = "rules (kept from your corrections; follow them):";
 
 pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Vec<ulid::Ulid>) {
+    rules_text_with(rules, &[], budget)
+}
+
+pub fn rules_text_with(
+    rules: &[&crate::lessons::Rule],
+    fleet: &[String],
+    budget: usize,
+) -> (String, Vec<ulid::Ulid>) {
     let mut text = String::from(RULES_HEADING);
     let mut ids = Vec::new();
     for (k, r) in rules.iter().enumerate() {
@@ -158,10 +177,47 @@ pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Ve
         text.push_str(&line);
         ids.push(r.id);
     }
-    if ids.is_empty() {
+    let mut given = 0;
+    for lesson in fleet {
+        let line = format!("\n- {lesson}");
+        if text.len() + line.len() > budget {
+            break;
+        }
+        text.push_str(&line);
+        given += 1;
+    }
+    if ids.is_empty() && given == 0 {
         return (String::new(), Vec::new());
     }
     (text, ids)
+}
+
+pub fn fleet_lessons(home: &Path) -> Vec<String> {
+    use crate::fleet::apply::{read_copy, CopySource};
+    use crate::fleet::Set;
+    use crate::org::record::AnyRecord;
+    let Ok(Some(manifest)) = read_copy(home, CopySource::Local) else {
+        return Vec::new();
+    };
+    let set = Set::from_manifest(&manifest);
+    let mut found: Vec<(u64, String)> = set
+        .live()
+        .filter_map(|r| match r {
+            AnyRecord::FleetLesson(l) => {
+                let text = l
+                    .body
+                    .text
+                    .as_str()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (!text.is_empty()).then(|| (l.seq.get(), text))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort_by_key(|(seq, _)| *seq);
+    found.into_iter().map(|(_, text)| text).collect()
 }
 
 pub fn new_relevant_lines(compiled: &Compiled, given: &[PathBuf]) -> Vec<(PathBuf, String)> {
@@ -831,5 +887,68 @@ mod tests {
     fn warnings_are_public_and_empty_without_a_report() {
         let (_dir, ws) = workspace(&[("Entry.md", ENTRY)]);
         assert!(warnings(&ws, OffsetDateTime::now_utc()).unwrap().is_empty());
+    }
+
+    fn kept(n: u128, text: &str) -> crate::lessons::Rule {
+        crate::lessons::Rule {
+            id: ulid::Ulid(n),
+            text: text.to_owned(),
+            machine: true,
+            sessions: 2,
+            terms: Vec::new(),
+            route: None,
+            applied_rule: None,
+        }
+    }
+
+    fn lines(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn fleet_lessons_follow_the_kept_rules() {
+        let rules = [kept(1, "Use pnpm.")];
+        let refs: Vec<&crate::lessons::Rule> = rules.iter().collect();
+        let (text, ids) = rules_text_with(&refs, &lines(&["Fleet one.", "Fleet two."]), 1000);
+        assert_eq!(
+            text,
+            format!("{RULES_HEADING}\n- Use pnpm.\n- Fleet one.\n- Fleet two.")
+        );
+        assert_eq!(ids, vec![rules[0].id]);
+    }
+
+    #[test]
+    fn the_newest_fleet_lesson_is_dropped_first() {
+        let rules = [kept(1, "Use pnpm.")];
+        let refs: Vec<&crate::lessons::Rule> = rules.iter().collect();
+        let fleet = lines(&["Fleet one.", "Fleet two."]);
+        let full = rules_text_with(&refs, &fleet, 1000).0.len();
+        let (text, ids) = rules_text_with(&refs, &fleet, full - 1);
+        assert!(
+            text.contains("Fleet one.") && !text.contains("Fleet two."),
+            "{text}"
+        );
+        assert_eq!(ids.len(), 1);
+    }
+
+    #[test]
+    fn fleet_lessons_alone_keep_the_heading() {
+        let (text, ids) = rules_text_with(&[], &lines(&["Fleet one."]), 1000);
+        assert_eq!(text, format!("{RULES_HEADING}\n- Fleet one."));
+        assert!(ids.is_empty());
+        assert_eq!(rules_text_with(&[], &lines(&["Fleet one."]), 10).0, "");
+        assert_eq!(rules_text_with(&[], &[], 1000).0, "");
+    }
+
+    #[test]
+    fn no_fleet_lessons_change_nothing() {
+        let rules = [kept(1, "Use pnpm."), kept(2, "Run the linter.")];
+        let refs: Vec<&crate::lessons::Rule> = rules.iter().collect();
+        for budget in [0, 60, 80, 1000] {
+            assert_eq!(
+                rules_text_with(&refs, &[], budget),
+                rules_text(&refs, budget)
+            );
+        }
     }
 }

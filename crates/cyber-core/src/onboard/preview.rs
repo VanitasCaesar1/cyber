@@ -19,9 +19,10 @@ pub fn preview(cfg: &Config, ws: Option<&Workspace>) -> Result<StartBlock> {
 
 pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Result<StartBlock> {
     let cap = cfg.remember.rules_budget();
+    let fleet = context::fleet_lessons(&cfg.home);
     let Some(ws) = ws else {
         let refs: Vec<&Rule> = rules.iter().filter(|r| r.machine).collect();
-        let (text, given) = context::rules_text(&refs, cap);
+        let (text, given) = context::rules_text_with(&refs, &fleet, cap);
         let text = if text.is_empty() { text } else { text + "\n" };
         return Ok(StartBlock { text, rules: given });
     };
@@ -34,7 +35,7 @@ pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Resul
         ws.budget_bytes,
         PartSelection::Required,
     )?;
-    let given = compiled.add_rules(rules, true, cap, ws.budget_bytes);
+    let given = compiled.add_rules_with(rules, &fleet, true, cap, ws.budget_bytes);
     Ok(StartBlock {
         text: compiled.text(),
         rules: given,
