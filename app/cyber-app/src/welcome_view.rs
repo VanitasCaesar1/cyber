@@ -8,7 +8,7 @@ use crate::loadout_view::edit_access;
 use crate::onboard::{self, AgentPlan, Drafted, Quote, Reading, Waiting};
 use crate::settings_view::input_box;
 use crate::shell::TOP_BAR;
-use crate::tokens::{Tokens, motion, space};
+use crate::tokens::{CLEAR, Tokens, motion, space};
 use crate::ui::button::{Button, Dismiss, Tier, screen_primary};
 use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, PREVIEW_INK, Preview};
@@ -17,10 +17,9 @@ use crate::welcome::{
     CAPSULE, How, Moving, PlanState, Probe, ReadState, Step, Welcome, counting_sentence, first_line,
 };
 
-const SIDE_BY_SIDE: f32 = 1000.0;
+const SIDE_BY_SIDE: f32 = 640.0;
 const CLOCK_SENTENCE: &str = crate::settings_edit::CLOCK_SENTENCE;
 
-const COLUMN_GAP: f32 = space::L;
 const QUOTE_FADE_IN: Easing = Easing::EASE_OUT;
 const QUOTE_FADE_OUT: Easing = Easing::EASE_IN;
 
@@ -29,7 +28,7 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
     let Some(w) = s.welcome_shown() else {
         return page.child(top_bar(t, None, leading));
     };
-    let column_w = ((window_w - 2.0 * space::PAGE - COLUMN_GAP) / 3.0).max(space::WELCOME_COLUMN);
+    let grid = Grid::of(window_w, w.step);
     page.child(top_bar(t, Some(w), leading))
         .children(
             s.person
@@ -42,11 +41,47 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .padding(space::PAGE)
-                .gap(COLUMN_GAP)
-                .child(evidence(t, s, w, window_w, reduced))
-                .child(column(t, s, w, column_w, reduced)),
+                .px(grid.margin)
+                .py(space::XL)
+                .gap(space::WELCOME_GUTTER)
+                .child(words_column(t, w, grid.words, reduced))
+                .child(evidence(t, s, w, grid.evidence, reduced)),
         )
+        .child(foot(t, w, &words(w), grid.margin, reduced))
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Grid {
+    margin: f32,
+    words: f32,
+    evidence: f32,
+}
+
+impl Grid {
+    fn of(window_w: f32, step: Step) -> Grid {
+        let wide = window_w >= space::WELCOME_WIDE;
+        let margin = if wide {
+            space::WELCOME_MARGIN
+        } else {
+            space::WELCOME_MARGIN_NARROW
+        };
+        let gutter = space::WELCOME_GUTTER;
+        let inner = (window_w - 2.0 * margin).max(0.0);
+        let column = (inner - 11.0 * gutter) / 12.0;
+        let span = |n: f32| n * column + (n - 1.0) * gutter;
+        let words = if step == Step::Hello {
+            span(6.0)
+        } else if wide {
+            span(5.0)
+        } else {
+            space::WELCOME_COLUMN
+        };
+        Grid {
+            margin,
+            words,
+            evidence: (inner - words - gutter).max(0.0),
+        }
+    }
 }
 
 fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32) -> El {
@@ -60,24 +95,23 @@ fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32) -> El {
         .window_drag()
         .child(el().w(leading))
         .child(el().grow(1.0))
-        .children(w.map(|w| capsule(t, w)))
+        .children(w.filter(|w| w.step != Step::Hello).map(|w| step_bar(t, w)))
         .child(el().grow(1.0))
         .child(el().w(leading))
 }
 
-fn capsule(t: &Tokens, w: &Welcome) -> El {
+fn step_bar(t: &Tokens, w: &Welcome) -> El {
     let at = w.step.capsule();
-    let mut list = console::rounded(row())
+    let mut list = row()
         .key("welcome/capsule")
         .role("list")
         .label("Setup steps")
-        .fill(t.track)
-        .padding(console::SEGMENT_PAD)
-        .gap(console::SEGMENT_PAD);
+        .h(TOP_BAR)
+        .gap(space::XL);
     for (i, name) in CAPSULE.iter().enumerate() {
         let current = at == Some(i);
         let done = at.is_some_and(|a| i < a);
-        let mut item = console::rounded(row())
+        let mut item = row()
             .key(format!("welcome/step/{}", name.to_lowercase()))
             .role("listitem")
             .label(if done {
@@ -86,18 +120,18 @@ fn capsule(t: &Tokens, w: &Welcome) -> El {
                 (*name).to_owned()
             })
             .a11y_selected(current)
-            .h(space::WELCOME_STEP_H)
-            .px(space::M)
+            .h(TOP_BAR)
             .gap(space::SNUG)
-            .center_y();
-        if current {
-            item = item.fill(t.button).border(1.0, t.edge);
-        }
+            .center_y()
+            .border_sides(
+                [0.0, 0.0, space::WELCOME_UNDERLINE, 0.0],
+                if current { t.bright } else { CLEAR },
+            );
         if done {
             item = item.child(
                 el().size(space::WELCOME_DOT, space::WELCOME_DOT)
                     .radius(space::WELCOME_DOT / 2.0)
-                    .fill(t.text)
+                    .fill(t.muted)
                     .a11y_hidden(),
             );
         }
@@ -105,7 +139,13 @@ fn capsule(t: &Tokens, w: &Welcome) -> El {
             item.child(
                 text((*name).to_owned())
                     .font(ty::TITLE)
-                    .color(if current { t.text } else { t.muted })
+                    .color(if current {
+                        t.text
+                    } else if done {
+                        t.muted
+                    } else {
+                        t.faint
+                    })
                     .a11y_hidden(),
             ),
         );
@@ -494,9 +534,108 @@ fn arriving(w: &Welcome, index: usize, reduced: bool, e: El) -> El {
         .blur_motion(curve)
 }
 
-fn column(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
+struct Fact {
+    label: &'static str,
+    value: &'static str,
+    code: bool,
+}
+
+const fn said(label: &'static str, value: &'static str) -> Fact {
+    Fact {
+        label,
+        value,
+        code: false,
+    }
+}
+
+const fn typed(label: &'static str, value: &'static str) -> Fact {
+    Fact {
+        label,
+        value,
+        code: true,
+    }
+}
+
+fn facts_of(step: Step) -> Vec<Fact> {
+    match step {
+        Step::Hello => Vec::new(),
+        Step::Install => Vec::new(),
+        Step::Detect => vec![
+            said("READS", "Session folders"),
+            said("WRITES", "A scratch index, deleted unless you press Read"),
+            said("UNDO", "Untick"),
+        ],
+        Step::Index => vec![
+            said("READS", "Sessions of the agents you ticked"),
+            said("WRITES", "The index"),
+        ],
+        Step::Draft => vec![
+            said("SENDS", "Redacted turns to the draft and review commands"),
+            said("WRITES", "Drafts that wait for you"),
+            said("UNDO", "Stop drafting"),
+        ],
+        Step::Keep => vec![said("WRITES", "The rules you keep"), said("UNDO", "Memory")],
+        Step::Deliver => vec![
+            said("WRITES", "The files listed"),
+            typed("UNDO", "cyber hooks uninstall --agent NAME"),
+        ],
+        Step::Schedule => vec![
+            said("WRITES", "A launchd job"),
+            said("NEEDS", "This Mac awake then"),
+            said("UNDO", "Settings \u{203a} Schedule"),
+        ],
+    }
+}
+
+fn facts_table(t: &Tokens, step: Step) -> Option<El> {
+    let rows = facts_of(step);
+    if rows.is_empty() {
+        return None;
+    }
+    let mut out = col()
+        .key("welcome/facts")
+        .role("group")
+        .label("What this step does")
+        .w_full()
+        .gap(space::S)
+        .child(el().w_full().h(space::HAIRLINE).fill(t.edge));
+    for f in rows {
+        let value = text(f.value.to_owned())
+            .font(if f.code { ty::MONO } else { ty::BODY })
+            .color(t.text)
+            .wrap()
+            .grow(1.0)
+            .min_w(0.0)
+            .a11y_hidden();
+        out = out.child(
+            row()
+                .key(format!("welcome/facts/{}", f.label.to_lowercase()))
+                .role("group")
+                .label(format!("{}, {}", f.label, f.value))
+                .w_full()
+                .gap(space::M)
+                .child(
+                    row()
+                        .w(space::WELCOME_FACT_LABEL)
+                        .h(space::MARK_LINE)
+                        .center_y()
+                        .child(
+                            text(f.label.to_owned())
+                                .font(ty::SECTION)
+                                .color(t.muted)
+                                .a11y_hidden(),
+                        ),
+                )
+                .child(value),
+        );
+    }
+    Some(out)
+}
+
+fn words_column(t: &Tokens, w: &Welcome, width: f32, reduced: bool) -> El {
     let words = words(w);
-    let body = col()
+    let sentence = words.sentence.clone();
+    let mut body = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -517,25 +656,14 @@ fn column(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
             w,
             1,
             reduced,
-            text(words.sentence.clone())
+            text(sentence)
                 .key("welcome/sentence")
                 .font(ty::BODY)
                 .color(t.muted)
                 .wrap(),
         ));
-    let mut panel = console::panel(t)
-        .key("welcome/column")
-        .w(width)
-        .h_full()
-        .gap(space::L)
-        .child(slide(
-            w,
-            format!("welcome/{}/column", w.step.name()),
-            body,
-            reduced,
-        ));
     if let Some(note) = consent(w) {
-        panel = panel.child(
+        body = body.child(
             row()
                 .key("welcome/consent")
                 .role("note")
@@ -553,18 +681,27 @@ fn column(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
                 ),
         );
     }
-    panel.child(foot(t, s, w, &words, reduced))
+    body = body.children(facts_table(t, w.step));
+    col().key("welcome/column").w(width).h_full().child(slide(
+        w,
+        format!("welcome/{}/column", w.step.name()),
+        body,
+        reduced,
+    ))
 }
 
-fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El {
+fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> El {
     let leave = words.leave.map(|label| {
         let mut b = Button::new(t, "welcome/leave", label, Tier::Secondary).enabled(!w.busy());
         if w.estimate_pending() {
             b = b.because("Cyber is working out the calls.");
         }
-        b.writes().build().on_press(|s: &mut State| {
-            s.welcome_leave();
-        })
+        b.writes()
+            .build()
+            .w(space::WELCOME_LEAVE_W)
+            .on_press(|s: &mut State| {
+                s.welcome_leave();
+            })
     });
     let mut primary = screen_primary(t, "welcome/primary", words.primary).running(w.busy());
     if let Some(why) = &words.because {
@@ -573,26 +710,74 @@ fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El
     if w.step.writes() {
         primary = primary.writes();
     }
-    let primary = primary.build().on_press(|s: &mut State| {
-        s.welcome_primary();
+    let primary = primary
+        .build()
+        .w(space::WELCOME_PRIMARY_W)
+        .on_press(|s: &mut State| {
+            s.welcome_primary();
+        });
+    let back = w.step.back().map(|_| {
+        row()
+            .key("welcome/back-group")
+            .gap(space::S)
+            .center_y()
+            .child(
+                Button::new(t, "welcome/back", "Back", Tier::Quiet)
+                    .flush()
+                    .enabled(w.ready())
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_back();
+                    }),
+            )
+            .child(
+                text("esc".to_owned())
+                    .font(ty::CAPTION)
+                    .color(t.muted)
+                    .px(space::XS)
+                    .h(space::KEYCAP)
+                    .radius(space::CORNER)
+                    .border(space::HAIRLINE, t.edge)
+                    .a11y_hidden(),
+            )
     });
     row()
         .key("welcome/foot")
         .w_full()
-        .gap(space::S)
-        .justify_end()
-        .children(leave.map(|l| arriving(w, 2, reduced, l)))
-        .child(arriving(w, 2, reduced, primary))
+        .h(space::WELCOME_FOOT)
+        .px(margin)
+        .gap(space::WELCOME_GUTTER)
+        .center_y()
+        .fill(t.frame)
+        .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
+        .children(back)
+        .child(
+            text("Quit any time. Cyber picks up here.".to_owned())
+                .key("welcome/resume")
+                .font(ty::BODY)
+                .color(t.muted)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(
+            row()
+                .key("welcome/foot/actions")
+                .gap(space::S)
+                .center_y()
+                .children(leave.map(|l| arriving(w, 2, reduced, l)))
+                .child(arriving(w, 2, reduced, primary)),
+        )
 }
 
-fn evidence(t: &Tokens, s: &State, w: &Welcome, window_w: f32, reduced: bool) -> El {
+fn evidence(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
     let body = match w.step {
         Step::Hello => hello_evidence(t, reduced),
         Step::Install => install_evidence(t, s, w),
         Step::Detect => detect_evidence(t, s, w),
         Step::Index => index_evidence(t, s, w, reduced),
         Step::Draft => draft_evidence(t, w, reduced),
-        Step::Keep => keep_evidence(t, w, window_w, reduced),
+        Step::Keep => keep_evidence(t, w, width, reduced),
         Step::Deliver => deliver_evidence(t, s, w, reduced),
         Step::Schedule => schedule_evidence(t, s, w),
     };
@@ -615,6 +800,7 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, window_w: f32, reduced: bool) ->
     console::rounded_panel(col())
         .key("welcome/evidence-panel")
         .grow(1.0)
+        .h_full()
         .min_w(0.0)
         .min_h(0.0)
         .fill(t.frame)
@@ -1465,7 +1651,7 @@ fn block_card(t: &Tokens, text_of: Option<&str>) -> El {
         .child(body)
 }
 
-fn keep_evidence(t: &Tokens, w: &Welcome, window_w: f32, reduced: bool) -> El {
+fn keep_evidence(t: &Tokens, w: &Welcome, width: f32, reduced: bool) -> El {
     let k = &w.keep;
     if let Some(why) = &k.failed {
         return state::notice(
@@ -1504,7 +1690,7 @@ fn keep_evidence(t: &Tokens, w: &Welcome, window_w: f32, reduced: bool) -> El {
             .child(block);
     };
     let card = rule_card(t, w, current, reduced);
-    if window_w >= SIDE_BY_SIDE {
+    if width >= SIDE_BY_SIDE {
         row()
             .w_full()
             .gap(space::L)

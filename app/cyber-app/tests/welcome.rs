@@ -273,7 +273,7 @@ fn the_window_opens_on_welcome_when_setup_is_not_started_or_in_progress() {
     let mut rt = runtime(&w);
     open_at(&w, &mut rt, NOT_STARTED);
     assert_eq!(step(&rt.state), Some(Step::Hello));
-    assert!(names(&rt).contains("Setup steps"));
+    assert!(rt.find("welcome/top-bar").is_some());
     assert!(!names(&rt).contains("Sections"));
 
     let w = world();
@@ -798,7 +798,7 @@ fn run_welcome_again_opens_hello_and_include_removes_the_folder_through_the_cli(
     rt.state.welcome_again();
     frame(&mut rt);
     assert_eq!(step(&rt.state), Some(Step::Hello));
-    assert!(names(&rt).contains("Setup steps"));
+    assert!(rt.find("welcome/top-bar").is_some());
 
     let w = world();
     let mut rt = runtime(&w);
@@ -1251,4 +1251,351 @@ fn only_welcomes_writing_buttons_are_off_under_an_agent() {
         "Set up Cyber writes nothing"
     );
     assert!(disabled(&rt, "Skip setup"), "Skip setup records the skip");
+}
+
+type Scene = fn(&mut State);
+
+const SCENES: [(&str, Step, Scene); 8] = [
+    ("hello", Step::Hello, cyber_app::scenes::welcome_hello),
+    ("install", Step::Install, cyber_app::scenes::welcome_install),
+    ("detect", Step::Detect, cyber_app::scenes::welcome_detect),
+    ("index", Step::Index, cyber_app::scenes::welcome_counting),
+    ("draft", Step::Draft, cyber_app::scenes::welcome_draft),
+    ("keep", Step::Keep, cyber_app::scenes::welcome_keep),
+    ("deliver", Step::Deliver, cyber_app::scenes::welcome_deliver),
+    (
+        "schedule",
+        Step::Schedule,
+        cyber_app::scenes::welcome_schedule,
+    ),
+];
+
+const SIZES: [(f32, f32); 2] = [(1280.0, 760.0), (880.0, 600.0)];
+
+fn scene_at(build: Scene, size: (f32, f32)) -> Runtime<State> {
+    let mut state = State {
+        home: "/nonexistent-cyber-home".into(),
+        dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    build(&mut state);
+    let mut rt = Runtime::new(
+        state,
+        view,
+        size,
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    frame(&mut rt);
+    rt
+}
+
+fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
+    rt.presented(key).map(|(r, _)| r)
+}
+
+fn node(tree: &Value, key: &str) -> Option<Value> {
+    if tree["key"].as_str() == Some(key) {
+        return Some(tree.clone());
+    }
+    tree["children"]
+        .as_array()?
+        .iter()
+        .find_map(|c| node(c, key))
+}
+
+fn name_of(rt: &Runtime<State>, key: &str) -> Option<String> {
+    node(&rt.accessibility_json(), key)?["name"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+#[test]
+fn the_footer_and_its_buttons_sit_at_the_same_frame_on_every_step() {
+    for size in SIZES {
+        let mut primary: Option<[f32; 4]> = None;
+        let mut leave: Option<[f32; 4]> = None;
+        for (name, _, build) in SCENES {
+            let rt = scene_at(build, size);
+            let foot = rect(&rt, "welcome/foot").unwrap_or_else(|| panic!("{name}: no footer"));
+            assert_eq!(foot, [0.0, size.1 - 72.0, size.0, 72.0], "{name} {size:?}");
+            let p = rect(&rt, "welcome/primary").unwrap_or_else(|| panic!("{name}: no primary"));
+            assert_eq!(*primary.get_or_insert(p), p, "{name} {size:?}");
+            assert!(
+                p[1] >= foot[1] && p[1] + p[3] <= foot[1] + foot[3],
+                "{name}"
+            );
+            if let Some(l) = rect(&rt, "welcome/leave") {
+                assert_eq!(*leave.get_or_insert(l), l, "{name} {size:?}");
+                assert!(l[0] + l[2] < p[0], "{name}: leave sits before the primary");
+            } else {
+                assert!(matches!(name, "keep"), "{name} has no leave button");
+            }
+            let resume = rect(&rt, "welcome/resume").unwrap_or_else(|| panic!("{name}: no line"));
+            assert!(resume[0] + resume[2] <= p[0], "{name} {size:?}");
+            assert_eq!(
+                name_of(&rt, "welcome/resume").as_deref(),
+                Some("Quit any time. Cyber picks up here."),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            primary.map(|p| p[0] + p[2]),
+            Some(size.0 - if size.0 >= 1100.0 { 48.0 } else { 32.0 })
+        );
+    }
+}
+
+#[test]
+fn back_sits_in_the_footer_only_where_escape_goes_back_today() {
+    for (name, step, build) in SCENES {
+        let rt = scene_at(build, SIZES[0]);
+        let has = rt.find("welcome/back").is_some();
+        assert_eq!(has, matches!(step, Step::Install | Step::Detect), "{name}");
+        assert_eq!(has, step.back().is_some(), "{name}");
+    }
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    click(&mut rt, "welcome/back");
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+}
+
+const NAMES: [&str; 7] = [
+    "Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly",
+];
+
+#[test]
+fn every_step_after_hello_shows_the_step_bar_with_the_seven_names() {
+    for size in SIZES {
+        for (name, step, build) in SCENES {
+            let rt = scene_at(build, size);
+            if step == Step::Hello {
+                assert!(rt.find("welcome/capsule").is_none(), "{name} {size:?}");
+                continue;
+            }
+            let tree = rt.accessibility_json();
+            let bar = node(&tree, "welcome/capsule").unwrap_or_else(|| panic!("{name}: no bar"));
+            assert_eq!(bar["name"], "Setup steps", "{name}");
+            let items: Vec<String> = bar["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["name"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(items.len(), 7, "{name}: {items:?}");
+            let at = step.capsule().unwrap();
+            for (i, want) in NAMES.iter().enumerate() {
+                let want = if i < at {
+                    format!("{want}, done")
+                } else {
+                    (*want).to_owned()
+                };
+                assert_eq!(items[i], want, "{name} {size:?}");
+            }
+            let current = bar["children"][at]["states"].to_string();
+            assert!(current.contains("selected"), "{name}: {current}");
+            let top = rect(&rt, "welcome/top-bar").unwrap();
+            let bar = rect(&rt, "welcome/capsule").unwrap();
+            assert!(
+                bar[1] >= top[1] && bar[1] + bar[3] <= top[1] + top[3],
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_step_shows_a_label_above_its_headline() {
+    for size in SIZES {
+        for (name, _, build) in SCENES {
+            let rt = scene_at(build, size);
+            let words = rect(&rt, "welcome/column").unwrap_or_else(|| panic!("{name}: no words"));
+            let headline = rect(&rt, "welcome/headline").unwrap();
+            let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+            let frame = rect(&rt, "welcome/frame").unwrap();
+            assert_eq!(
+                headline[1], words[1],
+                "{name} {size:?}: something sits above"
+            );
+            assert_eq!(
+                headline[1], panel[1],
+                "{name} {size:?}: the top lines differ"
+            );
+            assert!(headline[1] > frame[1], "{name}");
+            let tree = rt.accessibility_json();
+            let words_node = node(&tree, "welcome/column").unwrap();
+            let first = &words_node["children"][0]["children"][0];
+            assert_eq!(first["key"], "welcome/headline", "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_words_and_the_evidence_follow_the_grid() {
+    for (name, step, build) in SCENES {
+        let rt = scene_at(build, (1280.0, 760.0));
+        let words = rect(&rt, "welcome/column").unwrap();
+        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+        let column = (1280.0 - 96.0 - 11.0 * 24.0) / 12.0;
+        let span = |n: f32| n * column + (n - 1.0) * 24.0;
+        let leading = if step == Step::Hello {
+            span(6.0)
+        } else {
+            span(5.0)
+        };
+        assert_eq!(words[0], 48.0, "{name}");
+        assert!((words[2] - leading).abs() < 0.5, "{name}: {}", words[2]);
+        assert!((panel[0] - (48.0 + leading + 24.0)).abs() < 0.5, "{name}");
+        assert!(
+            (panel[0] + panel[2] - (1280.0 - 48.0)).abs() < 0.5,
+            "{name}"
+        );
+
+        let rt = scene_at(build, (880.0, 600.0));
+        let words = rect(&rt, "welcome/column").unwrap();
+        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+        assert_eq!(words[0], 32.0, "{name}");
+        if step != Step::Hello {
+            assert_eq!(words[2], 300.0, "{name}");
+        }
+        assert!((panel[0] + panel[2] - (880.0 - 32.0)).abs() < 0.5, "{name}");
+        assert!(panel[2] >= 396.0, "{name}: {}", panel[2]);
+    }
+}
+
+#[test]
+fn the_facts_rows_match_the_design() {
+    let want: [(&str, &[(&str, &str)]); 8] = [
+        ("hello", &[]),
+        ("install", &[]),
+        (
+            "detect",
+            &[
+                ("READS", "Session folders"),
+                ("WRITES", "A scratch index, deleted unless you press Read"),
+                ("UNDO", "Untick"),
+            ],
+        ),
+        (
+            "index",
+            &[
+                ("READS", "Sessions of the agents you ticked"),
+                ("WRITES", "The index"),
+            ],
+        ),
+        (
+            "draft",
+            &[
+                ("SENDS", "Redacted turns to the draft and review commands"),
+                ("WRITES", "Drafts that wait for you"),
+                ("UNDO", "Stop drafting"),
+            ],
+        ),
+        (
+            "keep",
+            &[("WRITES", "The rules you keep"), ("UNDO", "Memory")],
+        ),
+        (
+            "deliver",
+            &[
+                ("WRITES", "The files listed"),
+                ("UNDO", "cyber hooks uninstall --agent NAME"),
+            ],
+        ),
+        (
+            "schedule",
+            &[
+                ("WRITES", "A launchd job"),
+                ("NEEDS", "This Mac awake then"),
+                ("UNDO", "Settings \u{203a} Schedule"),
+            ],
+        ),
+    ];
+    for size in SIZES {
+        for ((name, _, build), (same, rows)) in SCENES.into_iter().zip(want) {
+            assert_eq!(name, same);
+            let rt = scene_at(build, size);
+            let tree = rt.accessibility_json();
+            let table = node(&tree, "welcome/facts");
+            if rows.is_empty() {
+                assert!(table.is_none(), "{name}");
+                continue;
+            }
+            let table = table.unwrap_or_else(|| panic!("{name}: no facts"));
+            let got: Vec<String> = table["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|c| c["name"].as_str().map(str::to_owned))
+                .collect();
+            let expected: Vec<String> = rows.iter().map(|(l, v)| format!("{l}, {v}")).collect();
+            assert_eq!(got, expected, "{name} {size:?}");
+            assert!(got.len() <= 3, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_disabled_primary_keeps_the_step_sentence_that_says_why() {
+    let rt = scene_at(cyber_app::scenes::welcome_counting, SIZES[0]);
+    let primary = node(&rt.accessibility_json(), "welcome/primary").unwrap();
+    assert!(primary["states"].to_string().contains("disabled"));
+    let sentence = name_of(&rt, "welcome/sentence").unwrap();
+    assert!(
+        sentence.starts_with("Read ") || sentence == "Starting to read.",
+        "{sentence}"
+    );
+    let rt = scene_at(cyber_app::scenes::welcome_ranked, SIZES[0]);
+    let sentence = name_of(&rt, "welcome/sentence").unwrap();
+    assert!(
+        sentence.starts_with("You corrected your agents"),
+        "{sentence}"
+    );
+}
+
+fn reach(node: &Value, out: &mut Vec<(String, [f32; 4])>) {
+    if let (Some(key), Some(b)) = (node["key"].as_str(), node["bounds"].as_array()) {
+        let v: Vec<f32> = b.iter().map(|n| n.as_f64().unwrap_or(0.0) as f32).collect();
+        out.push((key.to_owned(), [v[0], v[1], v[2], v[3]]));
+    }
+    for c in node["children"].as_array().into_iter().flatten() {
+        reach(c, out);
+    }
+}
+
+#[test]
+fn nothing_in_the_words_passes_its_column_or_the_footer() {
+    for size in SIZES {
+        for (name, _, build) in SCENES {
+            let rt = scene_at(build, size);
+            let tree = rt.accessibility_json();
+            let column = rect(&rt, "welcome/column").unwrap();
+            let foot = rect(&rt, "welcome/foot").unwrap();
+            let mut seen = Vec::new();
+            reach(&node(&tree, "welcome/column").unwrap(), &mut seen);
+            assert!(seen.len() > 3, "{name}");
+            for (key, b) in seen {
+                assert!(
+                    b[0] >= column[0] - 0.5,
+                    "{name} {size:?}: {key} starts left of the column"
+                );
+                assert!(
+                    b[0] + b[2] <= column[0] + column[2] + 0.5,
+                    "{name} {size:?}: {key} ends right of the column"
+                );
+                assert!(
+                    b[1] + b[3] <= foot[1],
+                    "{name} {size:?}: {key} runs into the footer"
+                );
+            }
+        }
+    }
 }
