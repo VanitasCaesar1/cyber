@@ -290,6 +290,32 @@ fn a_loadout_apply_line_has_the_profile_loadout_hash_and_count_and_round_trips()
 }
 
 #[test]
+fn a_fleet_mark_line_has_the_key_and_both_answers_and_round_trips() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-13 09:30:00 UTC);
+    let first = Entry::FleetMark {
+        key: "rule:abc".into(),
+        before: None,
+        after: "fleet".into(),
+    };
+    let second = Entry::FleetMark {
+        key: "rule:abc".into(),
+        before: Some("fleet".into()),
+        after: "this-machine".into(),
+    };
+    append(home.path(), at, Via::Cli, &first).unwrap();
+    append(home.path(), at, Via::App, &second).unwrap();
+    let text = fs::read_to_string(month_path(home.path(), at)).unwrap();
+    let line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(line["action"], "fleet-mark");
+    assert_eq!(line["target"], "rule:abc");
+    assert!(line["answer_before"].is_null());
+    assert_eq!(line["answer_after"], "fleet");
+    let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
+    assert_eq!(back, [first, second]);
+}
+
+#[test]
 fn a_loadout_apply_line_that_does_not_parse_is_skipped() {
     let home = tempfile::tempdir().unwrap();
     let at = datetime!(2026-12-13 09:30:00 UTC);

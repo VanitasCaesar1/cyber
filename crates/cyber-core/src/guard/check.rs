@@ -928,6 +928,7 @@ fn self_protection(
                     ["review", ..] if args.contains(&"--ok") => {
                         Some("cyber review --ok".to_owned())
                     }
+                    ["fleet", "mark", ..] => Some("cyber fleet mark".to_owned()),
                     ["lessons", "share", ..] => Some("cyber lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("cyber lessons sources --on".to_owned())

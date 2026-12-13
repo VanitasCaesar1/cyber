@@ -663,6 +663,13 @@ pub fn apply_add(
         lesson = super::keep_rule_by(cfg, ws, id, None, None, false, now, Keeper::Person)?.lesson;
     }
     guard::append_machine_rule(&cfg.home, &table)?;
+    if crate::fleet::marks::is_primary(&cfg.home) {
+        let _ = crate::fleet::marks::record_undecided(
+            &cfg.home,
+            &crate::fleet::marks::rule_key(&rule),
+            now,
+        );
+    }
     let key = guard::measure_key(&rule);
     let mut measured = guard::Measured::load(&cfg.home);
     measured.rules.insert(

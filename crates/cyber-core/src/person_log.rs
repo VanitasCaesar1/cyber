@@ -82,6 +82,11 @@ pub enum Entry {
         hash: String,
         skills: u64,
     },
+    FleetMark {
+        key: String,
+        before: Option<String>,
+        after: String,
+    },
 }
 
 impl Entry {
@@ -95,6 +100,7 @@ impl Entry {
             Entry::LoadoutRemove { .. } => "loadout-remove",
             Entry::LoadoutApply { .. } => "loadout-apply",
             Entry::LoadoutUndo { .. } => "loadout-undo",
+            Entry::FleetMark { .. } => "fleet-mark",
         }
     }
 
@@ -104,6 +110,7 @@ impl Entry {
             | Entry::ChipUndo { name, .. }
             | Entry::LoadoutInstall { name, .. }
             | Entry::LoadoutRemove { name, .. } => name.clone(),
+            Entry::FleetMark { key, .. } => key.clone(),
             Entry::SkillSet { profile, skill, .. } | Entry::SkillUndo { profile, skill, .. } => {
                 format!("claude-code/{profile}/{skill}")
             }
@@ -135,6 +142,9 @@ impl Entry {
             }
             Entry::LoadoutApply { hash, skills, .. } | Entry::LoadoutUndo { hash, skills, .. } => {
                 json!({ "hash": hash, "skills": skills })
+            }
+            Entry::FleetMark { before, after, .. } => {
+                json!({ "answer_before": before, "answer_after": after })
             }
         }
     }
@@ -289,6 +299,11 @@ fn parse(text: &str) -> Option<Line> {
                 }
             }
         }
+        "fleet-mark" => Entry::FleetMark {
+            key: name,
+            before: text("answer_before")?,
+            after: text("answer_after")??,
+        },
         _ => return None,
     };
     Some(Line { at, via, entry })

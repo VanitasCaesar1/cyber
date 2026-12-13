@@ -2631,3 +2631,92 @@ fn held_is_the_kept_lessons_whose_applied_rule_is_in_the_holding_set() {
     assert_eq!(got, [held.id].into());
     assert!(route::held(&rules, &Default::default()).is_empty());
 }
+
+fn pending_machine_lesson(s: &Setup) -> Lesson {
+    let lesson = newer_lesson("pending", Some("machine"));
+    lesson.save(&s.cfg.home).unwrap();
+    lesson
+}
+
+#[test]
+fn keeping_a_machine_rule_on_a_primary_records_an_undecided_fleet_mark() {
+    let s = Setup::new();
+    let now = OffsetDateTime::now_utc();
+    crate::fleet::marks::Marks::minted()
+        .save(&s.cfg.home)
+        .unwrap();
+    let lesson = pending_machine_lesson(&s);
+    keep_rule(&s.cfg, None, lesson.id, None, None, false, now).unwrap();
+    let held = crate::fleet::marks::Marks::load(&s.cfg.home)
+        .unwrap()
+        .unwrap();
+    let mark = &held.marks[&crate::fleet::marks::lesson_key(lesson.id)];
+    assert_eq!(mark.answer, crate::fleet::marks::Answer::Undecided);
+    assert_eq!(mark.kept_at.get().unix_timestamp(), now.unix_timestamp());
+    assert_eq!(held.marks.len(), 1);
+}
+
+#[test]
+fn keeping_a_machine_rule_without_a_fleet_writes_no_fleet_folder() {
+    let s = Setup::new();
+    let lesson = pending_machine_lesson(&s);
+    keep_rule(
+        &s.cfg,
+        None,
+        lesson.id,
+        None,
+        None,
+        false,
+        OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+    assert_eq!(get(&s.cfg.home, lesson.id).unwrap().status, Status::Kept);
+    assert!(!crate::fleet::paths(&s.cfg.home).root.exists());
+    assert!(!crate::fleet::marks::is_primary(&s.cfg.home));
+}
+
+#[test]
+fn a_failure_to_record_the_mark_does_not_fail_the_keep() {
+    let s = Setup::new();
+    let marks = crate::fleet::paths(&s.cfg.home).marks;
+    fs::create_dir_all(&marks).unwrap();
+    let lesson = pending_machine_lesson(&s);
+    keep_rule(
+        &s.cfg,
+        None,
+        lesson.id,
+        None,
+        None,
+        false,
+        OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+    assert_eq!(get(&s.cfg.home, lesson.id).unwrap().status, Status::Kept);
+}
+
+#[test]
+fn adding_a_guard_rule_from_a_lesson_on_a_primary_records_an_undecided_mark_for_the_rule() {
+    let s = routed_scene();
+    crate::fleet::marks::Marks::minted()
+        .save(&s.cfg.home)
+        .unwrap();
+    let lesson = guard_lesson(&s, "pending", false);
+    let plan = route::plan_add(&s.cfg.home, lesson.id, None).unwrap();
+    let rule_key = crate::fleet::marks::rule_key(&plan.rule);
+    route::apply_add(&s.cfg, None, plan, OffsetDateTime::now_utc()).unwrap();
+    let held = crate::fleet::marks::Marks::load(&s.cfg.home)
+        .unwrap()
+        .unwrap();
+    let mut keys: Vec<&String> = held.marks.keys().collect();
+    keys.sort();
+    let lesson_key = crate::fleet::marks::lesson_key(lesson.id);
+    let mut want = vec![&rule_key, &lesson_key];
+    want.sort();
+    assert_eq!(keys, want);
+    assert!(held
+        .marks
+        .values()
+        .all(|m| m.answer == crate::fleet::marks::Answer::Undecided));
+    let found = crate::fleet::marks::find(&s.cfg.home, &rule_key).unwrap();
+    assert!(matches!(found, crate::fleet::marks::Target::Rule(_)));
+}

@@ -2380,6 +2380,8 @@ fn an_agent_cannot_install_remove_or_allow_for_the_person() {
         "/usr/local/bin/cyber loadout apply web --profile default --yes",
         "cd /tmp && cyber loadout apply web --profile work",
         "cyber guard allow host paste.example --yes",
+        "cyber fleet mark rule:abc --fleet",
+        "/usr/local/bin/cyber fleet mark lesson:abc --this-machine",
     ] {
         assert!(blocked(command), "{command}");
     }
@@ -2393,6 +2395,7 @@ fn an_agent_cannot_install_remove_or_allow_for_the_person() {
         "echo cyber loadout apply web --profile work",
         "cyber guard status",
         "echo cyber add web",
+        "echo cyber fleet mark rule:abc",
     ] {
         assert!(!blocked(command), "{command}");
     }
