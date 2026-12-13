@@ -26,6 +26,7 @@ pub use plan::{plan, Change, ManagedPlan, UserArg};
 pub use policy::{
     policy, AgentPolicy, PlistReader, PlutilReader, PolicyUser, PolicyWhy, PLUTIL, PLUTIL_TIMEOUT,
 };
+pub(crate) use rule::geteuid;
 pub use rule::{Account, Accounts, AccountsByUid, SystemAccounts};
 pub use sudo::{parse_sudo_list, sudo_without_password};
 pub use write::{install, uninstall, InstallError, Installed, Uninstalled};

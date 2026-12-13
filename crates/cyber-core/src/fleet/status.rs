@@ -4,6 +4,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::apply::{copy_hash, read_copy, CopySource};
+use super::local_apply::{read_rejected, Rejected};
 use super::marks::{self, Answer, Marks};
 use super::unguarded::{self, Mismatch, UnguardedRow};
 use super::{Node, Set};
@@ -68,6 +69,8 @@ pub struct Status {
     pub local: CopyStatus,
     pub hub: CopyStatus,
     pub pending_marks: usize,
+    pub rejected: Vec<Rejected>,
+    pub rejected_error: Option<String>,
     pub unguarded: Option<UnguardedToday>,
     pub unguarded_error: Option<String>,
 }
@@ -150,6 +153,10 @@ pub fn read_at(home: &Path, index: Option<&Index>, now: OffsetDateTime) -> Statu
             Err(e) => (None, Some(e.to_string())),
         },
     };
+    let (rejected, rejected_error) = match read_rejected(home) {
+        Ok(rows) => (rows, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
     Status {
         node,
         node_error,
@@ -157,6 +164,8 @@ pub fn read_at(home: &Path, index: Option<&Index>, now: OffsetDateTime) -> Statu
         local: copy(home, CopySource::Local),
         hub: copy(home, CopySource::Hub),
         pending_marks,
+        rejected,
+        rejected_error,
         unguarded,
         unguarded_error,
     }

@@ -74,9 +74,13 @@ impl Setup {
     }
 
     fn add_rule(&self, reason: &str) -> String {
+        self.add_rule_for("git", "push.*--force", reason)
+    }
+
+    fn add_rule_for(&self, command: &str, args: &str, reason: &str) -> String {
         let spec = json!({
-            "command": ["git"],
-            "args": "push.*--force",
+            "command": [command],
+            "args": args,
             "action": "block",
             "reason": reason,
         });
@@ -92,15 +96,27 @@ impl Setup {
     fn mark_as(&self, key: &str, answer: Answer) {
         let home = self.cyber_home();
         let mut held = Marks::load(&home).unwrap().unwrap_or_else(Marks::minted);
+        let bundled = held.marks.get(key).and_then(|m| m.bundled.clone());
+        let rule_id = held
+            .marks
+            .get(key)
+            .map(|m| m.rule_id.clone())
+            .unwrap_or_else(|| {
+                Ulid::try_from(format!(
+                    "01J00000000000000000000R{:02}",
+                    held.marks.len() + 1
+                ))
+                .unwrap()
+            });
         held.marks.insert(
             key.to_owned(),
             Mark {
-                rule_id: Ulid::try_from("01J00000000000000000000R01".to_owned()).unwrap(),
+                rule_id,
                 answer,
                 kept_at: Time::try_from(OffsetDateTime::now_utc() - time::Duration::days(2))
                     .unwrap(),
                 version: 1,
-                bundled: None,
+                bundled,
             },
         );
         held.save(&home).unwrap();
@@ -328,4 +344,286 @@ fn status_counts_undecided_marks_and_todays_unguarded_calls() {
     assert!(today["rows"].is_array(), "{v}");
     assert!(today["does_not_add_up"].is_array(), "{v}");
     assert!(today["unread"].is_array(), "{v}");
+}
+
+fn claude_profile(s: &Setup) -> PathBuf {
+    let dir = s.base.join("home/.claude");
+    fs::create_dir_all(dir.join("projects")).unwrap();
+    dir
+}
+
+fn primary_bundle(p: &Setup, name: &str) -> PathBuf {
+    let out = p.base.join(name);
+    p.ok(&["fleet", "bundle", "--out", &out.display().to_string()]);
+    out
+}
+
+fn path_arg(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn node_toml(n: &Setup) -> toml::Table {
+    toml::from_str(&fs::read_to_string(n.cyber_home().join("fleet/node.toml")).unwrap()).unwrap()
+}
+
+fn first_bundle() -> (Setup, PathBuf, String) {
+    let p = Setup::new();
+    let key = p.add_rule("No force pushes.");
+    p.mark_as(&key, Answer::Fleet);
+    let bundle = primary_bundle(&p, "one.jsonl");
+    (p, bundle, key)
+}
+
+fn applied_node() -> (Setup, Setup, String) {
+    let (p, bundle, key) = first_bundle();
+    let n = Setup::new();
+    claude_profile(&n);
+    let out = n.run(&["fleet", "apply", &path_arg(&bundle), "--unattended"], &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    (p, n, key)
+}
+
+#[test]
+fn first_apply_pins_the_node_writes_the_copy_and_installs_the_guard_failing_closed() {
+    let (p, bundle, _) = first_bundle();
+    let fleet_id = lines(&bundle)[0]["org_id"].as_str().unwrap().to_owned();
+    let n = Setup::new();
+    let profile = claude_profile(&n);
+    let out = n.run(&["fleet", "apply", &path_arg(&bundle), "--unattended"], &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let said = text(&out.stdout);
+    assert!(
+        said.contains("Applied 1 record as the local copy: seq 1, hash "),
+        "{said}"
+    );
+    assert!(said.contains("This node is unattended (node "), "{said}");
+    assert!(said.contains("failing closed"), "{said}");
+
+    let pins = node_toml(&n);
+    assert_eq!(pins["attended"].as_bool(), Some(false));
+    assert_eq!(pins["org_id"].as_str(), Some(fleet_id.as_str()));
+    assert_eq!(pins["node_id"].as_str().map(str::len), Some(26));
+    assert!(read_copy(&n.cyber_home(), CopySource::Local)
+        .unwrap()
+        .is_some());
+    let rejected = fs::read_to_string(n.cyber_home().join("fleet/local/rejected.json")).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&rejected).unwrap(), json!([]));
+
+    let settings: Value =
+        serde_json::from_str(&fs::read_to_string(profile.join("settings.json")).unwrap()).unwrap();
+    let guard = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+    assert!(
+        guard["command"]
+            .as_str()
+            .unwrap()
+            .contains("guard check --agent claude-code"),
+        "{settings}"
+    );
+    assert_eq!(guard["onFailure"], "block", "{settings}");
+    assert!(settings["hooks"]["SessionStart"].is_array(), "{settings}");
+
+    let v = json_of(&n.ok(&["fleet", "status", "--json"]));
+    assert_eq!(v["rejected"], json!([]));
+    drop(p);
+}
+
+#[test]
+fn first_apply_says_what_the_node_is_and_refuses_under_an_agent() {
+    let (_p, bundle, _) = first_bundle();
+    let n = Setup::new();
+    claude_profile(&n);
+    let neither = n.run(&["fleet", "apply", &path_arg(&bundle)], &[]);
+    assert!(!neither.status.success());
+    let why = text(&neither.stderr);
+    assert!(
+        why.contains("--unattended") && why.contains("--attended"),
+        "{why}"
+    );
+
+    let both = n.run(
+        &[
+            "fleet",
+            "apply",
+            &path_arg(&bundle),
+            "--unattended",
+            "--attended",
+        ],
+        &[],
+    );
+    assert_eq!(both.status.code(), Some(2));
+
+    let agent = n.run(
+        &["fleet", "apply", &path_arg(&bundle), "--unattended"],
+        &[("CLAUDECODE", "1")],
+    );
+    assert!(!agent.status.success());
+    let why = text(&agent.stderr);
+    assert!(
+        why.contains("CLAUDECODE") && why.contains("not for an agent"),
+        "{why}"
+    );
+    assert!(!n.cyber_home().join("fleet/node.toml").exists());
+    assert!(!n.cyber_home().join("fleet/local").exists());
+}
+
+#[test]
+fn first_apply_on_a_machine_with_interactive_sessions_needs_a_terminal() {
+    let (_p, bundle, _) = first_bundle();
+    let n = Setup::new();
+    claude_bash_call(&n);
+    n.ok(&["ingest"]);
+    let out = n.run(&["fleet", "apply", &path_arg(&bundle), "--unattended"], &[]);
+    assert!(!out.status.success());
+    let why = text(&out.stderr);
+    assert!(
+        why.contains("interactive sessions") && why.contains("terminal"),
+        "{why}"
+    );
+    assert!(!n.cyber_home().join("fleet/node.toml").exists());
+}
+
+#[test]
+fn a_bad_or_empty_bundle_is_refused_naming_the_line() {
+    let n = Setup::new();
+    let bad = n.base.join("bad.jsonl");
+    fs::write(&bad, "\nnot json\n").unwrap();
+    let out = n.run(&["fleet", "apply", &path_arg(&bad), "--unattended"], &[]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("line 2"),
+        "{}",
+        text(&out.stderr)
+    );
+    let empty = n.base.join("empty.jsonl");
+    fs::write(&empty, "\n").unwrap();
+    let out = n.run(&["fleet", "apply", &path_arg(&empty), "--unattended"], &[]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("no records"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert!(!n.cyber_home().join("fleet/node.toml").exists());
+}
+
+#[test]
+fn a_later_apply_that_only_adds_works_from_a_script_and_one_that_drops_is_kept_out() {
+    let (p, n, key) = applied_node();
+    let before = node_toml(&n);
+    let key2 = p.add_rule_for("curl", "bash", "No curl to bash.");
+    p.mark_as(&key2, Answer::Fleet);
+    let two = primary_bundle(&p, "two.jsonl");
+    let out = n.run(&["fleet", "apply", &path_arg(&two)], &[("CLAUDECODE", "1")]);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    assert!(
+        text(&out.stdout).contains("Applied 2 records"),
+        "{}",
+        text(&out.stdout)
+    );
+    assert_eq!(node_toml(&n), before);
+    assert_eq!(
+        json_of(&n.ok(&["fleet", "status", "--json"]))["local"]["records"],
+        2
+    );
+
+    p.mark_as(&key, Answer::ThisMachine);
+    let three = primary_bundle(&p, "three.jsonl");
+    let out = n.run(&["fleet", "apply", &path_arg(&three)], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}{}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    let said = text(&out.stdout);
+    assert!(said.contains("unsigned_loosening"), "{said}");
+    assert!(
+        said.contains("cyber fleet apply") && said.contains("--replace"),
+        "{said}"
+    );
+    let v = json_of(&n.ok(&["fleet", "status", "--json"]));
+    assert_eq!(v["rejected"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["rejected"][0]["reason"], "unsigned_loosening");
+    assert!(v["rejected"][0]["seq"].as_u64().unwrap() >= 1);
+    assert_eq!(v["local"]["records"], 2);
+    let plain = text(&n.ok(&["fleet", "status"]).stdout);
+    assert!(plain.contains("Kept out of the last apply:"), "{plain}");
+    assert!(plain.contains("unsigned_loosening"), "{plain}");
+}
+
+#[test]
+fn attended_on_an_unattended_node_and_another_fleet_need_replace() {
+    let (p, n, _) = applied_node();
+    let before = node_toml(&n);
+    let (_other_primary, other, _) = first_bundle();
+
+    let out = n.run(&["fleet", "apply", &path_arg(&other)], &[]);
+    assert!(!out.status.success());
+    let why = text(&out.stderr);
+    assert!(
+        why.contains("belongs to fleet") && why.contains("bundle is for fleet"),
+        "{why}"
+    );
+    assert!(why.contains("--replace"), "{why}");
+
+    let same = primary_bundle(&p, "same.jsonl");
+    let out = n.run(&["fleet", "apply", &path_arg(&same), "--attended"], &[]);
+    assert!(!out.status.success());
+    let why = text(&out.stderr);
+    assert!(
+        why.contains("loosens") && why.contains("--replace"),
+        "{why}"
+    );
+    assert_eq!(node_toml(&n), before);
+
+    let out = n.run(
+        &[
+            "fleet",
+            "apply",
+            &path_arg(&same),
+            "--attended",
+            "--replace",
+        ],
+        &[],
+    );
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("needs a terminal"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(node_toml(&n), before);
+}
+
+#[test]
+fn replace_and_remove_need_a_terminal_and_refuse_under_an_agent() {
+    let (_p, n, _) = applied_node();
+    for args in [
+        vec!["fleet", "apply", "--remove"],
+        vec!["fleet", "apply", "x.jsonl", "--replace"],
+    ] {
+        let out = n.run(&args, &[]);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            text(&out.stderr).contains("needs a terminal"),
+            "{}",
+            text(&out.stderr)
+        );
+        let out = n.run(&args, &[("CODEX_THREAD_ID", "t")]);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            text(&out.stderr).contains("is for the person"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
+    assert!(n.cyber_home().join("fleet/local/manifest.json").exists());
+    let with_file = n.run(&["fleet", "apply", "x.jsonl", "--remove"], &[]);
+    assert_eq!(with_file.status.code(), Some(2));
 }

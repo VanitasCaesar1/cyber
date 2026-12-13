@@ -1,5 +1,6 @@
 pub mod apply;
 pub mod bundle;
+pub mod local_apply;
 pub mod loosening;
 pub mod managed;
 pub mod marks;
@@ -8,6 +9,8 @@ pub mod records;
 pub mod status;
 pub mod unguarded;
 
+#[cfg(test)]
+mod local_apply_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]

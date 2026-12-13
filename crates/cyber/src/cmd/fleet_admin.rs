@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use anyhow::{anyhow, bail, Result};
 use cyber_core::accept::{self, Action, PersonConfirmed};
 use cyber_core::config;
+use cyber_core::fleet::local_apply::{self, Caller, Request};
 use cyber_core::fleet::marks::{self, FleetAnswer};
 use cyber_core::fleet::pending::{self, PendingRule};
 use cyber_core::fleet::status::{self, CopyStatus};
+use cyber_core::fleet::Node;
 use cyber_core::fleet::{bundle, unguarded};
 use cyber_core::index::Index;
 use serde_json::json;
@@ -169,6 +171,126 @@ pub fn pending(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn caller(replace: bool) -> Caller {
+    use std::io::IsTerminal as _;
+    Caller {
+        root: local_apply::is_root(),
+        agent: accept::agent_marker(|name| std::env::var(name).ok())
+            .map(|(var, agent)| format!("{var} is set, so {agent}")),
+        terminal: std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
+        person_refusal: replace
+            .then(|| accept::person_refusal("cyber fleet apply --replace"))
+            .flatten(),
+        interactive_history: false,
+    }
+}
+
+pub fn apply_remove() -> Result<ExitCode> {
+    if local_apply::is_root() {
+        bail!("{}", local_apply::ROOT_REFUSAL);
+    }
+    if let Some(why) = accept::person_refusal("cyber fleet apply --remove") {
+        bail!("{why}");
+    }
+    let home = config::home();
+    if local_apply::remove_local(&home)? {
+        println!(
+            "Removed the local copy ({}). fleet/node.toml and the hooks stay.",
+            visible(&cyber_core::fleet::paths(&home).local.display().to_string())
+        );
+    } else {
+        println!("There is no local copy to remove. fleet/node.toml and the hooks stay.");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn apply(file: &Path, attended: Option<bool>, replace: bool) -> Result<ExitCode> {
+    let home = config::home();
+    let mut who = caller(replace);
+    local_apply::early_refusal(&who).map_err(|why| anyhow!("{why}"))?;
+    let records = local_apply::read_bundle(file)?;
+    let node = Node::read(&home)?;
+    who.interactive_history = node.is_none() && local_apply::has_interactive_sessions(&home);
+    let bundle_org = records[0].org_id.clone();
+    let plan = local_apply::decide(
+        node.as_ref(),
+        &bundle_org,
+        Request { attended, replace },
+        &who,
+    )
+    .map_err(|why| anyhow!("{why}"))?;
+    let outcome = local_apply::run(&home, &plan, node.as_ref(), records)?;
+    let hash = outcome.applied.copy_hash.as_str();
+    println!(
+        "Applied {} as the local copy: seq {}, hash {}.",
+        plural(outcome.records, "record", "records"),
+        outcome.applied.copy_seq.get(),
+        hash.get(..SHORT_HASH).unwrap_or(hash)
+    );
+    println!(
+        "This node is {}{}.",
+        if outcome.node.attended {
+            "attended"
+        } else {
+            "unattended"
+        },
+        if outcome.first {
+            format!(" (node {})", outcome.node.node_id.as_str())
+        } else {
+            String::new()
+        }
+    );
+    let kept = !outcome.rejected.is_empty();
+    if kept {
+        println!("Kept out of this apply:");
+        for row in &outcome.rejected {
+            println!("  seq {}: {}", row.seq, visible(&row.reason));
+        }
+        println!(
+            "A person can take them: cyber fleet apply {} --replace, at a terminal.",
+            visible(&file.display().to_string())
+        );
+    }
+    let mut failed = false;
+    match install_hooks() {
+        Ok(said) => println!("{said}"),
+        Err(why) => {
+            failed = true;
+            eprintln!(
+                "The copy is applied, but the hooks were not installed: {}",
+                visible(&format!("{why:#}"))
+            );
+            eprintln!("Run cyber hooks install, then cyber guard install, to finish.");
+        }
+    }
+    Ok(if failed || kept {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn install_hooks() -> Result<String> {
+    let report = super::hooks::install_user_level()?;
+    let guards = super::guard::install_present()?;
+    let wrote = report.written.len() + report.replaced.len();
+    let closed = if cyber_core::fleet::unattended(&config::home()) {
+        ", failing closed"
+    } else {
+        ""
+    };
+    Ok(format!(
+        "Hooks: {} written or updated, {} already in place; the guard is installed for {}{closed}.",
+        wrote,
+        report.unchanged.len(),
+        if guards.is_empty() {
+            "no agent (none found)".to_owned()
+        } else {
+            guards.join(", ")
+        }
+    ))
+}
+
 pub fn flush(out: Option<&Path>) -> Result<ExitCode> {
     let home = config::home();
     let summary = unguarded::flush(&home, out)?;
@@ -269,6 +391,17 @@ pub fn status(json: bool) -> Result<ExitCode> {
             "Undecided: {} (cyber fleet rules pending)",
             plural(report.pending_marks, "mark", "marks")
         );
+    }
+    if let Some(why) = &report.rejected_error {
+        println!(
+            "Kept out of the last apply: cannot be read: {}",
+            visible(why)
+        );
+    } else if !report.rejected.is_empty() {
+        println!("Kept out of the last apply:");
+        for row in &report.rejected {
+            println!("  seq {}: {}", row.seq, visible(&row.reason));
+        }
     }
     match (&report.unguarded, &report.unguarded_error) {
         (_, Some(why)) => println!("Unguarded calls: not counted: {}", visible(why)),
