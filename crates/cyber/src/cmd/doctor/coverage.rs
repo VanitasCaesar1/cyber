@@ -26,7 +26,11 @@ pub fn print(cfg: &Config, days: i64, json: bool) -> anyhow::Result<bool> {
     if json {
         println!("{}", serde_json::to_string_pretty(&cov)?);
     } else {
-        print!("{}", text(&cov, absent, now, dirs.user_home.as_deref()));
+        let unattended = cyber_core::fleet::unattended(&cfg.home);
+        print!(
+            "{}",
+            text(&cov, absent, now, dirs.user_home.as_deref(), unattended)
+        );
     }
     Ok(cov.below_target())
 }
@@ -68,6 +72,7 @@ fn text(
     absent: Option<Absent>,
     now: OffsetDateTime,
     home: Option<&Path>,
+    unattended: bool,
 ) -> String {
     let mut out = String::new();
     let head = match (cov.window_start, cov.share().percent()) {
@@ -116,6 +121,9 @@ fn text(
         .collect();
     line(&mut out, "repository", &repositories.join(MID_DOT));
     let mut apart = Vec::new();
+    if unattended {
+        apart.push("counted toward the target on this unattended node".to_owned());
+    }
     if let Some(p) = cov.automated.percent() {
         apart.push(format!("{} sessions, {p}%", cov.automated.eligible));
     }
