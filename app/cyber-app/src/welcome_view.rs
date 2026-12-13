@@ -125,8 +125,16 @@ fn words(w: &Welcome) -> Words {
             because: None,
         },
         Step::Install => Words {
-            headline: "Cyber is installed.".to_owned(),
-            sentence: "Welcome runs the copy shown here.".to_owned(),
+            headline: if w.engine.is_some() {
+                "Cyber is installed.".to_owned()
+            } else {
+                "Cyber isn't installed.".to_owned()
+            },
+            sentence: if w.engine.is_some() {
+                "Welcome runs the copy shown here.".to_owned()
+            } else {
+                "Install the cyber command, then open Welcome again.".to_owned()
+            },
             primary: "Find agents",
             leave: Some("Skip setup"),
             because: w
@@ -212,7 +220,7 @@ fn keep_words(w: &Welcome) -> Words {
             out.sentence = "The reviewer found none worth keeping.".to_owned();
         } else {
             out.headline = "No drafts to keep.".to_owned();
-            out.sentence = "Drafts you left for later wait in Needs you.".to_owned();
+            out.sentence = "Only drafts that pass review reach this step. Any you left for later wait in Needs you.".to_owned();
         }
     }
     if k.deciding.is_some() {
@@ -232,11 +240,26 @@ fn deliver_words(w: &Welcome) -> Words {
         because: None,
     };
     if let Some(d) = &w.delivered {
-        out.headline = "Hooks installed.".to_owned();
-        out.sentence = format!(
-            "Cyber took its hooks out of {} in folders you left out.",
-            onboard::plural(d.removed.len() as u64, "file", "files")
-        );
+        out.headline = if d.chosen.is_empty() {
+            "No hooks installed.".to_owned()
+        } else {
+            "Hooks installed.".to_owned()
+        };
+        out.sentence = if d.removed.is_empty() {
+            format!(
+                "Cyber wrote {}.",
+                if d.written.is_empty() {
+                    "no files".to_owned()
+                } else {
+                    onboard::plural(d.written.len() as u64, "file", "files")
+                }
+            )
+        } else {
+            format!(
+                "Cyber took its hooks out of {} in folders you left out.",
+                onboard::plural(d.removed.len() as u64, "file", "files")
+            )
+        };
         out.primary = "Set a schedule";
         out.leave = None;
         return out;
@@ -342,6 +365,24 @@ fn index_words(w: &Welcome) -> Words {
         leave: Some("Skip drafting"),
         because: Some("Cyber is still reading.".to_owned()),
     };
+    match &w.detect {
+        Probe::Failed(_) => {
+            out.headline = "Agents didn't load.".to_owned();
+            out.sentence = "Cyber couldn't look for agents.".to_owned();
+            out.because = Some("Look again first.".to_owned());
+            return out;
+        }
+        Probe::Ready(d) if d.agents.is_empty() => {
+            out.headline = "No agents found.".to_owned();
+            out.sentence = format!(
+                "Cyber looked in {}.",
+                onboard::plural(d.looked_in.len() as u64, "folder", "folders")
+            );
+            out.because = Some("There is nothing to read.".to_owned());
+            return out;
+        }
+        _ => {}
+    }
     if let Some(why) = &r.failed {
         out.headline = "The read stopped.".to_owned();
         out.sentence = first_line(why);
@@ -511,12 +552,13 @@ fn column(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
 
 fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El {
     let leave = words.leave.map(|label| {
-        Button::new(t, "welcome/leave", label, Tier::Secondary)
-            .writes()
-            .build()
-            .on_press(|s: &mut State| {
-                s.welcome_leave();
-            })
+        let mut b = Button::new(t, "welcome/leave", label, Tier::Secondary).enabled(!w.busy());
+        if w.estimate_pending() {
+            b = b.because("Cyber is working out the calls.");
+        }
+        b.writes().build().on_press(|s: &mut State| {
+            s.welcome_leave();
+        })
     });
     let mut primary = screen_primary(t, "welcome/primary", words.primary)
         .writes()
@@ -736,7 +778,7 @@ fn skeleton(t: &Tokens) -> El {
     out
 }
 
-fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
+fn probe_block(t: &Tokens, w: &Welcome) -> Option<El> {
     let again = || {
         Button::new(t, "welcome/look-again", "Look again", Tier::Secondary)
             .build()
@@ -745,15 +787,7 @@ fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             })
     };
     match &w.detect {
-        Probe::Idle => el(),
-        Probe::Pending(since) => {
-            if since.elapsed().as_secs_f32() >= motion::SKELETON_AFTER {
-                skeleton(t)
-            } else {
-                el()
-            }
-        }
-        Probe::Failed(why) => state::block(
+        Probe::Failed(why) => Some(state::block(
             t,
             "welcome/detect",
             EmptyKind::NotHereYet,
@@ -762,8 +796,8 @@ fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             Some(&first_line(why)),
             Some(again()),
             BlockSize::Full,
-        ),
-        Probe::Ready(d) if d.agents.is_empty() => state::block(
+        )),
+        Probe::Ready(d) if d.agents.is_empty() => Some(state::block(
             t,
             "welcome/detect",
             EmptyKind::NotHereYet,
@@ -784,7 +818,24 @@ fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                 .as_deref(),
             Some(again()),
             BlockSize::Full,
-        ),
+        )),
+        _ => None,
+    }
+}
+
+fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
+    if let Some(block) = probe_block(t, w) {
+        return block;
+    }
+    match &w.detect {
+        Probe::Idle | Probe::Failed(_) => el(),
+        Probe::Pending(since) => {
+            if since.elapsed().as_secs_f32() >= motion::SKELETON_AFTER {
+                skeleton(t)
+            } else {
+                el()
+            }
+        }
         Probe::Ready(d) => {
             let total = d.sessions(&w.ticks);
             let kit = t.kit();
@@ -883,40 +934,9 @@ fn detect_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                     });
                 rows = rows.child(console::quick(console::focusable(r, t)));
             }
-            out = out.child(rows);
-            out.child(restore(t, w))
+            out.child(rows)
         }
     }
-}
-
-fn restore(t: &Tokens, w: &Welcome) -> El {
-    let mut out = col().key("welcome/restore").w_full().gap(space::S).child(
-        Button::new(t, "welcome/restore/open", "Restore a backup", Tier::Quiet)
-            .disclosure(w.restore_open)
-            .build()
-            .on_press(|s: &mut State| {
-                s.welcome_restore();
-            }),
-    );
-    if w.restore_open {
-        out = out
-            .child(
-                text(
-                    "Run this in a terminal. Welcome closes when the restored home is there."
-                        .to_owned(),
-                )
-                .font(ty::BODY)
-                .color(t.muted)
-                .wrap(),
-            )
-            .child(
-                text("cyber restore".to_owned())
-                    .key("welcome/restore/command")
-                    .font(ty::MONO)
-                    .color(t.text),
-            );
-    }
-    out
 }
 
 fn appear(e: El, reduced: bool) -> El {
@@ -1046,6 +1066,9 @@ fn hero(t: &Tokens, s: &State, r: &Reading) -> El {
 }
 
 fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
+    if let Some(block) = probe_block(t, w) {
+        return block;
+    }
     let r = &w.reading;
     if let Some(why) = &r.failed {
         return col().w_full().gap(space::M).child(crate::ui::state::notice(

@@ -915,3 +915,205 @@ fn the_draft_rules_need_does_nothing_while_welcome_is_already_open() {
     assert_eq!(step(&rt.state), Some(Step::Index));
     assert_eq!(w.args().len(), before);
 }
+
+const AT_DRAFT: &str = r#"{"event":"status","state":"in_progress","step":"draft","resume_at":"draft","set_up":true,"declined":[]}"#;
+
+fn cmd_key(rt: &mut Runtime<State>, key: Key) -> bool {
+    let ev = KeyEvent {
+        key,
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    };
+    rt.state.welcome_key(&ev)
+}
+
+#[test]
+fn index_shows_why_a_resume_failed_and_look_again_tries_it_again() {
+    let w = world();
+    w.put(
+        "detect.json",
+        "{\"event\":\"error\",\"message\":\"unrecognized subcommand 'onboard'\"}\n",
+    );
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the failure",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.detect, Probe::Failed(_))),
+    );
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("unrecognized subcommand 'onboard'"), "{tree}");
+    assert!(!tree.contains("Starting to read."), "{tree}");
+    assert!(rt.find("welcome/look-again").is_some());
+    assert!(!rt.state.welcome_primary());
+
+    let fresh = world();
+    let detect = fs::read_to_string(fresh.fake().join("detect.json")).unwrap();
+    w.put("detect.json", &detect);
+    assert!(rt.state.welcome_look_again());
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+}
+
+#[test]
+fn index_shows_no_agents_found_when_the_resume_finds_none() {
+    let w = world();
+    w.put(
+        "detect.json",
+        "{\"event\":\"detect\",\"agents\":[],\"looked_in\":[\"~/.claude\",\"~/.codex\"]}\n",
+    );
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the empty answer",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.nothing_found()),
+    );
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("No agents found"), "{tree}");
+    assert!(!tree.contains("Starting to read."), "{tree}");
+    assert!(rt.find("welcome/look-again").is_some());
+    assert!(!ran(&w, "onboard read"));
+}
+
+#[test]
+fn skip_drafting_waits_for_the_estimate() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    assert!(!rt.state.welcome_leave());
+    assert!(!ran(&w, "onboard keep --leave"));
+    assert!(!ran(&w, "onboard keep --skip-drafting"));
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "deliver", |s| step(s) == Some(Step::Deliver));
+    assert!(ran(&w, "onboard keep --skip-drafting"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard keep --leave"));
+}
+
+#[test]
+fn skip_schedule_runs_once_however_often_it_is_pressed() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    assert!(rt.state.welcome_leave());
+    assert!(!rt.state.welcome_leave());
+    assert!(!rt.state.welcome_primary());
+    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    let skips = w
+        .args()
+        .iter()
+        .filter(|a| a.starts_with("onboard schedule"))
+        .count();
+    assert_eq!(skips, 1, "{:?}", w.args());
+}
+
+#[test]
+fn install_without_an_engine_does_not_say_cyber_is_installed() {
+    let w = world();
+    let mut rt = runtime(&w);
+    rt.state.welcome = Slot::Open(Box::new(cyber_app::welcome::Welcome::at(Step::Install)));
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("Cyber isn't installed."), "{tree}");
+    assert!(!tree.contains("Cyber is installed."), "{tree}");
+}
+
+#[test]
+fn a_delivery_with_no_removals_does_not_claim_removals() {
+    let w = world();
+    let mut rt = runtime(&w);
+    let mut open = cyber_app::welcome::Welcome::at(Step::Deliver);
+    open.plan = cyber_app::welcome::PlanState::Ready(Vec::new());
+    open.delivered = Some(cyber_app::onboard::Delivered {
+        chosen: vec!["claude-code".to_owned()],
+        written: vec!["/sample/claude-a/settings.json".to_owned()],
+        removed: Vec::new(),
+    });
+    rt.state.welcome = Slot::Open(Box::new(open));
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("Hooks installed."), "{tree}");
+    assert!(!tree.contains("took its hooks out"), "{tree}");
+    assert!(tree.contains("Cyber wrote 1 file."), "{tree}");
+}
+
+#[test]
+fn keep_resumed_with_no_drafts_does_not_say_what_it_cannot_know() {
+    let w = world();
+    w.put("queue.json", "{\"event\":\"queue\",\"waiting\":[]}\n");
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("No drafts to keep."), "{tree}");
+    assert!(
+        tree.contains("Only drafts that pass review reach this step."),
+        "{tree}"
+    );
+    assert!(!tree.contains("Every draft was rejected"), "{tree}");
+}
+
+#[test]
+fn resuming_at_draft_opens_index_so_drafting_can_run_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_DRAFT);
+    assert_eq!(step(&rt.state), Some(Step::Index));
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+    assert!(!ran(&w, "onboard keep --list"));
+}
+
+#[test]
+fn command_keys_and_idle_escape_are_left_to_the_app() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    assert!(!cmd_key(&mut rt, Key::Text("q".to_owned())));
+    assert!(!cmd_key(&mut rt, Key::Text(",".to_owned())));
+    assert!(!cmd_key(&mut rt, Key::Enter));
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+    let esc = KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    };
+    assert!(!rt.state.welcome_key(&esc));
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(rt.state.welcome_key(&esc));
+}
+
+#[test]
+fn detect_offers_no_restore_command() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, IN_PROGRESS);
+    wait_for(
+        &mut rt,
+        "the agents",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.detect, Probe::Ready(_))),
+    );
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(!tree.contains("Restore a backup"), "{tree}");
+    assert!(!tree.contains("cyber restore"), "{tree}");
+}

@@ -17,8 +17,6 @@ pub const CAPSULE: [&str; 7] = [
     "Install", "Detect", "Index", "Draft", "Keep", "Deliver", "Schedule",
 ];
 
-pub const RESTORE_EVERY: Duration = Duration::from_secs(3);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Hello,
@@ -90,7 +88,8 @@ impl Step {
                 Some("install") | None => Some(Step::Hello),
                 Some("detect") => Some(Step::Detect),
                 Some("index") => Some(Step::Index),
-                Some("draft" | "keep") => Some(Step::Keep),
+                Some("draft") => Some(Step::Index),
+                Some("keep") => Some(Step::Keep),
                 Some("deliver") => Some(Step::Deliver),
                 Some("schedule") => Some(Step::Schedule),
                 Some(_) => None,
@@ -200,8 +199,6 @@ pub struct Welcome {
     pub frozen: Option<f32>,
     pub resumed: bool,
     pub confirmed: bool,
-    pub restore_open: bool,
-    pub restore_asked: Option<Instant>,
     pub announce: Option<String>,
     pub focus: Option<&'static str>,
     pub path_on_shell: bool,
@@ -252,8 +249,6 @@ impl Welcome {
             frozen: None,
             resumed: step == Step::Index,
             confirmed: false,
-            restore_open: false,
-            restore_asked: None,
             announce: None,
             focus: None,
             path_on_shell: true,
@@ -283,6 +278,16 @@ impl Welcome {
             || self.scheduling.is_some()
             || self.keep.deciding.is_some()
             || self.keep.leaving
+    }
+
+    pub fn index_stuck(&self) -> bool {
+        self.reading.failed.is_some()
+            || matches!(self.detect, Probe::Failed(_))
+            || self.nothing_found()
+    }
+
+    pub fn estimate_pending(&self) -> bool {
+        self.step == Step::Index && self.estimate.is_none() && !self.index_stuck()
     }
 
     pub fn night_time(&self) -> String {
@@ -667,7 +672,7 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() {
+        if !w.ready() || w.busy() || w.estimate_pending() {
             return false;
         }
         match w.step {
@@ -723,7 +728,7 @@ impl State {
             w.step == Step::Index
                 && w.estimate
                     .as_ref()
-                    .is_some_and(|e| e.calls > 0 || !e.model_found)
+                    .is_none_or(|e| e.calls > 0 || !e.model_found)
         })
     }
 
@@ -977,6 +982,9 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return;
         };
+        if w.scheduling.is_some() {
+            return;
+        }
         let at = w.night_time();
         if self
             .spawn_with(Ask::Schedule, &["--at".to_owned(), at])
@@ -988,6 +996,9 @@ impl State {
     }
 
     fn skip_schedule(&mut self) {
+        if self.welcome_shown().is_some_and(|w| w.scheduling.is_some()) {
+            return;
+        }
         if self
             .spawn_with(Ask::Schedule, &["--skip".to_owned()])
             .is_some()
@@ -1082,23 +1093,19 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() || w.step != Step::Detect {
-            return false;
-        }
-        self.abandon_read();
-        self.begin_detect();
-        true
-    }
-
-    pub fn welcome_restore(&mut self) -> bool {
-        let Some(w) = self.welcome_mut() else {
-            return false;
-        };
         if !w.ready() {
             return false;
         }
-        w.restore_open = !w.restore_open;
-        w.restore_asked = None;
+        match w.step {
+            Step::Detect => {
+                self.abandon_read();
+                self.begin_detect();
+            }
+            Step::Index if matches!(w.detect, Probe::Failed(_)) || w.nothing_found() => {
+                self.begin_resume();
+            }
+            _ => return false,
+        }
         true
     }
 
@@ -1123,7 +1130,7 @@ impl State {
             return false;
         };
         if ev.mods.cmd {
-            return true;
+            return false;
         }
         match ev.key {
             Key::Enter => {
@@ -1134,12 +1141,7 @@ impl State {
                     false
                 }
             }
-            Key::Escape => {
-                if !self.welcome_close_edit() {
-                    self.welcome_back();
-                }
-                true
-            }
+            Key::Escape => self.welcome_close_edit() || self.welcome_back(),
             _ => false,
         }
     }
@@ -1166,7 +1168,6 @@ impl State {
                 tx.focus_when_shown(key, false);
             }
         }
-        changed |= self.poll_restore();
         if let Some(wait) = self.welcome_wait(reduced) {
             tx.wake_after_key(crate::WAKE_WELCOME, wait);
         }
@@ -1183,29 +1184,10 @@ impl State {
                 waits.push(skeleton - since.elapsed());
             }
         }
-        if w.restore_open {
-            waits.push(RESTORE_EVERY);
-        }
         if !w.arrived && !reduced {
             waits.push(Duration::from_millis(16));
         }
         waits.into_iter().min()
-    }
-
-    fn poll_restore(&mut self) -> bool {
-        let due = self.welcome_shown().is_some_and(|w| {
-            w.restore_open
-                && w.restore_asked
-                    .is_none_or(|at| at.elapsed() >= RESTORE_EVERY)
-        });
-        if !due || self.feed.is_running(Ask::Status) {
-            return false;
-        }
-        if let Some(w) = self.welcome_mut() {
-            w.restore_asked = Some(Instant::now());
-        }
-        self.spawn(Ask::Status);
-        false
     }
 
     pub fn land_welcome(&mut self) -> bool {
@@ -1251,12 +1233,10 @@ impl State {
                 false
             }
             (Ask::Status, Item::Line(line)) => {
-                if let Some(status) = Status::parse(&line) {
-                    if let Slot::Asking { status: slot, .. } = &mut self.welcome {
-                        *slot = Some(status);
-                    } else {
-                        self.restore_seen(&status);
-                    }
+                if let Some(status) = Status::parse(&line)
+                    && let Slot::Asking { status: slot, .. } = &mut self.welcome
+                {
+                    *slot = Some(status);
                 }
                 false
             }
@@ -1613,15 +1593,6 @@ impl State {
             w.estimate_asked = true;
         }
         self.spawn(Ask::Estimate);
-    }
-
-    fn restore_seen(&mut self, status: &Status) {
-        let restored =
-            self.welcome_shown().is_some_and(|w| w.restore_open) && !status.opens_on_launch();
-        if restored {
-            self.welcome = Slot::None;
-            self.reload_after_write();
-        }
     }
 
     fn status_ended(&mut self, code: Option<i32>, stderr: String) -> bool {
