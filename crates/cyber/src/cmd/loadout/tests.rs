@@ -183,3 +183,212 @@ fn with_nothing_to_show_the_text_is_the_old_empty_message() {
         json!({"v": 1, "loadouts": [], "instincts": []})
     );
 }
+
+mod apply {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use cyber_core::hooks::AgentDirs;
+    use cyber_core::skills::Lookup;
+
+    use super::super::*;
+
+    fn put(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn skill(name: &str, listed: &str) -> String {
+        format!("---\nname: {listed}\ndescription: About {name}\n---\n")
+    }
+
+    struct World {
+        _dir: tempfile::TempDir,
+        ctx: Ctx,
+        folder: PathBuf,
+    }
+
+    fn world() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let user = base.join("user");
+        let home = base.join("cyber");
+        let folder = base.join("project");
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["design", "longer", "already", "words"] {
+            put(
+                &user.join(format!(".claude/skills/{name}/SKILL.md")),
+                &skill(name, name),
+            );
+        }
+        put(
+            &user.join(".claude/skills/renamed/SKILL.md"),
+            &skill("renamed", "something-else"),
+        );
+        put(
+            &user.join(".claude/settings.json"),
+            "{\n  \"skillOverrides\": {\n    \"already\": \"off\",\n    \"words\": \"name-only\"\n  }\n}\n",
+        );
+        put(
+            &folder.join(".claude/skills/local/SKILL.md"),
+            &skill("local", "local"),
+        );
+        put(
+            &home.join("instincts/one.toml"),
+            "protocol = \"CYBER_V1\"\nskills = [\"design\"]\n",
+        );
+        put(
+            &home.join("loadouts/web.toml"),
+            "protocol = \"CYBER_V1\"\ninstincts = [\"one\"]\n",
+        );
+        let claude = user.join(".local/bin/claude");
+        put(&claude, "#!/bin/sh\necho \"2.1.340 (Claude Code)\"\n");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        let ctx = Ctx {
+            home,
+            dirs: AgentDirs {
+                user_home: Some(user.clone()),
+                claude_config_dir: None,
+                codex_home: Some(user.join(".codex")),
+            },
+            lookup: Lookup {
+                user_home: Some(user),
+                fixed: Vec::new(),
+                shell: None,
+                timeout: Duration::from_millis(1500),
+            },
+        };
+        World {
+            _dir: dir,
+            ctx,
+            folder,
+        }
+    }
+
+    #[test]
+    fn the_list_is_the_hidden_skills_with_a_switch_and_the_rest_are_named_as_unswitchable() {
+        let w = world();
+        let p = prepare_apply(&w.ctx, &w.folder, "web", "default").unwrap();
+        assert_eq!(p.plan.off, ["longer"]);
+        assert_eq!(p.plan.already_off, ["already"]);
+        assert_eq!(p.request.loadout, "web");
+        assert_eq!(p.request.hash, p.resolved.hash);
+        let cannot: Vec<(&str, Why)> = p.cannot.iter().map(|(n, w)| (n.as_str(), *w)).collect();
+        assert_eq!(
+            cannot,
+            [("renamed", Why::NameDiffers), ("words", Why::Value)]
+        );
+        let text = apply_text(&p);
+        assert!(
+            text.starts_with(
+                "Loadout web for Claude Code (default): 1 skills stay on, 1 to switch off\n\n"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("Switch off (1):\n  longer\n"), "{text}");
+        assert!(
+            text.contains("Already off, left as they are (1):\n  already\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Cyber can't switch these off, so they stay visible (2):\n  renamed  name differs\n  words  other value\n"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("local"),
+            "a project skill isn't the profile's: {text}"
+        );
+        assert!(text.contains("settings.json"), "{text}");
+        assert!(
+            p.plan.question.starts_with(
+                "Switch off 1 skills in Claude Code (default) so that only loadout web stays on?"
+            ),
+            "{}",
+            p.plan.question
+        );
+    }
+
+    #[test]
+    fn an_installed_loadout_is_refused_by_name() {
+        let w = world();
+        fs::create_dir_all(w.ctx.home.join("installed/loadouts/data")).unwrap();
+        let err = prepare_apply(&w.ctx, &w.folder, "data", "default")
+            .err()
+            .unwrap();
+        assert_eq!(
+            err,
+            "cyber: data is installed, and only cyber claude can add its skills"
+        );
+    }
+
+    #[test]
+    fn a_missing_loadout_profile_or_reserved_name_is_refused_with_its_reason() {
+        let w = world();
+        let err = prepare_apply(&w.ctx, &w.folder, "nowhere", "default")
+            .err()
+            .unwrap();
+        assert!(err.contains("loadout \"nowhere\" not found"), "{err}");
+        let err = prepare_apply(&w.ctx, &w.folder, "none", "default")
+            .err()
+            .unwrap();
+        assert!(err.contains("reserved"), "{err}");
+        let err = prepare_apply(&w.ctx, &w.folder, "web", "elsewhere")
+            .err()
+            .unwrap();
+        assert!(
+            err.contains("no Claude Code profile named elsewhere"),
+            "{err}"
+        );
+        assert!(!w.ctx.home.join("skills-undo").exists());
+    }
+
+    #[test]
+    fn a_loadout_that_hides_nothing_new_is_refused() {
+        let w = world();
+        put(
+            &w.ctx.home.join("instincts/everything.toml"),
+            "protocol = \"CYBER_V1\"\nskills = [\"design\", \"longer\"]\n",
+        );
+        put(
+            &w.ctx.home.join("loadouts/all.toml"),
+            "protocol = \"CYBER_V1\"\ninstincts = [\"everything\"]\n",
+        );
+        let err = prepare_apply(&w.ctx, &w.folder, "all", "default")
+            .err()
+            .unwrap();
+        assert!(err.contains("switches no skill off"), "{err}");
+    }
+
+    #[test]
+    fn applying_a_second_loadout_says_what_it_puts_back() {
+        let w = world();
+        let first = prepare_apply(&w.ctx, &w.folder, "web", "default").unwrap();
+        let record = serde_json::json!({
+            "v": 2,
+            "at": "2026-12-13T09:30:00Z",
+            "agent": "claude-code",
+            "profile": "default",
+            "loadout": "ios",
+            "hash": "a".repeat(64),
+            "skills": [{"skill": "design", "before": null, "after": "off"}],
+            "added_parent": false,
+        });
+        put(
+            &skills::record_path(&w.ctx.home, "default"),
+            &record.to_string(),
+        );
+        put(
+            &w.ctx.dirs.user_home.clone().unwrap().join(".claude/settings.json"),
+            "{\n  \"skillOverrides\": {\n    \"already\": \"off\",\n    \"words\": \"name-only\",\n    \"design\": \"off\"\n  }\n}\n",
+        );
+        let second = prepare_apply(&w.ctx, &w.folder, "web", "default").unwrap();
+        assert_eq!(second.plan.replaces.as_deref(), Some("ios"));
+        assert_eq!(second.plan.restored, ["design"]);
+        let text = apply_text(&second);
+        assert!(text.contains("Loadout ios is applied now."), "{text}");
+        assert!(text.contains("Put back (1):\n  design\n"), "{text}");
+        assert_eq!(first.plan.off, second.plan.off);
+    }
+}

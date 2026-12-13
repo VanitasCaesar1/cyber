@@ -14,12 +14,14 @@ pub use read::{
     hideable, installed, installed_in, leftovers, profile_dir, Installed, Override, Profile,
     ProfileSettings, Skill, Source, Switch, Why,
 };
-pub(crate) use write::{lock_for_write, ProfileLock};
 pub use write::{
-    lock_path, plan_set, plan_undo, read_settings, record_path, set, sweep, undo, undo_dir,
-    undo_record, Ctx, Expected, Record, Set, SetPlan, Settings, SkillError, Target, UndoPlan,
-    UndoStatus, Undone, SESSIONS_LINE,
+    applied_loadout, lock_path, plan_set, plan_set_many, plan_undo, plan_undo_loadout,
+    read_settings, record_path, set, set_many, sweep, undo, undo_dir, undo_loadout, undo_record,
+    Ctx, Expected, LoadoutRecord, LoadoutSkill, LoadoutUndoPlan, LoadoutUndone, ManyRequest,
+    Record, Set, SetMany, SetManyPlan, SetPlan, Settings, SkillError, StoredRecord, Target,
+    UndoPlan, UndoStatus, Undone, SESSIONS_LINE,
 };
+pub(crate) use write::{lock_for_write, ProfileLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

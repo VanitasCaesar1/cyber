@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::install;
 use super::{always, kept, path, read_loadout, valid_name, Error, Kind, NONE};
 use crate::hooks::RowAgent;
-use crate::skills::{hideable, ProfileCost, Why};
+use crate::skills::{applied_loadout, hideable, ProfileCost, Why};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
@@ -21,6 +21,7 @@ pub struct Resolved {
     pub hash: String,
     pub installed: Vec<String>,
     pub plugin_dir: Option<PathBuf>,
+    pub unhide: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,16 +50,30 @@ pub fn selected(home: &Path, flag: &str, profile: &ProfileCost) -> Result<Option
 }
 
 pub fn resolve(home: &Path, name: &str, profile: &ProfileCost) -> Result<Resolved, Error> {
-    match source(home, name) {
-        LoadoutSource::Both => Err(Error::Both {
-            name: name.to_owned(),
-        }),
-        LoadoutSource::Installed => resolve_installed(home, name, profile),
+    let mut resolved = match source(home, name) {
+        LoadoutSource::Both => {
+            return Err(Error::Both {
+                name: name.to_owned(),
+            })
+        }
+        LoadoutSource::Installed => resolve_installed(home, name, profile)?,
         LoadoutSource::Personal => {
             let loadout = read_loadout(home, name)?;
-            Ok(resolve_names(&kept(home, &loadout)?, name, profile))
+            resolve_names(&kept(home, &loadout)?, name, profile)
+        }
+    };
+    if resolved.agent == RowAgent::ClaudeCode {
+        if let Some(applied) = applied_loadout(home, &resolved.profile) {
+            resolved.unhide = applied
+                .skills
+                .into_iter()
+                .map(|s| s.skill)
+                .filter(|skill| resolved.on.contains(skill))
+                .collect();
+            resolved.unhide.sort();
         }
     }
+    Ok(resolved)
 }
 
 fn resolve_installed(home: &Path, name: &str, profile: &ProfileCost) -> Result<Resolved, Error> {
@@ -140,6 +155,7 @@ pub(super) fn resolve_names(
         bytes_after,
         installed: Vec::new(),
         plugin_dir: None,
+        unhide: Vec::new(),
     }
 }
 

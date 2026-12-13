@@ -70,6 +70,18 @@ pub enum Entry {
         name: String,
         before: String,
     },
+    LoadoutApply {
+        profile: String,
+        loadout: String,
+        hash: String,
+        skills: u64,
+    },
+    LoadoutUndo {
+        profile: String,
+        loadout: String,
+        hash: String,
+        skills: u64,
+    },
 }
 
 impl Entry {
@@ -81,6 +93,8 @@ impl Entry {
             Entry::SkillUndo { .. } => "skill-undo",
             Entry::LoadoutInstall { .. } => "loadout-install",
             Entry::LoadoutRemove { .. } => "loadout-remove",
+            Entry::LoadoutApply { .. } => "loadout-apply",
+            Entry::LoadoutUndo { .. } => "loadout-undo",
         }
     }
 
@@ -93,6 +107,12 @@ impl Entry {
             Entry::SkillSet { profile, skill, .. } | Entry::SkillUndo { profile, skill, .. } => {
                 format!("claude-code/{profile}/{skill}")
             }
+            Entry::LoadoutApply {
+                profile, loadout, ..
+            }
+            | Entry::LoadoutUndo {
+                profile, loadout, ..
+            } => format!("claude-code/{profile}/{loadout}"),
         }
     }
 
@@ -112,6 +132,9 @@ impl Entry {
             }
             Entry::LoadoutRemove { before, .. } => {
                 json!({ "hash_before": before, "hash_after": null })
+            }
+            Entry::LoadoutApply { hash, skills, .. } | Entry::LoadoutUndo { hash, skills, .. } => {
+                json!({ "hash": hash, "skills": skills })
             }
         }
     }
@@ -245,6 +268,27 @@ fn parse(text: &str) -> Option<Line> {
             name,
             before: text("hash_before")??,
         },
+        action @ ("loadout-apply" | "loadout-undo") => {
+            let (profile, loadout) = name.strip_prefix("claude-code/")?.split_once('/')?;
+            let (profile, loadout) = (profile.to_owned(), loadout.to_owned());
+            let hash = text("hash")??;
+            let skills = value.get("skills")?.as_u64()?;
+            if action == "loadout-apply" {
+                Entry::LoadoutApply {
+                    profile,
+                    loadout,
+                    hash,
+                    skills,
+                }
+            } else {
+                Entry::LoadoutUndo {
+                    profile,
+                    loadout,
+                    hash,
+                    skills,
+                }
+            }
+        }
         _ => return None,
     };
     Some(Line { at, via, entry })

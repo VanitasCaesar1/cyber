@@ -9,7 +9,9 @@ use cyber_core::loadouts::first_party::embedded;
 use cyber_core::loadouts::install::{self, CatalogEntry};
 use cyber_core::loadouts::{self, Kind, Listed, Listing, Resolved};
 use cyber_core::packs::escape;
-use cyber_core::skills::{self, Cost, Ctx, ProfileCost, CODEX_PROFILE};
+use cyber_core::skills::{
+    self, Cost, Ctx, ManyRequest, ProfileCost, SetManyPlan, Target, Why, CODEX_PROFILE,
+};
 use serde_json::{json, Value};
 
 #[derive(clap::Subcommand)]
@@ -37,6 +39,20 @@ pub enum Command {
         #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
+    },
+    #[command(
+        about = "Switch a Claude Code profile's personal skills outside a loadout off, for apps that start the agent themselves, or put them back with --undo. For you, at a terminal: it lists the change and asks"
+    )]
+    Apply {
+        #[arg(help = "The loadout's name: its file's name in loadouts/")]
+        #[arg(required_unless_present = "undo", conflicts_with = "undo")]
+        name: Option<String>,
+        #[arg(help = "The profile, as `cyber hooks status` names it (`default` is ~/.claude)")]
+        #[arg(long)]
+        profile: String,
+        #[arg(help = "Put each skill back as it was before the loadout was applied")]
+        #[arg(long)]
+        undo: bool,
     },
     #[command(about = "Remove an installed first-party loadout (for you, at a terminal)")]
     Remove {
@@ -83,6 +99,15 @@ pub fn run(command: Command) -> Result<ExitCode> {
             profile,
             json,
         } => show(&name, agent, profile.as_deref(), json),
+        Command::Apply {
+            name,
+            profile,
+            undo,
+        } => match (undo, name) {
+            (true, _) => undo_applied(&profile),
+            (false, Some(name)) => apply(&name, &profile),
+            (false, None) => Err("cyber: name a loadout to apply".to_owned()),
+        },
         Command::Remove { name } => remove(&name),
         Command::Check { .. } => Ok(()),
     };
@@ -622,6 +647,203 @@ fn remove(name: &str) -> std::result::Result<(), String> {
     println!("removed installed/loadouts/{}/", escape(name));
     if let Some(why) = done.log_error {
         eprintln!("cyber: removed, but the write log could not be updated: {why}");
+    }
+    Ok(())
+}
+
+pub(super) struct Prepared {
+    pub resolved: Resolved,
+    pub request: ManyRequest,
+    pub plan: SetManyPlan,
+    pub cannot: Vec<(String, Why)>,
+}
+
+pub(super) fn prepare_apply(
+    ctx: &Ctx,
+    folder: &std::path::Path,
+    name: &str,
+    profile: &str,
+) -> std::result::Result<Prepared, String> {
+    if loadouts::source(&ctx.home, name) == loadouts::LoadoutSource::Installed {
+        return Err(format!(
+            "cyber: {} is installed, and only cyber claude can add its skills",
+            escape(name)
+        ));
+    }
+    let measured = skills::cost(&ctx.dirs, folder);
+    let row =
+        pick(&measured, ctx, AgentArg::Claude, Some(profile)).map_err(|e| format!("cyber: {e}"))?;
+    let resolved = loadouts::resolve(&ctx.home, name, &row).map_err(|e| format!("cyber: {e}"))?;
+    let request = ManyRequest {
+        loadout: resolved.loadout.clone(),
+        hash: resolved.hash.clone(),
+        hidden: resolved.hidden.clone(),
+    };
+    let plan = skills::plan_set_many(ctx, &Target::claude_code(profile), &request)
+        .map_err(|e| e.to_string())?;
+    let cannot = resolved
+        .visible
+        .iter()
+        .filter(|(_, why)| *why != Why::Project)
+        .cloned()
+        .collect();
+    Ok(Prepared {
+        resolved,
+        request,
+        plan,
+        cannot,
+    })
+}
+
+pub(super) fn apply_text(p: &Prepared) -> String {
+    let r = &p.resolved;
+    let plan = &p.plan;
+    let mut out = format!(
+        "Loadout {} for {}: {} skills stay on, {} to switch off\n\n",
+        escape(&r.loadout),
+        who(r),
+        r.on.len(),
+        plan.off.len()
+    );
+    if let Some(previous) = &plan.replaces {
+        out.push_str(&format!(
+            "Loadout {} is applied now. Applying {} puts back the skills only {} switched off, in the same write.\n",
+            escape(previous),
+            escape(&r.loadout),
+            escape(previous)
+        ));
+        names(&mut out, "Put back", &plan.restored);
+        names(
+            &mut out,
+            "Left as they are, because you changed them since",
+            &plan.left_alone,
+        );
+        out.push('\n');
+    }
+    names(&mut out, "Switch off", &plan.off);
+    names(&mut out, "Already off, left as they are", &plan.already_off);
+    if !p.cannot.is_empty() {
+        out.push_str(&format!(
+            "Cyber can't switch these off, so they stay visible ({}):\n",
+            p.cannot.len()
+        ));
+        for (name, why) in &p.cannot {
+            out.push_str(&format!("  {}  {}\n", escape(name), why.word()));
+        }
+    }
+    out.push_str("Project skills in a folder stay visible whatever the profile.\n\n");
+    out.push_str(&plan.shown);
+    out
+}
+
+fn apply(name: &str, profile: &str) -> std::result::Result<(), String> {
+    if let Some(why) = person_refusal("cyber loadout apply") {
+        return Err(why);
+    }
+    let ctx = Ctx::from_env();
+    let folder = std::env::current_dir()
+        .map_err(|e| format!("cyber: can't read the current folder ({e})"))?;
+    let prepared = prepare_apply(&ctx, &folder, name, profile)?;
+    print!("{}{}", apply_text(&prepared), prepared.plan.question);
+    if !said_yes() {
+        return Err("nothing written".to_owned());
+    }
+    let target = Target::claude_code(profile);
+    let proof = PersonConfirmed::terminal_yes(Action::LoadoutApply {
+        agent: target.agent,
+        profile: target.profile.clone(),
+        loadout: prepared.request.loadout.clone(),
+        hash: prepared.request.hash.clone(),
+    })?;
+    let done = skills::set_many(
+        &ctx,
+        &target,
+        &prepared.request,
+        &prepared.plan.expected,
+        proof,
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "loadout {} is applied in Claude Code ({}): {} skills switched off.",
+        escape(&done.loadout),
+        escape(&target.profile),
+        done.off.len()
+    );
+    if !done.restored.is_empty() {
+        println!(
+            "put back {} skills the previous loadout had switched off.",
+            done.restored.len()
+        );
+    }
+    if !done.left_alone.is_empty() {
+        let mut out = String::new();
+        names(
+            &mut out,
+            "Left as you changed them since the previous loadout",
+            &done.left_alone,
+        );
+        print!("{out}");
+    }
+    println!(
+        "{}",
+        skills::SESSIONS_LINE.replace("{profile}", &escape(&target.profile))
+    );
+    println!(
+        "Undo with cyber loadout apply --undo --profile {}.",
+        escape(&target.profile)
+    );
+    match done.undo {
+        skills::UndoStatus::Recorded => {}
+        skills::UndoStatus::Failed(why) => println!("written, but it can't be undone: {why}"),
+    }
+    if let Some(why) = done.log_error {
+        eprintln!("cyber: written, but the write log could not be updated: {why}");
+    }
+    Ok(())
+}
+
+fn undo_applied(profile: &str) -> std::result::Result<(), String> {
+    if let Some(why) = person_refusal("cyber loadout apply --undo") {
+        return Err(why);
+    }
+    let ctx = Ctx::from_env();
+    let target = Target::claude_code(profile);
+    let plan = skills::plan_undo_loadout(&ctx, &target).map_err(|e| e.to_string())?;
+    let mut shown = format!(
+        "Loadout {} is applied in Claude Code ({}).\n\n",
+        escape(&plan.record.loadout),
+        escape(profile)
+    );
+    names(&mut shown, "Put back", &plan.restored);
+    names(
+        &mut shown,
+        "Left as they are, because you changed them since",
+        &plan.left_alone,
+    );
+    print!("{shown}\n{}{}", plan.shown, plan.question);
+    if !said_yes() {
+        return Err("nothing undone".to_owned());
+    }
+    let proof = PersonConfirmed::terminal_yes(plan.action())?;
+    let done =
+        skills::undo_loadout(&ctx, &target, &plan.expected, proof).map_err(|e| e.to_string())?;
+    println!(
+        "put back {} skills for Claude Code ({}); loadout {} is no longer applied.",
+        done.restored.len(),
+        escape(profile),
+        escape(&done.loadout)
+    );
+    if !done.left_alone.is_empty() {
+        let mut out = String::new();
+        names(&mut out, "Left as you changed them since", &done.left_alone);
+        print!("{out}");
+    }
+    println!(
+        "{}",
+        skills::SESSIONS_LINE.replace("{profile}", &escape(profile))
+    );
+    if let Some(why) = done.log_error {
+        eprintln!("cyber: undone, but the write log could not be updated: {why}");
     }
     Ok(())
 }

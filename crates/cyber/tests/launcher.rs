@@ -811,6 +811,194 @@ fn a_start_that_prints_nothing_still_counts_as_launched() {
     assert_eq!(line["loadout_hash"], hash.as_str());
 }
 
+fn applied_record(w: &World, profile: &str, loadout: &str, hash: &str, skills: &[&str]) {
+    let skills: Vec<Value> = skills
+        .iter()
+        .map(|s| json!({"skill": s, "before": null, "after": "off"}))
+        .collect();
+    let file = if profile == "default" {
+        "claude-code-default.json".to_owned()
+    } else {
+        format!("claude-code-{profile}.json")
+    };
+    put(
+        &w.home.join("skills-undo").join(file),
+        &json!({
+            "v": 2,
+            "at": "2026-12-13T09:30:00Z",
+            "agent": "claude-code",
+            "profile": profile,
+            "loadout": loadout,
+            "hash": hash,
+            "skills": skills,
+            "added_parent": false,
+        })
+        .to_string(),
+    );
+}
+
+fn start(
+    hook: &Hook,
+    session: &str,
+    extra: &[(&str, String)],
+    agent: &[&str],
+    transcript: Option<&Path>,
+) {
+    let mut args = vec!["hook", "session-start"];
+    args.extend(agent);
+    let mut input =
+        json!({"session_id": session, "hook_event_name": "SessionStart", "source": "startup"});
+    if let Some(path) = transcript {
+        input["transcript_path"] = path.display().to_string().into();
+    }
+    let o = hook.run(&args, input, extra);
+    assert!(o.status.success());
+}
+
+fn line_of(hook: &Hook, session: &str) -> Value {
+    hook.lines()
+        .into_iter()
+        .find(|l| l["session"] == session)
+        .unwrap_or_else(|| panic!("no line for {session}"))
+}
+
+#[test]
+fn the_start_hook_logs_the_applied_loadout_from_the_profiles_record_as_apply() {
+    let w = World::new(true);
+    let hook = Hook::new(&w);
+    let hash = "ef".repeat(32);
+    applied_record(&w, "default", "web", &hash, &["longer"]);
+    start(&hook, "applied", &[], &[], None);
+    let line = line_of(&hook, "applied");
+    assert_eq!(line["loadout"], "web", "{line}");
+    assert_eq!(line["loadout_hash"], hash.as_str());
+    assert_eq!(line["loadout_via"], "apply");
+    let other = w.user.join(".claude-work/projects/p/s.jsonl");
+    start(&hook, "elsewhere", &[], &[], Some(&other));
+    let line = line_of(&hook, "elsewhere");
+    assert!(line.get("loadout").is_none(), "another profile: {line}");
+    assert!(line.get("loadout_via").is_none(), "{line}");
+    start(&hook, "codex", &[], &["--agent", "codex"], None);
+    let line = line_of(&hook, "codex-codex");
+    assert!(line.get("loadout").is_none(), "{line}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_launchers_variables_win_over_the_applied_record_and_a_stranger_gets_the_record() {
+    let w = World::new(true);
+    let hook = Hook::new(&w);
+    let applied = "ef".repeat(32);
+    let launched = "ab".repeat(32);
+    applied_record(&w, "default", "ios", &applied, &["longer"]);
+    let me = std::process::id().to_string();
+    start(&hook, "near", &launched_vars(&me, &launched), &[], None);
+    let line = line_of(&hook, "near");
+    assert_eq!(line["loadout"], "web");
+    assert_eq!(line["loadout_hash"], launched.as_str());
+    assert_eq!(line["loadout_via"], "profile");
+    start(&hook, "far", &launched_vars("1", &launched), &[], None);
+    let line = line_of(&hook, "far");
+    assert_eq!(line["loadout"], "ios");
+    assert_eq!(line["loadout_hash"], applied.as_str());
+    assert_eq!(line["loadout_via"], "apply");
+}
+
+#[test]
+fn a_one_skill_record_or_a_bad_loadout_record_labels_no_session() {
+    let w = World::new(true);
+    let hook = Hook::new(&w);
+    put(
+        &w.home.join("skills-undo/claude-code-default.json"),
+        r#"{"at": "2026-12-10T14:02:30Z", "agent": "claude-code", "profile": "default", "skill": "design", "before": null, "after": "off", "added_parent": false}"#,
+    );
+    start(&hook, "one-skill", &[], &[], None);
+    assert!(line_of(&hook, "one-skill").get("loadout").is_none());
+    put(
+        &w.home.join("skills-undo/claude-code-default.json"),
+        r#"{"v": 2, "loadout": "web"}"#,
+    );
+    start(&hook, "bad", &[], &[], None);
+    assert!(line_of(&hook, "bad").get("loadout").is_none());
+}
+
+fn applied_world() -> World {
+    let w = World::new(false);
+    w.files();
+    put(
+        &w.user.join(".claude/settings.json"),
+        "{\n  \"skillOverrides\": {\n    \"longer\": \"off\",\n    \"design\": \"off\",\n    \"ops-tool\": \"off\"\n  }\n}\n",
+    );
+    applied_record(
+        &w,
+        "default",
+        "ios",
+        &"cd".repeat(32),
+        &["longer", "design"],
+    );
+    w
+}
+
+#[test]
+fn the_launcher_passes_on_only_for_skills_the_applied_record_switched_off() {
+    let w = applied_world();
+    let o = w.run(&["claude", "--loadout", "web", "-p", "x"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let seen = w.seen();
+    assert_eq!(
+        seen.args,
+        [
+            "--settings",
+            r#"{"skillOverrides":{"design":"on","longer":"off"}}"#,
+            "-p",
+            "x"
+        ]
+    );
+    assert_eq!(seen.env["CYBER_LOADOUT"], "web");
+    let shown = Command::new(CYBER)
+        .args(["loadout", "show", "web", "--json"])
+        .env_clear()
+        .env("HOME", &w.user)
+        .env("CYBER_HOME", &w.home)
+        .current_dir(&w.project)
+        .output()
+        .unwrap();
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(
+        shown["command"],
+        json!([
+            "claude",
+            "--settings",
+            r#"{"skillOverrides":{"design":"on","longer":"off"}}"#
+        ])
+    );
+}
+
+#[test]
+fn a_skill_the_person_turned_off_themselves_stays_off_in_an_applied_profile() {
+    let w = applied_world();
+    let o = w.run(&["claude", "--loadout", "web"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let args = w.seen().args;
+    assert!(!args[1].contains("ops-tool"), "{args:?}");
+}
+
+#[test]
+fn in_a_profile_with_no_applied_loadout_the_launcher_passes_no_on() {
+    let w = World::new(false);
+    w.files();
+    put(
+        &w.user.join(".claude/settings.json"),
+        "{\n  \"skillOverrides\": {\n    \"design\": \"off\"\n  }\n}\n",
+    );
+    let o = w.run(&["claude", "--loadout", "web"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        w.seen().args,
+        ["--settings", r#"{"skillOverrides":{"longer":"off"}}"#]
+    );
+}
+
 fn now() -> OffsetDateTime {
     OffsetDateTime::now_utc()
 }

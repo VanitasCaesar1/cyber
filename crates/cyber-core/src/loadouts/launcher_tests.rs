@@ -203,6 +203,7 @@ fn codex_plugin_entries_keep_their_namespaced_name_and_duplicates_stay_listed() 
         hash: hash(),
         installed: Vec::new(),
         plugin_dir: None,
+        unhide: Vec::new(),
     };
     let namespaced_only = vec!["keep".to_owned(), "p:pdf".to_owned()];
     assert_eq!(compare(&resolved, namespaced_only).result, Outcome::Pass);
@@ -286,6 +287,7 @@ fn resolved() -> Resolved {
         hash: "h".into(),
         installed: Vec::new(),
         plugin_dir: None,
+        unhide: Vec::new(),
     }
 }
 

@@ -257,3 +257,56 @@ fn a_loadout_line_has_the_name_and_the_two_hashes_and_round_trips() {
     let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
     assert_eq!(back, [install, update, remove]);
 }
+
+#[test]
+fn a_loadout_apply_line_has_the_profile_loadout_hash_and_count_and_round_trips() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-13 09:30:00 UTC);
+    let apply = Entry::LoadoutApply {
+        profile: "work".into(),
+        loadout: "web".into(),
+        hash: "c".repeat(64),
+        skills: 41,
+    };
+    let undo = Entry::LoadoutUndo {
+        profile: "work".into(),
+        loadout: "web".into(),
+        hash: "c".repeat(64),
+        skills: 40,
+    };
+    append(home.path(), at, Via::Cli, &apply).unwrap();
+    append(home.path(), at, Via::Cli, &undo).unwrap();
+    let text = fs::read_to_string(month_path(home.path(), at)).unwrap();
+    let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(first["action"], "loadout-apply");
+    assert_eq!(first["target"], "claude-code/work/web");
+    assert_eq!(first["hash"], "c".repeat(64));
+    assert_eq!(first["skills"], 41);
+    assert_eq!(first.as_object().unwrap().len(), 7, "{first}");
+    let second: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(second["action"], "loadout-undo");
+    let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
+    assert_eq!(back, [apply, undo]);
+}
+
+#[test]
+fn a_loadout_apply_line_that_does_not_parse_is_skipped() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-13 09:30:00 UTC);
+    fs::create_dir_all(logs_dir(home.path())).unwrap();
+    let line = |target: &str, hash: &str, skills: &str| {
+        format!(
+            "{{\"v\":1,\"at\":\"2026-12-13T09:30:00Z\",\"action\":\"loadout-apply\",\"target\":\"{target}\",\"via\":\"cli\",\"hash\":{hash},\"skills\":{skills}}}"
+        )
+    };
+    let text = [
+        line("claude-code/work/web", "\"abc\"", "3"),
+        line("work/web", "\"abc\"", "3"),
+        line("claude-code/work", "\"abc\"", "3"),
+        line("claude-code/work/web", "null", "3"),
+        line("claude-code/work/web", "\"abc\"", "\"3\""),
+    ]
+    .join("\n");
+    fs::write(month_path(home.path(), at), text).unwrap();
+    assert_eq!(read(home.path()).len(), 1);
+}

@@ -8,6 +8,8 @@ use super::*;
 use crate::accept::{Action, PersonConfirmed};
 use crate::hooks::{AgentDirs, RowAgent};
 
+mod apply;
+
 struct World {
     _dir: tempfile::TempDir,
     user: PathBuf,
@@ -976,7 +978,9 @@ fn undo_record_reads_a_record_as_an_undo_would_and_nothing_else() {
     let w = World::new();
     assert_eq!(undo_record(&w.ctx.home, &w.target()), Ok(None));
     write_record(&w, &record_body("design", "null", "\"off\"", "default"));
-    let record = undo_record(&w.ctx.home, &w.target()).unwrap().unwrap();
+    let Some(StoredRecord::One(record)) = undo_record(&w.ctx.home, &w.target()).unwrap() else {
+        panic!("a first-form record");
+    };
     assert_eq!(record.skill, "design");
     assert_eq!((record.before, record.after), (None, Some(SkillValue::Off)));
     write_record(&w, &record_body("design", "null", "\"off\"", "work"));

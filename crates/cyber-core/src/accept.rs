@@ -434,6 +434,18 @@ pub enum Action {
     LoadoutRemove {
         name: String,
     },
+    LoadoutApply {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        loadout: String,
+        hash: String,
+    },
+    LoadoutUndo {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        loadout: String,
+        record_sha256: String,
+    },
 }
 
 impl Action {
@@ -446,6 +458,8 @@ impl Action {
             Action::SkillUndo { .. } => "cyber skills undo",
             Action::LoadoutInstall { .. } => "cyber add",
             Action::LoadoutRemove { .. } => "cyber loadout remove",
+            Action::LoadoutApply { .. } => "cyber loadout apply",
+            Action::LoadoutUndo { .. } => "cyber loadout apply --undo",
         }
     }
 }
@@ -550,6 +564,8 @@ mod tests {
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/loadout.rs",
+                "crates/cyber/src/cmd/loadout.rs",
+                "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/skills.rs",
                 "crates/cyber/src/cmd/skills.rs"
             ],
@@ -638,6 +654,22 @@ mod tests {
         let remove = Action::LoadoutRemove { name: "web".into() };
         let why = PersonConfirmed::terminal_yes(remove).unwrap_err();
         assert!(why.starts_with("cyber loadout remove "), "{why}");
+        let apply = Action::LoadoutApply {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "work".into(),
+            loadout: "web".into(),
+            hash: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(apply).unwrap_err();
+        assert!(why.starts_with("cyber loadout apply "), "{why}");
+        let undo = Action::LoadoutUndo {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "work".into(),
+            loadout: "web".into(),
+            record_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
+        assert!(why.starts_with("cyber loadout apply --undo "), "{why}");
     }
 
     #[test]

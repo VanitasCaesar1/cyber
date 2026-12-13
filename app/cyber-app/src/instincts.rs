@@ -73,6 +73,7 @@ pub struct InstinctsData {
     pub unusable: Vec<String>,
     pub profiles: Vec<String>,
     pub undo: Vec<Record>,
+    pub applied: Vec<String>,
 }
 
 impl InstinctsData {
@@ -89,6 +90,7 @@ impl InstinctsData {
         self.unusable = fresh.unusable;
         self.profiles = fresh.profiles;
         self.undo = fresh.undo;
+        self.applied = fresh.applied;
     }
 
     pub fn undo_for(&self, profile: &str, name: &str, on: bool) -> bool {
@@ -104,6 +106,7 @@ pub struct Skills {
     unusable: Vec<String>,
     profiles: Vec<String>,
     undo: Vec<Record>,
+    applied: Vec<String>,
 }
 
 pub fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
@@ -133,15 +136,22 @@ pub fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
             _ => None,
         })
         .collect();
-    let undo = installed
-        .claude_code
-        .iter()
-        .filter_map(|p| {
-            skills::undo_record(home, &skills::Target::claude_code(&p.name))
-                .ok()
-                .flatten()
-        })
-        .collect();
+    let mut undo = Vec::new();
+    let mut applied = Vec::new();
+    for p in &installed.claude_code {
+        match skills::undo_record(home, &skills::Target::claude_code(&p.name)) {
+            Ok(Some(skills::StoredRecord::One(record))) => undo.push(record),
+            Ok(Some(skills::StoredRecord::Loadout(record))) => {
+                applied.push(crate::skill_edit::say(
+                    &skills::SkillError::LoadoutApplied {
+                        loadout: record.loadout,
+                        target: format!("Claude Code ({})", p.name),
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
     Skills {
         bases,
         skills: skill_rows(&installed, user_home),
@@ -152,6 +162,7 @@ pub fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
             .map(|p| p.name.clone())
             .collect(),
         undo,
+        applied,
     }
 }
 
@@ -177,6 +188,7 @@ pub fn load(home: &Path, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime) ->
         unusable: read.unusable,
         profiles: read.profiles,
         undo: read.undo,
+        applied: read.applied,
     }
 }
 
