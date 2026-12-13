@@ -358,7 +358,7 @@ fn escape_closes_the_sheet_and_there_is_no_second_cross() {
 }
 
 #[test]
-fn a_home_row_opens_the_sheet_at_its_rule_with_the_cross_first_and_keep_last() {
+fn a_home_row_opens_the_sheet_at_its_rule_with_the_cross_just_before_keep() {
     let mut s = State::default();
     scenes::repository_panel(&mut s);
     let mut rt = Runtime::new(
@@ -384,7 +384,7 @@ fn a_home_row_opens_the_sheet_at_its_rule_with_the_cross_first_and_keep_last() {
             .position(|k| k.ends_with(suffix))
             .unwrap_or_else(|| panic!("{suffix} in {order:?}"))
     };
-    assert!(at("/dismiss") < at("/open") && at("/open") < at("/keep"));
+    assert!(at("/open") < at("/dismiss") && at("/dismiss") + 1 == at("/keep"));
     rt.click("here/rule/01SAMPLERULE000000000000A/open");
     rt.frame(1.0 / 60.0);
     assert!(matches!(

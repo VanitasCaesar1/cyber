@@ -1388,9 +1388,9 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
             .w_full()
             .gap(space::S)
             .center_y()
-            .child(dismiss)
-            .child(el().grow(1.0))
             .child(edit)
+            .child(el().grow(1.0))
+            .child(dismiss)
             .child(keep),
     );
     appear(card, reduced)
