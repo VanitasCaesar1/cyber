@@ -134,7 +134,11 @@ pub fn codex_names(body: &str) -> Vec<String> {
                 })
                 .and_then(|dir| dir.rsplit('/').next())
                 .filter(|f| !f.is_empty());
-            let chosen = folder.unwrap_or(name);
+            let chosen = if name.contains(':') {
+                name
+            } else {
+                folder.unwrap_or(name)
+            };
             (!chosen.is_empty()).then(|| chosen.to_owned())
         })
         .collect()

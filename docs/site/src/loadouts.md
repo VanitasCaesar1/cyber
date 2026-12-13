@@ -35,7 +35,8 @@ skills = ["frontend-design", "native-feel", "feel", "unslop-ui"]
 
 - A skill is named by its **folder name**, the key `cyber skills set` uses. For every skill Cyber can hide, it equals the `name` in the skill's `SKILL.md`. That is why one instinct can serve both agents: `native-feel` is a skill of a Claude Code profile in one thread and of Codex in another.
 - A skill the agent doesn't have is skipped for that agent and listed by `cyber loadout show` as `Not on claude` or `Not on codex`. It is not an error.
-- A skill Cyber can't hide (from a plugin, the project, or Codex itself) may be named. Naming it has no effect, since it stays visible anyway, and `show` says so.
+- A skill Cyber can't hide (from a plugin, the project, or Codex itself) may be named. Naming it has no effect, since it stays visible anyway, and `show` says so. A Codex plugin's skill is named `<plugin>:<skill>`, the way Codex lists it.
+- Cyber hides the Codex skills in `~/.agents/skills` (nested folders included) and in `$CODEX_HOME/skills`. If two of them share a folder name, a loadout hides both or keeps both.
 - `description` is optional. `skills` is required and may be empty.
 
 The instinct called `always` is yours to write, and it joins every loadout:

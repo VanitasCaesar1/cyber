@@ -29,6 +29,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- **Cyber's Codex skill list is the one Codex shows.** It read only `~/.agents/skills/<name>`, so `cyber codex --loadout tiny` reported `7 visible` while Codex listed 54 skills. It now also reads the folders under `~/.agents/skills` to the depth Codex scans (a sync tool's `synced/<id>/<name>` among them), `$CODEX_HOME/skills/<name>`, and the skills of Codex's enabled plugins, which show as `plugin: N` in the launcher's line, `cyber skills cost` and `cyber loadout show` under their `<plugin>:<skill>` names and are not hidden. The first two are hidden for a loadout run by `SKILL.md` path, and two skills that share a folder name are both hidden. `cyber loadout check` reads the namespaced names ([design](docs/designs/loadouts.md#which-skills-cyber-can-hide)).
 - **`cyber recall --limit 0` is refused.** It printed `no turn matches` for a query that had matches, because it asked the index for no turns; `--limit` is now 1 or more.
 - **`cyber lessons dismiss` refuses `--reason` and `--of` on a lesson of yours.** They apply only to a shared lesson (`L-…`), and a personal one accepted them and dropped them without a word.
 - **A bad lesson, receipt or proposal id says what an id looks like and which command lists them.** `lessons keep nope`, `revert x`, `show proposal nope`, `review --ok nope` and `guard add nope` printed only `not a lesson id: nope: invalid length`.

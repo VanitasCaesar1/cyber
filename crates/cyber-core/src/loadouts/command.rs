@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::Resolved;
 use crate::hooks::RowAgent;
-use crate::skills::ProfileCost;
+use crate::skills::{hideable, ProfileCost};
 
 pub const CODEX_INSTALLED_REASON: &str = "installed loadouts are claude code only";
 
@@ -44,19 +44,22 @@ fn codex(resolved: &Resolved, profile: &ProfileCost) -> Result<Vec<String>, Stri
     }
     let mut entries = Vec::new();
     for name in &resolved.hidden {
-        let Some(counted) = profile.skills.iter().find(|c| &c.skill.folder == name) else {
-            continue;
-        };
-        let path = counted
-            .skill
-            .path
-            .to_str()
-            .filter(|p| !p.chars().any(char::is_control))
-            .ok_or_else(|| "a skill path Codex can't take".to_owned())?;
-        entries.push(format!(
-            "{{path=\"{}\",enabled=false}}",
-            path.replace('\\', "\\\\").replace('"', "\\\"")
-        ));
+        for counted in profile
+            .skills
+            .iter()
+            .filter(|c| &c.skill.folder == name && hideable(profile.agent, &c.skill).is_ok())
+        {
+            let path = counted
+                .skill
+                .path
+                .to_str()
+                .filter(|p| !p.chars().any(char::is_control))
+                .ok_or_else(|| "a skill path Codex can't take".to_owned())?;
+            entries.push(format!(
+                "{{path=\"{}\",enabled=false}}",
+                path.replace('\\', "\\\\").replace('"', "\\\"")
+            ));
+        }
     }
     args.push("-c".to_owned());
     args.push(format!("skills.config=[{}]", entries.join(",")));

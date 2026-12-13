@@ -318,22 +318,25 @@ pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Ve
                 Source::CodexUser
                 | Source::Project
                 | Source::CodexProject
-                | Source::CodexSystem => {}
+                | Source::CodexSystem
+                | Source::CodexPlugin { .. } => {}
             }
         }
     }
     for s in &installed.codex {
-        rows.push(row(
-            s,
-            format!("codex/{}", s.folder),
-            hooks::shorten(
-                s.path.parent().and_then(Path::parent).unwrap_or(&s.path),
-                user_home,
-            ),
-            "Codex and OpenCode".to_owned(),
-            None,
+        let place = hooks::shorten(
+            s.path.parent().and_then(Path::parent).unwrap_or(&s.path),
             user_home,
-        ));
+        );
+        let mut key = format!("codex/{}", s.folder);
+        if rows.iter().any(|r| r.key == key) {
+            key = format!("{key}@{place}");
+        }
+        let (place, who) = match &s.source {
+            Source::CodexPlugin { plugin } => (format!("Codex plugin {plugin}"), "Codex"),
+            _ => (place, "Codex and OpenCode"),
+        };
+        rows.push(row(s, key, place, who.to_owned(), None, user_home));
     }
     let rank = |r: &SkillRow| {
         if r.key.starts_with("claude/") {

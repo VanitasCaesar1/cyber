@@ -175,6 +175,50 @@ fn codex_is_built_and_hides_by_skill_md_path_with_escaping_when_the_switch_is_on
 }
 
 #[test]
+fn codex_hides_nested_and_codex_home_skills_and_counts_plugin_skills_as_visible() {
+    let f = fixture();
+    let user = f.world.ctx.dirs.user_home.clone().unwrap();
+    put(
+        &user.join(".agents/skills/synced/abc/dup/SKILL.md"),
+        &skill("dup"),
+    );
+    put(&user.join(".agents/skills/dup/SKILL.md"), &skill("dup"));
+    put(
+        &user.join(".codex/skills/home-made/SKILL.md"),
+        &skill("home-made"),
+    );
+    put(
+        &user.join(".codex/config.toml"),
+        "[plugins.\"draft@market\"]\nenabled = true\n",
+    );
+    for name in ["write", "review"] {
+        put(
+            &user.join(format!(
+                ".codex/plugins/cache/market/draft/1.0.0/skills/{name}/SKILL.md"
+            )),
+            &skill(name),
+        );
+    }
+    let got = plan(Which::Codex, &args(&["--loadout", "web"]), &f.world, true).unwrap();
+    let config = strings(&got.args)[1].clone();
+    let user = user.display();
+    for tail in [
+        ".agents/skills/cx-extra",
+        ".agents/skills/dup",
+        ".agents/skills/synced/abc/dup",
+        ".codex/skills/home-made",
+    ] {
+        let entry = format!("{{path=\"{user}/{tail}/SKILL.md\",enabled=false}}");
+        assert!(config.contains(&entry), "{config}");
+    }
+    assert!(!config.contains("draft"), "{config}");
+    assert_eq!(
+        got.notice.as_deref(),
+        Some("cyber: web: 1 skills on, 4 hidden, 2 visible (plugin: 2)")
+    );
+}
+
+#[test]
 fn codex_fails_open_with_the_release_reason_while_the_switch_is_off() {
     let f = fixture();
     let got = plan(

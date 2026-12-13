@@ -1595,3 +1595,255 @@ fn a_folder_that_is_the_profiles_own_skills_folder_adds_no_project_skills() {
     assert_eq!(profile_of(&got, "default").skills.len(), 1);
     assert_eq!(got.codex.len(), 1);
 }
+
+fn codex_skill(w: &World, relative: &str, name: &str) {
+    put(
+        &w.user.join(relative).join("SKILL.md"),
+        &format!("---\nname: {name}\ndescription: About {name}\n---\n"),
+    );
+}
+
+fn codex_paths(w: &World, got: &Installed) -> Vec<String> {
+    let mut paths: Vec<String> = got
+        .codex
+        .iter()
+        .map(|s| s.path.strip_prefix(&w.user).unwrap().display().to_string())
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn codex_reads_nested_agents_skills_and_codex_home_skills_as_user_skills() {
+    let w = World::new();
+    codex_skill(&w, ".agents/skills/top", "top");
+    codex_skill(&w, ".agents/skills/synced/abc_def/deep", "deep");
+    codex_skill(&w, ".agents/skills/synced/abc_def/deeper/still", "still");
+    codex_skill(&w, ".agents/skills/.trash/old/gone", "gone");
+    codex_skill(&w, ".agents/skills/synced/.bucket/hidden-dir", "hidden-dir");
+    codex_skill(&w, ".codex/skills/mine", "mine");
+    codex_skill(&w, ".codex/skills/.system/sys", "sys");
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(
+        codex_paths(&w, &got),
+        [
+            ".agents/skills/synced/abc_def/deep/SKILL.md",
+            ".agents/skills/synced/abc_def/deeper/still/SKILL.md",
+            ".agents/skills/top/SKILL.md",
+            ".codex/skills/mine/SKILL.md",
+        ]
+    );
+    for s in &got.codex {
+        assert_eq!(s.source, Source::CodexUser);
+        assert_eq!(hideable(RowAgent::Codex, s), Ok(()));
+    }
+    let deep = got.codex.iter().find(|s| s.name == "deep").unwrap();
+    assert_eq!(deep.folder, "deep");
+    let own = installed_in(&w.ctx.dirs, &w.user.join("proj"));
+    let sys = own.codex.iter().find(|s| s.folder == "sys").unwrap();
+    assert_eq!(sys.source, Source::CodexSystem);
+    assert_eq!(hideable(RowAgent::Codex, sys), Err(Why::System));
+}
+
+#[test]
+fn codex_follows_links_stops_at_six_levels_and_survives_a_link_loop() {
+    let w = World::new();
+    codex_skill(&w, ".agents/skills/a/b/c/d/e/f", "six");
+    codex_skill(&w, ".agents/skills/a/b/c/d/e/f/g", "seven");
+    let outside = w.user.join("elsewhere/linked");
+    put(&outside.join("SKILL.md"), "---\nname: linked\n---\n");
+    symlink(&outside, w.user.join(".agents/skills/linked")).unwrap();
+    symlink(
+        w.user.join(".agents/skills"),
+        w.user.join(".agents/skills/a/loop"),
+    )
+    .unwrap();
+    let got = installed(&w.ctx.dirs);
+    let mut names: Vec<&str> = got.codex.iter().map(|s| s.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["linked", "six"]);
+    let linked = got.codex.iter().find(|s| s.name == "linked").unwrap();
+    assert_eq!(linked.comes_from, Some(outside.canonicalize().unwrap()));
+}
+
+#[test]
+fn one_skill_reached_through_two_codex_roots_is_read_once() {
+    let w = World::new();
+    codex_skill(&w, ".agents/skills/shared", "shared");
+    fs::create_dir_all(w.user.join(".codex")).unwrap();
+    symlink(w.user.join(".agents/skills"), w.user.join(".codex/skills")).unwrap();
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(got.codex.len(), 1);
+}
+
+fn plugin_files(w: &World, market: &str, plugin: &str, version: &str, skills: &[&str]) {
+    let root = format!(".codex/plugins/cache/{market}/{plugin}/{version}");
+    put(
+        &w.user.join(&root).join(".codex-plugin/plugin.json"),
+        &format!(r#"{{"name": "{plugin}", "version": "{version}", "skills": "./skills/"}}"#),
+    );
+    for skill in skills {
+        codex_skill(w, &format!("{root}/skills/{skill}"), skill);
+    }
+}
+
+#[test]
+fn codex_plugin_skills_are_read_for_enabled_plugins_at_their_current_version_and_cannot_be_hidden()
+{
+    let w = World::new();
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[plugins.\"draft@market\"]\nenabled = true\n\n[plugins.\"off@market\"]\nenabled = false\n\n[plugins.\"bare@market\"]\n",
+    );
+    plugin_files(&w, "market", "draft", "0.1.0", &["old-only"]);
+    plugin_files(&w, "market", "draft", "0.2.0", &["write", "review"]);
+    plugin_files(&w, "market", "off", "1.0.0", &["quiet"]);
+    plugin_files(&w, "market", "bare", "1.0.0", &["plain"]);
+    plugin_files(&w, "market", "unlisted", "1.0.0", &["stray"]);
+    plugin_files(&w, "market", "plugin-install-x1", "1.0.0", &["partial"]);
+    let got = installed(&w.ctx.dirs);
+    let mut names: Vec<&str> = got.codex.iter().map(|s| s.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["bare:plain", "draft:review", "draft:write"]);
+    for s in &got.codex {
+        assert_eq!(
+            s.source,
+            Source::CodexPlugin {
+                plugin: s.name.split(':').next().unwrap().to_owned()
+            }
+        );
+        assert_eq!(hideable(RowAgent::Codex, s), Err(Why::Plugin));
+        assert_eq!(s.folder, s.name);
+    }
+}
+
+#[test]
+fn a_local_plugin_version_wins_and_the_remote_marketplace_needs_no_config_entry() {
+    let w = World::new();
+    put(&w.user.join(".codex/config.toml"), "[features]\nx = true\n");
+    plugin_files(&w, "openai-curated-remote", "remote", "9.0.0", &["alpha"]);
+    plugin_files(
+        &w,
+        "openai-curated-remote",
+        "plugin-tools",
+        "1.0.0",
+        &["beta"],
+    );
+    plugin_files(
+        &w,
+        "openai-curated-remote",
+        "plugin-install-ab12",
+        "1.0.0",
+        &["tmp"],
+    );
+    plugin_files(
+        &w,
+        "openai-curated-remote",
+        "plugin-backup-ab12",
+        "1.0.0",
+        &["tmp2"],
+    );
+    plugin_files(&w, "market", "unlisted", "1.0.0", &["stray"]);
+    let got = installed(&w.ctx.dirs);
+    let mut names: Vec<&str> = got.codex.iter().map(|s| s.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["plugin-tools:beta", "remote:alpha"]);
+
+    let w = World::new();
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[plugins.\"p@market\"]\nenabled = true\n",
+    );
+    plugin_files(&w, "market", "p", "local", &["from-local"]);
+    plugin_files(&w, "market", "p", "2.0.0", &["from-two"]);
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(got.codex.len(), 1);
+    assert_eq!(got.codex[0].name, "p:from-local");
+}
+
+#[test]
+fn the_highest_plugin_version_wins_by_number_not_by_text() {
+    let w = World::new();
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[plugins.\"p@market\"]\nenabled = true\n",
+    );
+    plugin_files(&w, "market", "p", "1.9.0", &["from-nine"]);
+    plugin_files(&w, "market", "p", "1.10.0", &["from-ten"]);
+    plugin_files(&w, "market", "p", "1.2.0", &["from-two"]);
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(got.codex.len(), 1);
+    assert_eq!(got.codex[0].name, "p:from-ten");
+}
+
+#[test]
+fn a_plugin_manifest_names_the_namespace_and_points_at_its_skills_folder() {
+    let w = World::new();
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[plugins.\"dir-name@market\"]\nenabled = true\n\n[plugins.\"escape@market\"]\nenabled = true\n",
+    );
+    let root = ".codex/plugins/cache/market/dir-name/1.0.0";
+    put(
+        &w.user.join(root).join(".claude-plugin/plugin.json"),
+        r#"{"name": "shown", "skills": "./custom/"}"#,
+    );
+    codex_skill(&w, &format!("{root}/custom/one"), "one");
+    codex_skill(&w, &format!("{root}/skills/ignored"), "ignored");
+    let root = ".codex/plugins/cache/market/escape/1.0.0";
+    put(
+        &w.user.join(root).join(".codex-plugin/plugin.json"),
+        r#"{"name": "../up", "skills": "../../outside"}"#,
+    );
+    codex_skill(&w, &format!("{root}/skills/inside"), "inside");
+    let got = installed(&w.ctx.dirs);
+    let mut names: Vec<&str> = got.codex.iter().map(|s| s.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["escape:inside", "shown:one"]);
+}
+
+#[test]
+fn an_unreadable_codex_config_leaves_user_skills_and_no_plugin_skills() {
+    let w = World::new();
+    codex_skill(&w, ".agents/skills/mine", "mine");
+    put(&w.user.join(".codex/config.toml"), "[plugins\nbroken");
+    plugin_files(&w, "market", "p", "1.0.0", &["s"]);
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(got.codex.len(), 1);
+    assert_eq!(got.codex[0].name, "mine");
+}
+
+#[test]
+fn codex_plugin_skills_count_with_their_namespace_in_the_cost() {
+    let w = World::new();
+    put(
+        &w.user.join(".codex/config.toml"),
+        "[plugins.\"draft@market\"]\nenabled = true\n",
+    );
+    plugin_files(&w, "market", "draft", "0.2.0", &["write"]);
+    codex_skill(&w, ".agents/skills/mine", "mine");
+    let got = cost(&w.ctx.dirs, &w.user.join("proj"));
+    let codex = got
+        .profiles
+        .iter()
+        .find(|p| p.agent == RowAgent::Codex)
+        .unwrap();
+    assert_eq!(codex.skill_count(), 2);
+    let plugin = codex
+        .skills
+        .iter()
+        .find(|c| matches!(c.skill.source, Source::CodexPlugin { .. }))
+        .unwrap();
+    assert_eq!(
+        plugin.bytes,
+        ("draft:write".len() + "About write".len()) as u64
+    );
+    assert_eq!(
+        codex.visible(),
+        vec![Bucket {
+            why: Why::Plugin,
+            skills: 1,
+            bytes: plugin.bytes
+        }]
+    );
+}

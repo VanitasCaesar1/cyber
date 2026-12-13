@@ -13,6 +13,10 @@ const SKILL_HEAD_MAX: u64 = 64 * 1024;
 const PLUGINS_MAX: u64 = 1024 * 1024;
 pub(crate) const SETTINGS_MAX: u64 = 4 * 1024 * 1024;
 const DESCRIPTION_MAX: usize = 1024;
+const CODEX_SCAN_DEPTH: usize = 6;
+const CODEX_DIRS_MAX: usize = 2000;
+const CODEX_REMOTE_MARKETPLACE: &str = "openai-curated-remote";
+const CODEX_LOCAL_VERSION: &str = "local";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Override {
@@ -76,6 +80,7 @@ pub enum Source {
     Personal,
     Plugin { plugin: String },
     CodexUser,
+    CodexPlugin { plugin: String },
     Project,
     CodexProject,
     CodexSystem,
@@ -118,6 +123,7 @@ pub fn hideable(agent: RowAgent, skill: &Skill) -> Result<(), Why> {
         (RowAgent::ClaudeCode, Source::Plugin { .. }) => Err(Why::Plugin),
         (RowAgent::ClaudeCode, Source::Project) => Err(Why::Project),
         (RowAgent::Codex, Source::CodexUser) => Ok(()),
+        (RowAgent::Codex, Source::CodexPlugin { .. }) => Err(Why::Plugin),
         (RowAgent::Codex, Source::CodexProject) => Err(Why::Project),
         (RowAgent::Codex, Source::CodexSystem) => Err(Why::System),
         _ => Err(Why::OtherAgent),
@@ -162,17 +168,35 @@ pub fn installed(dirs: &AgentDirs) -> Installed {
         .into_iter()
         .map(|dir| profile(&dir))
         .collect();
-    let codex = dirs
-        .user_home
-        .as_ref()
-        .map(|h| h.join(".agents/skills"))
-        .map(|d| {
-            folder_skills(&d, &Source::CodexUser, |_, _| {
-                Switch::Unavailable("Codex's switch comes in a later release".to_owned())
-            })
-        })
-        .unwrap_or_default();
-    Installed { claude_code, codex }
+    Installed {
+        claude_code,
+        codex: codex_skills(dirs),
+    }
+}
+
+fn codex_skills(dirs: &AgentDirs) -> Vec<Skill> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = &dirs.user_home {
+        roots.push(home.join(".agents/skills"));
+    }
+    if let Some(home) = &dirs.codex_home {
+        roots.push(home.join("skills"));
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for root in roots {
+        for skill in tree_skills(&root, &Source::CodexUser, |_, _| {
+            Switch::Unavailable("Codex's switch comes in a later release".to_owned())
+        }) {
+            if seen.insert(fs::canonicalize(&skill.path).unwrap_or_else(|_| skill.path.clone())) {
+                out.push(skill);
+            }
+        }
+    }
+    if let Some(home) = &dirs.codex_home {
+        out.extend(codex_plugin_skills(home));
+    }
+    out
 }
 
 pub fn installed_in(dirs: &AgentDirs, folder: &Path) -> Installed {
@@ -195,7 +219,7 @@ pub fn installed_in(dirs: &AgentDirs, folder: &Path) -> Installed {
     if !user.is_some_and(|user| same_dir(&own, &user)) {
         found
             .codex
-            .extend(folder_skills(&own, &Source::CodexProject, |_, _| {
+            .extend(tree_skills(&own, &Source::CodexProject, |_, _| {
                 Switch::Unavailable("project skills have no switch".to_owned())
             }));
     }
@@ -340,6 +364,220 @@ fn folder_skills(
     }
     out.sort_by(|a, b| a.folder.cmp(&b.folder));
     out
+}
+
+fn tree_skills(
+    root: &Path,
+    source: &Source,
+    switch: impl Fn(&str, Option<&str>) -> Switch,
+) -> Vec<Skill> {
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
+    let mut visited = HashSet::new();
+    while let Some((dir, depth)) = queue.pop_front() {
+        if visited.len() >= CODEX_DIRS_MAX {
+            break;
+        }
+        if !visited.insert(fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone())) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let Some(file) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if file.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                if depth < CODEX_SCAN_DEPTH {
+                    queue.push_back((path, depth + 1));
+                }
+                continue;
+            }
+            if file != "SKILL.md" || !meta.is_file() || depth == 0 {
+                continue;
+            }
+            let Some(folder) = dir.file_name().and_then(|f| f.to_str()).map(str::to_owned) else {
+                continue;
+            };
+            let Some((frontmatter_name, description)) = read_frontmatter(&path) else {
+                continue;
+            };
+            let comes_from = fs::symlink_metadata(&dir)
+                .is_ok_and(|m| m.file_type().is_symlink())
+                .then(|| fs::canonicalize(&dir).ok())
+                .flatten();
+            out.push(Skill {
+                switch: switch(&folder, frontmatter_name.as_deref()),
+                name: frontmatter_name.clone().unwrap_or_else(|| folder.clone()),
+                folder,
+                description,
+                source: source.clone(),
+                path,
+                comes_from,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+fn codex_plugin_skills(codex_home: &Path) -> Vec<Skill> {
+    let cache = codex_home.join("plugins/cache");
+    let mut active: Vec<(String, String)> = Vec::new();
+    let mut named: HashSet<(String, String)> = HashSet::new();
+    if let Raw::Bytes(bytes) = read_capped(&codex_home.join("config.toml"), SETTINGS_MAX) {
+        if let Some(plugins) = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .and_then(|config| match config.get("plugins") {
+                Some(toml::Value::Table(plugins)) => Some(plugins.clone()),
+                _ => None,
+            })
+        {
+            for (key, value) in &plugins {
+                let Some((plugin, marketplace)) = key.split_once('@') else {
+                    continue;
+                };
+                if !plain_name(plugin) || !plain_name(marketplace) {
+                    continue;
+                }
+                named.insert((marketplace.to_owned(), plugin.to_owned()));
+                let off = value
+                    .get("enabled")
+                    .is_some_and(|e| matches!(e, toml::Value::Boolean(false)));
+                if !off {
+                    active.push((marketplace.to_owned(), plugin.to_owned()));
+                }
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(cache.join(CODEX_REMOTE_MARKETPLACE)) {
+        for entry in entries.flatten() {
+            let Some(plugin) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let key = (CODEX_REMOTE_MARKETPLACE.to_owned(), plugin);
+            if plain_name(&key.1)
+                && !key.1.starts_with("plugin-install-")
+                && !key.1.starts_with("plugin-backup-")
+                && !named.contains(&key)
+                && fs::metadata(entry.path()).is_ok_and(|m| m.is_dir())
+            {
+                active.push(key);
+            }
+        }
+    }
+    active.sort();
+    active.dedup();
+    let mut by_name: std::collections::BTreeMap<String, Skill> = std::collections::BTreeMap::new();
+    for (marketplace, plugin) in active {
+        let base = cache.join(&marketplace).join(&plugin);
+        let Some(version) = current_version(&base) else {
+            continue;
+        };
+        let root = base.join(&version);
+        let manifest = plugin_manifest(&root);
+        let namespace = manifest
+            .name
+            .filter(|n| plain_name(n))
+            .unwrap_or_else(|| plugin.clone());
+        let source = Source::CodexPlugin {
+            plugin: namespace.clone(),
+        };
+        let skills_dir = root.join(manifest.skills.as_deref().unwrap_or("skills"));
+        for mut skill in tree_skills(&skills_dir, &source, |_, _| {
+            Switch::Unavailable("Codex plugin skills have no switch".to_owned())
+        }) {
+            skill.name = format!("{namespace}:{}", skill.name);
+            skill.folder = format!("{namespace}:{}", skill.folder);
+            by_name.insert(skill.name.clone(), skill);
+        }
+    }
+    by_name.into_values().collect()
+}
+
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', '\0'])
+        && !name.chars().any(char::is_control)
+}
+
+fn current_version(plugin_dir: &Path) -> Option<String> {
+    let mut versions: Vec<String> = fs::read_dir(plugin_dir)
+        .ok()?
+        .flatten()
+        .filter(|e| fs::metadata(e.path()).is_ok_and(|m| m.is_dir()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter(|v| plain_name(v))
+        .collect();
+    versions.sort_by(|a, b| {
+        version_parts(a)
+            .cmp(&version_parts(b))
+            .then_with(|| a.cmp(b))
+    });
+    if versions.iter().any(|v| v == CODEX_LOCAL_VERSION) {
+        return Some(CODEX_LOCAL_VERSION.to_owned());
+    }
+    versions.pop()
+}
+
+fn version_parts(version: &str) -> Vec<(u64, String)> {
+    version
+        .split(['.', '-', '+'])
+        .map(|part| match part.parse::<u64>() {
+            Ok(n) => (n, String::new()),
+            Err(_) => (0, part.to_owned()),
+        })
+        .collect()
+}
+
+struct PluginManifest {
+    name: Option<String>,
+    skills: Option<String>,
+}
+
+fn plugin_manifest(root: &Path) -> PluginManifest {
+    for file in [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"] {
+        let Raw::Bytes(bytes) = read_capped(&root.join(file), PLUGINS_MAX) else {
+            continue;
+        };
+        let Ok(Value::Object(manifest)) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        let text = |key: &str| manifest.get(key).and_then(Value::as_str).map(str::to_owned);
+        let skills = text("skills")
+            .map(|s| {
+                s.strip_prefix("./")
+                    .unwrap_or(&s)
+                    .trim_end_matches('/')
+                    .to_owned()
+            })
+            .filter(|s| {
+                !s.is_empty()
+                    && Path::new(s)
+                        .components()
+                        .all(|c| matches!(c, std::path::Component::Normal(_)))
+            });
+        return PluginManifest {
+            name: text("name"),
+            skills,
+        };
+    }
+    PluginManifest {
+        name: None,
+        skills: None,
+    }
 }
 
 fn plugin_skills(profile_dir: &Path, settings: &J) -> Vec<Skill> {

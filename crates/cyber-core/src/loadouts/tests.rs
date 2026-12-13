@@ -243,6 +243,52 @@ fn each_row_of_the_hideable_table_lands_in_its_list() {
     );
 }
 
+fn codex_skill_at(folder: &str, path: &str, source: Source) -> Counted {
+    let mut counted = skill(folder, source, Switch::Unavailable("x".into()));
+    counted.skill.path = PathBuf::from(path);
+    counted
+}
+
+#[test]
+fn two_codex_skills_with_one_folder_name_are_both_hidden_and_plugin_skills_are_counted_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    instinct(home, "none-kept", &["keep"]);
+    loadout(home, "web", &["none-kept"]);
+    let plugin = |name: &str| Source::CodexPlugin {
+        plugin: name.to_owned(),
+    };
+    let profile = ProfileCost {
+        agent: RowAgent::Codex,
+        profile: "codex".to_owned(),
+        skills: vec![
+            codex_skill_at("keep", "/u/keep/SKILL.md", Source::CodexUser),
+            codex_skill_at("pdf", "/u/pdf/SKILL.md", Source::CodexUser),
+            codex_skill_at("pdf", "/u/synced/x/pdf/SKILL.md", Source::CodexUser),
+            codex_skill_at("a:pdf", "/p/a/pdf/SKILL.md", plugin("a")),
+            codex_skill_at("b:pdf", "/p/b/pdf/SKILL.md", plugin("b")),
+        ],
+    };
+    let r = resolve(home, "web", &profile).unwrap();
+    assert_eq!(r.on, names(&["keep"]));
+    assert_eq!(r.hidden, names(&["pdf"]));
+    assert_eq!(
+        r.visible,
+        vec![
+            ("a:pdf".to_owned(), Why::Plugin),
+            ("b:pdf".to_owned(), Why::Plugin)
+        ]
+    );
+    assert_eq!(
+        launch_args(&r, &profile).unwrap(),
+        [
+            "codex",
+            "-c",
+            "skills.config=[{path=\"/u/pdf/SKILL.md\",enabled=false},{path=\"/u/synced/x/pdf/SKILL.md\",enabled=false}]"
+        ]
+    );
+}
+
 #[test]
 fn naming_a_skill_that_cannot_be_hidden_has_no_effect_on_the_lists_or_the_bytes() {
     let plugin = Source::Plugin {
