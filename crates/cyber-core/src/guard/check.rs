@@ -27,6 +27,14 @@ pub struct Call {
     pub tool_use_id: Option<String>,
 }
 
+pub fn payload_session(payload: &Value) -> Option<String> {
+    payload
+        .get("session_id")
+        .or_else(|| payload.get("conversation_id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
 pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
     let tool = payload.get("tool_name")?.as_str()?.to_owned();
     let input = match payload.get("tool_input").cloned().unwrap_or(Value::Null) {
@@ -43,11 +51,7 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
         .filter_map(Value::as_str)
         .find(|s| !s.is_empty())
         .map(PathBuf::from);
-    let session = payload
-        .get("session_id")
-        .or_else(|| payload.get("conversation_id"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let session = payload_session(payload);
     let tool_use_id = payload
         .get("tool_use_id")
         .or_else(|| payload.get("tool_call_id"))

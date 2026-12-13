@@ -3,7 +3,7 @@ use std::io::{self, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
@@ -247,8 +247,10 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
             )
         }
     };
+    let seen: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {
         let answered = Arc::clone(&answered);
+        let seen = Arc::clone(&seen);
         let agent = agent.to_owned();
         let home = home.clone();
         let left = Duration::from_millis(timeout_ms).saturating_sub(started.elapsed());
@@ -262,9 +264,11 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
                 &format!("no answer within {timeout_ms} ms"),
             );
             if answer_once(&answered, &text) {
+                let session = seen.lock().ok().and_then(|s| s.clone());
                 guard::log_failure(
                     &home,
                     &agent,
+                    session.as_deref(),
                     &format!("timeout after {timeout_ms} ms"),
                     fail,
                     refuse,
@@ -274,11 +278,16 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
         });
     }
     let mut agent = agent;
+    let mut session: Option<String> = None;
     let result = (|| -> Result<(String, Option<(guard::Call, Decision)>)> {
         let compiled = compiled.map_err(|e| anyhow::anyhow!("rules: {e}"))?;
         let mut input = String::new();
         io::stdin().read_to_string(&mut input)?;
         let payload: serde_json::Value = serde_json::from_str(&input)?;
+        session = guard::payload_session(&payload);
+        if let Ok(mut slot) = seen.lock() {
+            slot.clone_from(&session);
+        }
         let from = guard::payload_agent(agent, &payload);
         if from != agent {
             if cursor_guard_installed() {
@@ -308,13 +317,13 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
                 if let Some((call, decision)) = logged {
                     guard::log(&home, agent, &call, &decision);
                 }
-                guard::count_call(&home);
+                guard::count_call(&home, session.as_deref(), guard::CallState::Answered);
             }
         }
         Err(err) => {
             let why = one_line(&format!("{err:#}"));
             if answer_once(&answered, &failed(agent, fail, unattended, refuse, &why)) {
-                guard::log_failure(&home, agent, &why, fail, refuse);
+                guard::log_failure(&home, agent, session.as_deref(), &why, fail, refuse);
             }
         }
     }

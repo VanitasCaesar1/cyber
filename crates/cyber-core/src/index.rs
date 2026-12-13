@@ -141,6 +141,14 @@ pub struct StoredTurn {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallName {
+    pub session: String,
+    pub agent: String,
+    pub name: String,
+    pub day: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTurn {
     pub session: String,
     pub ordinal: u32,
@@ -1000,6 +1008,25 @@ impl Index {
         )?;
         let rows = stmt.query_map(params![format_ts(start)?, format_ts(end)?], |row| {
             row.get(0)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn call_names_between(
+        &self,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
+    ) -> Result<Vec<CallName>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT t.session_id, s.tool, t.tool_name, substr(t.ts, 1, 10) FROM turns t JOIN sessions s ON s.id = t.session_id WHERE t.role = 'tool' AND s.error IS NULL AND t.ts >= ?1 AND t.ts < ?2 AND t.tool_name IS NOT NULL AND length(t.text) > length(t.tool_name) AND substr(t.text, 1, length(t.tool_name) + 1) = t.tool_name || ' '",
+        )?;
+        let rows = stmt.query_map(params![format_ts(start)?, format_ts(end)?], |row| {
+            Ok(CallName {
+                session: row.get(0)?,
+                agent: row.get(1)?,
+                name: row.get(2)?,
+                day: row.get(3)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
