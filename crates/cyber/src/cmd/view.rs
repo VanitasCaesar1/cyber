@@ -493,7 +493,12 @@ fn print_morning(m: &morning::Morning) {
     if !m.pending.is_empty() {
         println!("Not yet decided for the fleet");
         for p in &m.pending {
-            println!("  {}  ({})", visible(&p.label), p.words);
+            println!(
+                "  {}  ({}; id {})",
+                visible(&p.label),
+                p.words,
+                cyber_core::fleet::marks::short_id(&p.key)
+            );
         }
         if let Some(note) = &m.pending_note {
             println!("  {}", visible(note));

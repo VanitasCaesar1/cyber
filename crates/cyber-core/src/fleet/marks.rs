@@ -21,6 +21,8 @@ use crate::util::write_atomic;
 pub const RULE_PREFIX: &str = "rule:";
 pub const LESSON_PREFIX: &str = "lesson:";
 pub const MAX_REASON: usize = 120;
+pub const SHORT_HASH: usize = 12;
+pub const MIN_ID: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -130,6 +132,59 @@ pub fn rule_key(rule: &guard::Rule) -> String {
 
 pub fn lesson_key(id: impl std::fmt::Display) -> String {
     format!("{LESSON_PREFIX}{id}")
+}
+
+pub fn short_id(key: &str) -> String {
+    match key.strip_prefix(RULE_PREFIX) {
+        Some(hash) => format!("{RULE_PREFIX}{}", hash.get(..SHORT_HASH).unwrap_or(hash)),
+        None => key.to_owned(),
+    }
+}
+
+pub fn resolve(home: &Path, text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.starts_with("allow:") {
+        return find(home, text).map(|_| text.to_owned());
+    }
+    let (rules, lessons_too, needle) = if let Some(rest) = text.strip_prefix(RULE_PREFIX) {
+        (true, false, rest)
+    } else if let Some(rest) = text.strip_prefix(LESSON_PREFIX) {
+        (false, true, rest)
+    } else {
+        (true, true, text)
+    };
+    let mut hits = Vec::new();
+    if needle.len() >= MIN_ID && needle.chars().all(|c| c.is_ascii_alphanumeric()) {
+        if rules {
+            let lower = needle.to_ascii_lowercase();
+            hits.extend(
+                machine_rules(home)
+                    .iter()
+                    .filter(|r| guard::content_key(r).starts_with(&lower))
+                    .map(rule_key),
+            );
+        }
+        if lessons_too {
+            let upper = needle.to_ascii_uppercase();
+            hits.extend(
+                lessons::kept_rules(home, None)
+                    .into_iter()
+                    .filter(|r| r.machine && r.id.to_string().starts_with(&upper))
+                    .map(|r| lesson_key(r.id)),
+            );
+        }
+    }
+    hits.sort();
+    hits.dedup();
+    match hits.len() {
+        1 => Ok(hits.remove(0)),
+        0 => Err(Error::Refused(format!(
+            "no rule in machine.toml and no kept lesson has the id {text}; cyber fleet rules pending lists the rules waiting for an answer, and cyber lessons --all the lessons"
+        ))),
+        _ => Err(Error::Refused(format!(
+            "{text} matches more than one rule or lesson; give more of the id (cyber fleet rules pending shows them)"
+        ))),
+    }
 }
 
 pub fn record_undecided(home: &Path, key: &str, kept_at: OffsetDateTime) -> Result<()> {

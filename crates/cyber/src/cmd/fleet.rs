@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
@@ -10,13 +11,76 @@ use cyber_view::fleet::{self, Fleet, State};
 use serde_json::json;
 use time::{OffsetDateTime, UtcOffset};
 
+use super::fleet_admin as admin;
 use super::{load_history, visible};
 
 #[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
     #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
+}
+
+#[derive(clap::Subcommand)]
+pub enum Command {
+    #[command(
+        about = "Write the rules and lessons you marked for the fleet to a bundle file (JSON Lines)"
+    )]
+    Bundle {
+        #[arg(help = "The bundle file to write")]
+        #[arg(long)]
+        out: PathBuf,
+    },
+    #[command(
+        about = "Decide whether a kept rule or lesson goes to the fleet or stays on this machine (needs a terminal)"
+    )]
+    #[command(group(clap::ArgGroup::new("answer").required(true).args(["fleet", "this_machine"])))]
+    Mark {
+        #[arg(
+            help = "The rule or lesson: the id `cyber fleet rules pending` or `cyber lessons` shows, or enough of it to be unique"
+        )]
+        id: String,
+        #[arg(help = "Send it to every node in the fleet")]
+        #[arg(long)]
+        fleet: bool,
+        #[arg(help = "Keep it on this machine only")]
+        #[arg(long)]
+        this_machine: bool,
+    },
+    #[command(about = "Rules you kept that the fleet question has not been answered for")]
+    Rules {
+        #[command(subcommand)]
+        command: RulesCommand,
+    },
+    #[command(
+        about = "Count the calls that ran without the guard and write the report, to a file or to stdout"
+    )]
+    Flush {
+        #[arg(help = "Write the report to this file instead of stdout")]
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    #[command(
+        about = "This machine's fleet standing: its pins, copies, undecided marks and unguarded calls today"
+    )]
+    Status {
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(clap::Subcommand)]
+pub enum RulesCommand {
+    #[command(about = "List the rules waiting for a fleet decision, oldest first")]
+    Pending {
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -104,9 +168,26 @@ fn state_text(s: &State, offset: UtcOffset) -> String {
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
+    match args.command {
+        None => sessions(args.json),
+        Some(Command::Bundle { out }) => admin::bundle(&out),
+        Some(Command::Mark {
+            id,
+            fleet,
+            this_machine: _,
+        }) => admin::mark(&id, fleet),
+        Some(Command::Rules {
+            command: RulesCommand::Pending { json },
+        }) => admin::pending(json),
+        Some(Command::Flush { out }) => admin::flush(out.as_deref()),
+        Some(Command::Status { json }) => admin::status(json),
+    }
+}
+
+fn sessions(json: bool) -> Result<ExitCode> {
     let (fleet, offset, config) = load()?;
     let mut out = io::stdout().lock();
-    if args.json {
+    if json {
         let rooms: Vec<_> = fleet
             .headroom
             .iter()
