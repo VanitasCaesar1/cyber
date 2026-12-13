@@ -53,7 +53,7 @@ impl Place {
     pub fn title(self) -> &'static str {
         match self {
             Place::Home => "Home",
-            Place::Loadout => "Loadout",
+            Place::Loadout => "Chips",
             Place::Settings => "Settings",
             Place::Pane(p) => p.label(),
             Place::NewChip => "New chip",
@@ -66,7 +66,7 @@ impl Place {
         match self {
             Place::Home | Place::Loadout | Place::Settings => "Page",
             Place::Pane(_) => "Settings",
-            Place::NewChip => "Loadout",
+            Place::NewChip => "Chips",
             Place::ReadAgain | Place::ToggleSidebar => "View",
         }
     }

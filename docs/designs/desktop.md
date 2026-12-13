@@ -4,7 +4,7 @@
 *   **Status:** Draft, revised after review; amended 2026-12-10 for 1.0 and chips, and the amendment revised the same day after its own review (the revision waits for review); amended 2026-12-12 for Welcome's pacing (waits for review)
 *   **Date:** 2026-12-06, amended 2026-12-10 and 2026-12-12
 *   **Amended by:** [app-system.md](app-system.md), in the sections its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists; each carries a note.
-*   **Parent:** [cyber-1.0.md](cyber-1.0.md), [The desktop app](cyber-1.0.md#the-desktop-app-desktopmd) and Goal 13; for the Loadout and the Scorecard, [chips.md](chips.md) and [scorecard.md](scorecard.md)
+*   **Parent:** [cyber-1.0.md](cyber-1.0.md), [The desktop app](cyber-1.0.md#the-desktop-app-desktopmd) and Goal 13; for the Chips section and the Scorecard, [chips.md](chips.md) and [scorecard.md](scorecard.md)
 *   **Merge order:** after [#227](https://github.com/VanitasCaesar1/cyber/pull/227) (scorecard.md, which adds the default chip and the `default` and `held-out` words this document uses) and [#236](https://github.com/VanitasCaesar1/cyber/pull/236) (skill-toggles.md). chips.md's write path ([#234](https://github.com/VanitasCaesar1/cyber/pull/234)) is merged. Until the other two merge, links to their sections don't resolve.
 
 This is the child design for the desktop app. The parent decides that the app exists, that it is built on [Rune](https://github.com/anomalyco/rune), and that it writes only through `cyber-core`. This document decides what a person sees and does in it: the jobs, the flows, every screen, the components, the look and feel, what it reads and writes, how it updates, what it removes, and its risks.
@@ -14,11 +14,11 @@ This is the child design for the desktop app. The parent decides that the app ex
 **Amendment (2026-12-10).** The maintainer moved the app back into 1.0, added chips and the Scorecard to 1.0, and then set the 1.0 tag within two days of 10 December, with the first run, the lesson gates, one memory, backup, Activity, the menu-bar item and notarisation in 1.x. This amendment:
 
 *   says which parts 1.0 ships: only those whose engine work is in 1.0 and that can be built and checked by the tag ([What 1.0 ships](#what-10-ships));
-*   adds the **Loadout**, where the person sees and edits their chips, as a section of its own ([Loadout](#loadout));
+*   adds the **Chips**, where the person sees and edits their chips, as a section of its own ([Chips](#chips));
 *   adds the Scorecard's counts to Home, a Chips section to Settings, and each session's chip to search results;
 *   renames the small capsule component from "Chip" to "Badge", so "chip" means one thing in the app.
 
-A fresh-context review of the amendment's first version found that it wrote chips with no design owning the write, rested on a Codex limit nobody had cited, and never said how a session gets its chip. This version settles each: chips.md's [Writing a chip](chips.md#writing-a-chip) owns the write, the Loadout shows only chips.md's 9 000-byte cap, and the paragraph below says what a chip is.
+A fresh-context review of the amendment's first version found that it wrote chips with no design owning the write, rested on a Codex limit nobody had cited, and never said how a session gets its chip. This version settles each: chips.md's [Writing a chip](chips.md#writing-a-chip) owns the write, the Chips section shows only chips.md's 9 000-byte cap, and the paragraph below says what a chip is.
 
 **Chips, in short.** A chip is a Markdown file in `$CYBER_HOME/chips/` holding the person's instructions for one kind of work. The **base** is the person's own instruction file, which every session loads; it ends with a chip menu saying which chip fits which work. A session gets at most one chip: **named** on the first line of its first prompt (`chip: craft`); its profile's or project's **default** chip, when the first prompt names none, which the person sets in `chip_defaults` or a launcher sets with `CYBER_CHIP`; **asked** for by the agent through cyber's `cyber_chip` tool; or **restored** by cyber after compaction or resume. While the Scorecard's holdout is on, half of the default picks on Claude Code and Codex are **held-out** instead ([scorecard.md](scorecard.md)). `cyber xray <session>` prints a session's chip and how it came, in those words, and `cyber stats chips` counts them ([chips.md](chips.md)).
 
@@ -38,19 +38,19 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 
 **What it is not:**
 *   **Not a transcript reader.** Past sessions open as short excerpts around the evidence, not as full conversations.
-*   **Not a notes editor.** Notes open in the person's editor. Chips are the one text the app edits ([Loadout](#loadout)).
+*   **Not a notes editor.** Notes open in the person's editor. Chips are the one text the app edits ([Chips](#chips)).
 *   **Not for agents.** Agents keep the CLI, the hooks and MCP. Nothing an agent needs is only in the app.
 *   **Not a second CLI.** Every write it makes, and every list it shows, is a CLI command too ([What the app reads and writes](#what-the-app-reads-and-writes)). It has no pause, snooze or redo of its own.
 *   **Not online.** It opens no network connection. Backups to a bucket go through `cyber-sync`, and updates come from the Homebrew cask or `cyber app install`.
 
 ## Principles
 
-1.  **One sentence first.** Home and Welcome open with one sentence that answers their question ("cyber is working: 99% of sessions got their memory"). Memory, the Loadout and Activity open with their count ("45 ITEMS", "3 CHIPS").
+1.  **One sentence first.** Home and Welcome open with one sentence that answers their question ("cyber is working: 99% of sessions got their memory"). Memory, the Chips section and Activity open with their count ("45 ITEMS", "3 CHIPS").
 2.  **Every number opens its evidence.** A count is a link to the list behind it, and every item in a list links to the turns it came from. The Scorecard's counts are the one exception: in 1.0 they open nothing, because scorecard.md publishes counts, not the sessions behind them ([The Scorecard on Home](#the-scorecard-on-home)).
 3.  **Undo for what undoes; a confirmation for what only the person may do.**
     *   Keeping, dismissing and undoing a rule or item happen at once, with Undo in a toast and in the item's history. Each is a person-only command in the CLI; in the app the click is the person's ([Person-only actions](#person-only-actions)).
     *   A confirmation sheet, with a confirm button that is not the default, comes before each action that loosens a setting, writes outside `$CYBER_HOME`, sends data to a new place, or can't be undone: turning `Propose` on, applying a proposal, turning automatic keeping on, setting up or changing the backup, a new recovery key, forget, an undo that rewrites a note, saving or undoing a chip, and turning a Claude Code skill on or off or undoing that.
-4.  **The CLI's words.** Rule, fact, decision, open work, coverage, digest, start block, proposal, person, repository, chip, skill. A person who learns them in the app can read `cyber --help`. The app's own names for three of its parts, **Loadout**, **socket** and **Instincts**, are the exception; each shows the CLI command it matches.
+4.  **The CLI's words.** Rule, fact, decision, open work, coverage, digest, start block, proposal, person, repository, chip, skill. A person who learns them in the app can read `cyber --help`. The app's own names for two of its parts, **Chips** and **socket**, are the exception; each shows the CLI command it matches.
 5.  **Calm.** The app is opened a few times a week. It shows a dot or a count only when something needs the person, never for "new things learned", and it posts no notifications.
 6.  **Keyboard first.** `⌘K` searches from anywhere; every button and section has a key listed under [Keys](#accessibility-and-keys).
 7.  **Honest about data.** Every action that could send something off the machine says what, where and why, before it does ([Data that leaves the machine](#data-that-leaves-the-machine)).
@@ -61,16 +61,16 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 
 > Amended by [app-system.md](app-system.md#what-changes-and-what-stays): AUTO-KEEP is hidden until automatic keeping ships, and the 1.0 tag waits for that document's app pull requests and an empty debt file, not two days.
 
-1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
+1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Chips section, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
 
 | Part | In 1.0 | In 1.x, with | If its PR misses the tag |
 |---|---|---|---|
 | **Welcome** | Not in 1.0. A home is set up with `cyber setup` in a terminal; with no hooks installed, Home's sentence says "cyber is not working" and its button shows the command | Every step, from `cyber_core::onboard` (the first run) | — |
 | **Home** | The lead tile; Start block; Needs you with three items (rules waiting, add a model, a hook failing); This week from the lessons store ([Home](#home)); the tall tile with Repeats avoided, the Scorecard block (1.0 or 1.0.x, with scorecard.md's PR 4) and the Hooks badge | The auto-keep switch (automatic keeping); the Backup badge and the backup items in Needs you (backup); proposals, merges and contradictions (memory beyond corrections); "Automatic keeping was turned off"; This week from the digest (the lesson gates) | The Scorecard block is hidden (scorecard.md's PR 4) |
 | **Memory** | Rules only, in the states In use, Waiting and Retired (mapped from the lessons store below), with their evidence, keep, edit and keep, dismiss and undo | Facts, decisions, open work, Stale and proposals (memory beyond corrections) | — |
-| **Loadout** | The socket board, the editor, saving and undoing a chip through the confirmation sheet, each chip's size against the cap | (none) | Without chips.md's PR 8: the read-only view with **Open in editor**, and the Loadout writes nothing. Without its PR 6: no session counts on the sockets |
+| **Chips** | The socket board, the editor, saving and undoing a chip through the confirmation sheet, each chip's size against the cap | (none) | Without chips.md's PR 8: the read-only view with **Open in editor**, and the Chips section writes nothing. Without its PR 6: no session counts on the sockets |
 | **Search** | Rules, notes and sessions, each session with its chip | Memory items | Without chips.md's PR 6: no chip on a session |
-| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Instincts, chips and skills (the base, the holdout, chips and their defaults, Claude Code's and Codex's skills, and the switch for Claude Code's personal skills), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout or the default chips from the app; Codex's skill switch; repository skills and other agents' skills; the skills a chip expects | Without skill-toggles.md's PR 1: no switch; the skills are listed read-only with "Use `/skills` in Claude Code" if its read path (`skills::installed`) merged, and the Skills part is hidden if not. Without scorecard.md's PR 4: no holdout row |
+| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Session start and skills (the base, the holdout, chips and their defaults, Claude Code's and Codex's skills, and the switch for Claude Code's personal skills), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout or the default chips from the app; Codex's skill switch; repository skills and other agents' skills; the skills a chip expects | Without skill-toggles.md's PR 1: no switch; the skills are listed read-only with "Use `/skills` in Claude Code" if its read path (`skills::installed`) merged, and the Skills part is hidden if not. Without scorecard.md's PR 4: no holdout row |
 | **Activity** | Not in 1.0 | Activity, with the digest | — |
 | **The menu-bar item** | Not in 1.0; closing the window quits the app | The menu-bar item | — |
 | **Flows** | F3 (its 1.0 path), F4, F6, F9 (rules only), F11, F12 (1.0 or 1.0.x) | F1, F2, F5, F7, F8, F10 | F11 is done in the person's editor (chips.md's PR 8); F12 waits for scorecard.md's PR 4 |
@@ -100,14 +100,14 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 *   **A top bar, not a sidebar.** The traffic lights and the name sit on the left, a capsule of four sections in the middle, and two round buttons on the right: search (`⌘K`) and the bell. The bell carries a lime dot when something needs the person; clicking it opens Home and moves focus to Needs you.
 *   **Home:** the dashboard. Is it working, what needs me, what changed this week.
 *   **Memory:** everything cyber remembers, filtered by kind, scope and state, with search, detail, and the decisions that wait for the person.
-*   **Loadout:** the person's chips on a socket board, the editor, and each chip's size against the cap ([Loadout](#loadout)).
-*   **Activity (1.x):** the digest, day by day. Home's "This week" tile opens it. When it comes, it sits between Loadout and Settings and takes `⌘5`.
+*   **Chips:** the person's chips on a socket board, the editor, and each chip's size against the cap ([Chips](#chips)).
+*   **Activity (1.x):** the digest, day by day. Home's "This week" tile opens it. When it comes, it sits between Chips and Settings and takes `⌘5`.
 *   **Settings** is the last section (`⌘,` or `⌘4` opens it), not a separate window.
 *   **Welcome (1.x)** is not a section. On first launch it takes the window, and the capsule shows its steps instead of the sections. It can be run again from Settings › General (**Run Welcome again**), which starts on Hello; on a home that is already set up, Install to Index show what exists, and Draft is the first step that changes anything.
 *   **The menu-bar item (1.x)** is on by default (Settings › General has the switch). It shows the status, 14 days of coverage, three counts and **Open cyber**.
 *   **The window's life.** Closing the window leaves the app in the menu bar when the item is on, and quits it when the item is off. The app has a Dock icon while a window is open. With the item off, the app is reopened from the Dock, Spotlight or Launchpad. 1.0 has no menu-bar item, so closing the window quits the app.
 
-**Why the Loadout is a section, not part of Memory.** Memory holds what cyber learned from the person's sessions: each item has evidence, a history, a delivered row and an undo, and the person decides on it. A chip is none of that. It is a file the person writes, edits and fits under limits, and its question is "does it fit and does it help", not "is it true". Putting chips in Memory would give them rows with no evidence and an Undo that restores text rather than reversing a decision, or give Memory an editor it otherwise doesn't need. In 1.0 the capsule still has four sections, because Activity waits for 1.x.
+**Why Chips is a section, not part of Memory.** Memory holds what cyber learned from the person's sessions: each item has evidence, a history, a delivered row and an undo, and the person decides on it. A chip is none of that. It is a file the person writes, edits and fits under limits, and its question is "does it fit and does it help", not "is it true". Putting chips in Memory would give them rows with no evidence and an Undo that restores text rather than reversing a decision, or give Memory an editor it otherwise doesn't need. In 1.0 the capsule still has four sections, because Activity waits for 1.x.
 
 --------------------------------------------------------------------------------
 
@@ -168,7 +168,7 @@ Memory, an item's evidence → **Show turns** → the excerpt sheet → **Forget
 
 ### F11. Fit a chip under the cap
 
-Loadout → the socket **A architect** prints "Over the cap" and "9 120 / 9 000 B" (another editor saved it; cyber never writes a chip over the cap) → select it → the editor opens on its text (`chips::read_for_edit` reads a chip up to 64 KiB for editing; a larger one shows **Open in editor** instead), with the fraction above it and **Save** disabled, saying why → cut a section → the fraction changes as the person types, and the editor's title prints "Unsaved" → **Save** (`⌘S`) → the confirmation sheet: "Write chip architect: 9 120 → 8 730 bytes of 9 000, 4 lines changed. This save can't be undone: the chip on disk is over the cap." → **Write chip** (not the default button) → the socket prints "Fits". No Undo is offered: chips.md keeps no undo record for a save that replaced a chip over the cap ([Editing a chip over the cap](chips.md#editing-a-chip-over-the-cap)). Same as `cyber chip write architect --from <file>`.
+Chips → the socket **A architect** prints "Over the cap" and "9 120 / 9 000 B" (another editor saved it; cyber never writes a chip over the cap) → select it → the editor opens on its text (`chips::read_for_edit` reads a chip up to 64 KiB for editing; a larger one shows **Open in editor** instead), with the fraction above it and **Save** disabled, saying why → cut a section → the fraction changes as the person types, and the editor's title prints "Unsaved" → **Save** (`⌘S`) → the confirmation sheet: "Write chip architect: 9 120 → 8 730 bytes of 9 000, 4 lines changed. This save can't be undone: the chip on disk is over the cap." → **Write chip** (not the default button) → the socket prints "Fits". No Undo is offered: chips.md keeps no undo record for a save that replaced a chip over the cap ([Editing a chip over the cap](chips.md#editing-a-chip-over-the-cap)). Same as `cyber chip write architect --from <file>`.
 
 ### F12. Read the Scorecard
 
@@ -391,11 +391,11 @@ Three tiles: filters, the list, the selected item.
 
     **Copy command** copies the CLI command that does the same, so the person can run it or read it.
 
-### Loadout
+### Chips
 
 > Amended by [app-system.md](app-system.md#what-changes-and-what-stays): with chips off, first use is a `FirstUse` block, "Chips are off", with Turn on chips, not faint sockets.
 
-Where the person sees their chips and edits them under the cap. Two tiles: the socket board on the left, the selected chip's editor on the right. "Loadout" and "socket" are the app's own words (Principle 4); the board's title shows `cyber chip list` on hover, and the editor's title `cyber chip show <name>`.
+Where the person sees their chips and edits them under the cap. Two tiles: the socket board on the left, the selected chip's editor on the right. "Chips" and "socket" are the app's own words (Principle 4); the board's title shows `cyber chip list` on hover, and the editor's title `cyber chip show <name>`.
 
 ```text
  ┌ 3 CHIPS ─────────────────────────────┐ ┌ ○ C CRAFT ──────────────── UNSAVED ┐
@@ -432,7 +432,7 @@ Where the person sees their chips and edits them under the cap. Two tiles: the s
 *   **Selection** is the raised glass and the strong edge, as a selected row in Memory. It is not lime.
 *   **Order and keys.** Arrows move between sockets, `↵` opens the editor, `N` makes a new chip.
 
-**The cap.** The Loadout shows one limit: chips.md's cap of 9 000 bytes per chip ([chips.md](chips.md#chips-on-disk)), as a fraction (`3 412 / 9 000 B`). It is the only limit a chip has to fit. Claude Code takes at most 10 000 characters from one string of a hook's output, and chips.md gives a session's other notes less room so the chip fits whole at a prompt ([chips.md](chips.md#claude-codes-output-limit)); Codex's hooks are installed with no output limit. Neither is a number the person has to write to, so neither is shown.
+**The cap.** The Chips section shows one limit: chips.md's cap of 9 000 bytes per chip ([chips.md](chips.md#chips-on-disk)), as a fraction (`3 412 / 9 000 B`). It is the only limit a chip has to fit. Claude Code takes at most 10 000 characters from one string of a hook's output, and chips.md gives a session's other notes less room so the chip fits whole at a prompt ([chips.md](chips.md#claude-codes-output-limit)); Codex's hooks are installed with no output limit. Neither is a number the person has to write to, so neither is shown.
 
 **The editor.** The chip's file as plain text, in Geist Mono. It opens the chip with `chips::read_for_edit`, which reads up to 64 KiB, so a chip another editor saved over the cap can be cut down here; a larger file shows a read-only notice and **Open in editor** ([chips.md](chips.md#editing-a-chip-over-the-cap)).
 
@@ -445,12 +445,12 @@ Where the person sees their chips and edits them under the cap. Two tiles: the s
 
 #### Saving and undoing a chip
 
-A chip is an instruction to every session that loads it, so writing one is person-only. The Loadout writes only through chips.md's write path ([Writing a chip](chips.md#writing-a-chip)): `chips::write` and `chips::undo`, the functions behind `cyber chip write <name> --from <file>` and `cyber chip undo <name>`.
+A chip is an instruction to every session that loads it, so writing one is person-only. The Chips section writes only through chips.md's write path ([Writing a chip](chips.md#writing-a-chip)): `chips::write` and `chips::undo`, the functions behind `cyber chip write <name> --from <file>` and `cyber chip undo <name>`.
 
 *   **The proof of the person.** The CLI proves the person with a terminal: it refuses a command run under an agent's marker or without a terminal on stdin and stdout. The app has no terminal, so it uses its existing rule for person-only actions ([Person-only actions](#person-only-actions)): a confirmation sheet whose confirm button isn't the default, refused in headless mode and when the app started with an agent marker. Only that button's handler builds the `PersonConfirmed` value `chips::write` takes, after the click, bound to this chip and the exact bytes shown ([chips.md](chips.md#who-may-write-the-person-only)).
 *   **Save's sheet** shows what the CLI shows: the diff of the chip on disk against the editor's text, then "Write chip craft: 3 412 → 3 590 bytes of 9 000, 6 lines changed", or for a new chip "New chip craft: 3 590 bytes of 9 000". Hidden characters in the diff are shown escaped, as the CLI shows them (`packs::escape_block`). When the chip on disk is over the cap, the sheet adds "This save can't be undone: the chip on disk is over the cap." Its button is **Write chip**. It writes the text the sheet showed. The app passes the bytes its editor opened, so a file changed since then is refused, not overwritten. A save over the cap never reaches the sheet: **Save** is disabled.
 *   **Undo** is offered in the toast after a save and as **Undo last save** in the editor only while the record can be undone: `chips::undo_record` reports `undoable`, which is true when chips.md's undo record exists, passes its checks, and its `after` matches the chip on disk ([Undo](chips.md#undo)). It takes a sheet too, since it writes: the diff from the chip on disk back to the text before the save, then "Put back craft as it was before your save on 10 Dec at 14:02?" For a chip the last save created, Undo deletes it, and the sheet says so: "Delete chip craft, which you created on 10 Dec at 14:02?" with the button **Delete chip**. The sheet's confirm handler builds the proof with the hash of the undo record whose diff it showed (`ChipUndo { name, record_sha256 }`), so if another save replaced the record while the sheet was open, chips.md refuses the undo. It also refuses when the chip changed after the save, or when the record fails its checks; the sheet then says so and closes. The undo record lives in `$CYBER_HOME/chips-undo/`, outside the chips folder.
-*   **Chips off.** With no chips folder, the Loadout makes nothing: a write never creates the folder (chips.md). See the empty state below.
+*   **Chips off.** With no chips folder, the Chips section makes nothing: a write never creates the folder (chips.md). See the empty state below.
 *   **Known limit.** An agent with its own file tools can write `$CYBER_HOME/chips/*.md` directly, past the app and the CLI. chips.md names this limit and leaves it open; a socket then shows the file's new state, and nothing records who wrote it. Every write through cyber, the app's included, is recorded in `logs/person-<yyyy-mm>.jsonl` ([chips.md](chips.md#the-log-of-writes)), a record of honest use, not proof against tampering.
 
 #### Telling chips apart
@@ -460,7 +460,7 @@ Chips are told apart by **name, glyph and letter**, never by colour. Both marks 
 *   **The letter** is the name's first letter in upper case.
 *   **The glyph** is one of eight outline shapes (circle, triangle, square, diamond, pentagon, hexagon, plus, chevron), drawn in the text colour: the first byte of the SHA-256 of the name, modulo 8. Two chips can share a glyph, or a letter, or both; the name tells them apart.
 *   **Wherever a chip appears** (a socket, Home's rows, a search result, the editor's title) it shows glyph, letter and name together, or glyph and letter with the name as the accessible name where room is short.
-*   **Lime stays the one accent** (Look and feel). No chip has a hue of its own; on the Loadout, lime is only the primary button.
+*   **Lime stays the one accent** (Look and feel). No chip has a hue of its own; on the Chips section, lime is only the primary button.
 
 **Empty.** With no chips folder (chips are off), the board keeps its frame and shows three faint sockets with sample names, the headline "Chips are off", one sentence ("A chip holds your instructions for one kind of work; create the chips folder to turn them on.") and **Read how chips work**, which opens chips.md in the browser; the folder's path is shown with **Copy**. With the folder and no chip in it, the headline is "Split your instructions by work" and the action is **New chip**.
 
@@ -508,16 +508,16 @@ The last section. A tile with the section list sits on the left; the chosen sect
 | | **Run now** | Button | `cyber dream`, the nightly job's own command |
 | **Backup** (1.x) | The repository, the last snapshot and its result, whether the key is stored | Read only | `cyber backup status` |
 | | **Back up now**, **Check**, **New recovery key…**, **Change destination…** | Buttons; the last two take the confirmation sheet | `cyber backup`, `cyber check`, `cyber backup rekey`, `cyber backup setup` |
-| **Instincts, chips and skills** | Its own page, below | Read only, except the Loadout's write path and the skill switch, each behind the confirmation sheet | [Below](#instincts-chips-and-skills) |
+| **Session start and skills** | Its own page, below | Read only, except the Chips section's write path and the skill switch, each behind the confirmation sheet | [Below](#session-start-and-skills) |
 | **Advanced** | `$CYBER_HOME`'s path, size and free space; the path to `config.toml` | Read only | `cyber doctor` |
 | | **Open in editor** | Button | Opens `config.toml` in the default text editor |
 | | **Copy diagnostics** | Button | `cyber doctor --json`, with paths under the home folder written as `~` and never a key |
 
 Start-block budgets are not in Settings: they are untested starting guesses, and `config.toml` holds them.
 
-#### Instincts, chips and skills
+#### Session start and skills
 
-One Settings page for what every session starts with. **Instincts** is the page's name for the base and the chips together (an app word, like Loadout; Principle 4). The page follows the rule for every Settings control: it shows what is on disk, and a change either copies a real CLI command or goes through the Loadout's person-only write path with its confirmation sheet. Nothing on it writes silently.
+One Settings page for what every session starts with. Its name says what it holds: the base, the chips and the skills. The page follows the rule for every Settings control: it shows what is on disk, and a change either copies a real CLI command or goes through the Chips section's person-only write path with its confirmation sheet. Nothing on it writes silently.
 
 ```text
  ┌ INSTINCTS, CHIPS AND SKILLS ──────────────────────────────────────────┐
@@ -552,7 +552,7 @@ The number needed is scorecard.md's estimate from the window's own pooled data, 
 | Row | Shows | Change | Source |
 |---|---|---|---|
 | **The folder** | `$CYBER_HOME/chips/`'s path | **Show in Finder** | `chips::on` |
-| **Each chip** | Its mark, name, size against the 9 000-byte cap and state, as on its socket ([Loadout](#loadout)) | **Open in Loadout**; every edit goes through its sheet | `chips::list` |
+| **Each chip** | Its mark, name, size against the 9 000-byte cap and state, as on its socket ([Chips](#chips)) | **Open in Chips**; every edit goes through its sheet | `chips::list` |
 | **Default chips** | Each `chip_defaults` entry: the profile or project folder, and its chip's mark and name; an entry naming no chip shows chips.md's no-such-chip words. One line under them: "A launcher can set one default for what it starts with `CYBER_CHIP=<name>`", and a link to [chips.md](chips.md#the-default-chip) | None in the app in 1.0. The commands `cyber config add chip_defaults <entry> --yes` and `cyber config remove chip_defaults <entry> --yes`, with **Copy**; the key is person-only, so they run in a terminal. While the holdout is on, the row says a change alters the Scorecard's window | `config` (`chip_defaults`) |
 
 *   **No launcher settings.** cyber writes no launcher's settings, and the page offers no launcher entry per chip: a default is one per profile or project, and choosing a chip for a session's work is a `chip:` line ([scorecard.md](scorecard.md#the-launchers-variable-picks-the-chip-per-session)).
@@ -597,7 +597,7 @@ In 1.x ([What 1.0 ships](#what-10-ships)). On by default. The icon is the mark's
 
 ### Mockups
 
-Static mockups of the screens above, drawn in HTML with the tokens below and synthetic data. They were drawn before the 2026-12-10 amendment: they show the 1.x Home, and there is none yet of the Loadout or the Scorecard. They fix the look and feel, not the pixels: the app is built with Rune's components. Where the text and a mockup differ, the text wins. The direction (glass tiles in a bento grid, a capsule nav, round icon buttons, one accent) was chosen by the maintainer from a reference dashboard on 2026-12-06; nothing from that reference is copied.
+Static mockups of the screens above, drawn in HTML with the tokens below and synthetic data. They were drawn before the 2026-12-10 amendment: they show the 1.x Home, and there is none yet of the Chips section or the Scorecard. They fix the look and feel, not the pixels: the app is built with Rune's components. Where the text and a mockup differ, the text wins. The direction (glass tiles in a bento grid, a capsule nav, round icon buttons, one accent) was chosen by the maintainer from a reference dashboard on 2026-12-06; nothing from that reference is copied.
 
 | | |
 |---|---|
@@ -686,11 +686,11 @@ cyber's components, built from Rune and its kit, `rune-kit`. "Custom" means draw
 | **Consent note** | `Callout` (`Info`) listing exactly what is sent and where | — | Welcome, Settings › Learning, backup setup |
 | **Loading** | `Skeleton` in the shape of each tile | — | Every tile |
 | **Status item** | Rune's tray or status-item API | None: deferred to 1.x | Menu bar |
-| **Socket** | Glass sub-card holding a chip's mark, name, size fraction, state line and session count; the empty socket has a dashed edge | A plain list row with the same parts | Loadout |
-| **Socket board** | A grid of sockets, two or three across | A list | Loadout |
-| **Chip mark** | Custom: the glyph (one of eight outline shapes) beside the letter, in the text colour | The letter alone | Loadout, Home, search, the excerpt sheet |
-| **Cap fraction** | Geist with tabular figures, `used / 9 000 B`, with a health dot near or over the cap | — | Loadout, the editor |
-| **Chip editor** | Rune's multi-line text input (plain text, Geist Mono) with the cap fraction above it | A read-only view of the chip with **Open in editor**, which opens the file in the person's editor; the Loadout then writes nothing | Loadout |
+| **Socket** | Glass sub-card holding a chip's mark, name, size fraction, state line and session count; the empty socket has a dashed edge | A plain list row with the same parts | Chips |
+| **Socket board** | A grid of sockets, two or three across | A list | Chips |
+| **Chip mark** | Custom: the glyph (one of eight outline shapes) beside the letter, in the text colour | The letter alone | Chips, Home, search, the excerpt sheet |
+| **Cap fraction** | Geist with tabular figures, `used / 9 000 B`, with a health dot near or over the cap | — | Chips, the editor |
+| **Chip editor** | Rune's multi-line text input (plain text, Geist Mono) with the cap fraction above it | A read-only view of the chip with **Open in editor**, which opens the file in the person's editor; the Chips section then writes nothing | Chips |
 | **Scorecard rows** | `Table` rows: chip mark, name, default picks per arm in tabular figures | — | Home, the By chip sheet |
 
 Every component reads tokens from one `Kit`, built once from cyber's palette (below).
@@ -719,7 +719,7 @@ The app's palette starts from `brand/tokens.json` and changes it for glass. Stag
 *   **Lime is the one accent.** It marks what cyber learned from the person (the list's dots, the kept-rule nodes), what needs the person (the bell's dot), the auto-keep switch while on (1.x), the lead tile's first line, and the one primary button on a screen. On light backgrounds every lime mark and lime text uses the mark value, `#3F5A00`.
 *   **Glass is drawn, not blurred.** A tile is a gradient fill, a 1-point highlight along its top edge, a soft border and a shadow (`0 18 40` black at 38% in dark, `0 14 32` at 10% in light), so it looks the same on every GPU and in headless renders. Real background blur is used only where macOS provides it: the menu-bar panel and the scrim behind a sheet.
 *   **Kinds are told apart by a label,** not by colour.
-*   **Chips are told apart by name, glyph and letter,** not by colour ([Telling chips apart](#telling-chips-apart)). No chip has a hue of its own, so lime stays the one accent; on the Loadout it marks only the primary button.
+*   **Chips are told apart by name, glyph and letter,** not by colour ([Telling chips apart](#telling-chips-apart)). No chip has a hue of its own, so lime stays the one accent; on the Chips section it marks only the primary button.
 
 ### Type
 
@@ -748,7 +748,7 @@ Welcome's three moves (Hello's arrival, the step slide and a quote added in Inde
 ### Accessibility and keys
 
 *   Every component fills Rune's accessibility tree: names, roles, values and live regions for toasts. The recovery key's words have the accessible name "recovery key, 12 words" and no value.
-*   **Keys:** `⌘K` search; `⌘1`–`⌘4` Home, Memory, Loadout, Settings (`⌘,` too), and in 1.x `⌘5` Activity, so no key moves; `⌘S` opens the save sheet in the Loadout's editor; in the socket board, `N` makes a new chip; `⌘F` Memory's search; `Esc` closes the topmost sheet, then (1.x) goes back a step in Welcome; arrows move in lists; `↵` opens; `Space` toggles; in a list, `K` keep, `D` dismiss, `U` undo. There is no `⌘Z` for items: undo is per item. Inside the chip editor, `⌘Z` is the text field's own undo.
+*   **Keys:** `⌘K` search; `⌘1`–`⌘4` Home, Memory, Chips, Settings (`⌘,` too), and in 1.x `⌘5` Activity, so no key moves; `⌘S` opens the save sheet in the Chips section's editor; in the socket board, `N` makes a new chip; `⌘F` Memory's search; `Esc` closes the topmost sheet, then (1.x) goes back a step in Welcome; arrows move in lists; `↵` opens; `Space` toggles; in a list, `K` keep, `D` dismiss, `U` undo. There is no `⌘Z` for items: undo is per item. Inside the chip editor, `⌘Z` is the text field's own undo.
 *   **Contrast** meets WCAG AA in both themes, each checked against the tile's fill, not the canvas: text and faint text at 4.5:1 (which is why dark faint is `#929290`), and lime marks at 3:1 (which is why light marks use `#3F5A00`). Stage 10's token check computes each pair.
 
 --------------------------------------------------------------------------------
@@ -765,7 +765,7 @@ Welcome's three moves (Hello's arrival, the step slide and a quote added in Inde
     | Memory | `memory::show` and the lessons store; proposals |
     | Activity (1.x) | The digest over a date range |
     | Search | `recall`, and each session's chip as `xray` gives it (chips.md's PR 6) |
-    | Loadout | `chips::list` (`cyber chip list --json`); the editor's text from `chips::read_for_edit` and Undo last save from `chips::undo_record` (chips.md's PR 8); each chip's sessions from `chips::stats`, the model `cyber stats chips` prints (chips.md's PR 6), the hook log's count of sessions by chip and by how it came |
+    | Chips | `chips::list` (`cyber chip list --json`); the editor's text from `chips::read_for_edit` and Undo last save from `chips::undo_record` (chips.md's PR 8); each chip's sessions from `chips::stats`, the model `cyber stats chips` prints (chips.md's PR 6), the hook log's count of sessions by chip and by how it came |
     | Settings | `config`, `hooks::status`, `chips::on`, `chips::list`, `scorecard`, `skills::installed` (`cyber skills --json`), each base file's size; in 1.x `memory::sources` and the backup's last log line |
 
     The index is opened read-only. The app reloads a screen when `logs/`, `lessons/`, `memory/`, `chips/`, `chips-undo/`, `skills-undo/`, `config.toml` or a Claude Code profile's `settings.json` change (file events, debounced by a second), so it never polls the index.
@@ -830,11 +830,11 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 ## Checked without a person
 
 *   **Renders,** headless in CI, light and dark, from the synthetic home (`scripts/demo-home.sh`, which Stage 10 extends to seed a hook log, waiting lessons, a chips folder, an undo record, and hook-log lines with `chip`, `chip_via` and `arm` in both arms). In 1.0:
-    *   Home, Memory (rules), the Loadout and Settings, each in the empty, populated and needs-you states;
+    *   Home, Memory (rules), the Chips section and Settings, each in the empty, populated and needs-you states;
     *   every 1.0 sheet: confirmation, save a chip, save over the cap (no undo), undo a save, undo a new chip (the delete), a skill's switch and its undo, excerpt, By chip;
     *   search, with a session of each chip kind;
     *   the loading, indexing, error, not-working and engine-too-old states;
-    *   the Loadout with chips off, with an empty folder, with one chip in each state of [the state table](#loadout), and with the editor holding changes; Home's Scorecard with the holdout on, with it off, and with more chips than its rows.
+    *   the Chips section with chips off, with an empty folder, with one chip in each state of [the state table](#chips), and with the editor holding changes; Home's Scorecard with the holdout on, with it off, and with more chips than its rows.
 
     Welcome, the menu-bar panel and the backup, proposal and forget sheets are rendered with the 1.x pull requests that add them.
 *   **Element-tree assertions that protect behaviour:** the status sentence exists and is a heading; every count is a link, except the Scorecard's; every In use row has Undo and every Waiting row has Keep and Dismiss; every person-only action's confirm button is not the default; no person-only action is enabled in headless mode; the recovery key's words appear in no element's value; every socket has a state line in words; every cap fraction has both numbers; the Scorecard shows no rate, ratio or verdict; every chip shown has its letter and an accessible name; no chip mark uses a colour other than the text colour; saving and undoing a chip are refused in headless mode and under an agent marker.
@@ -855,9 +855,9 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 | The recovery key on screen | The key leaks through screen capture, accessibility or diagnostics | No accessible value, a synthetic key in CI, never in **Copy diagnostics**, cleared from memory when the sheet closes |
 | macOS file-access prompts | A prompt at night with nobody there | The nightly job runs the engine at the stable path, not the app; the app's own reads are inside `$CYBER_HOME` and the agents' folders Detect found (read into scratch before the person chooses, and kept only if chosen) |
 | Detect's early read meets a protected folder | A file-access prompt for an agent the person may be about to untick | Detect reads early only from folders outside macOS's protected locations (Desktop, Documents, Downloads, iCloud Drive, removable volumes); an agent whose folder is in one is read only after **Read sessions**, and its row says so |
-| Rune's text input can't hold a chip (no multi-line field, no change events, no text undo) | The Loadout can't edit | The first Stage 10 pull request checks it. If it fails, the editor becomes a read-only view with **Open in editor**, and the Loadout writes nothing in 1.0; the CLI's `cyber chip write` still works |
-| The Scorecard later says chips don't help | The Loadout edits something that goes back to one text file | The Loadout is a thin layer over `chips::list`, `write` and `undo`; if chips go, it goes with them, and the rest of the app doesn't depend on it |
-| The Loadout depends on chips.md's PR 6 and PR 8 and scorecard.md's PR 4 | The app is ready before the engine work it reads | Each screen part names the PR it reads ([What the app reads and writes](#what-the-app-reads-and-writes)); a part whose PR isn't merged by the tag shows nothing rather than a guess (no session counts, no chip in Search, no Scorecard tile) |
+| Rune's text input can't hold a chip (no multi-line field, no change events, no text undo) | The Chips section can't edit | The first Stage 10 pull request checks it. If it fails, the editor becomes a read-only view with **Open in editor**, and the Chips section writes nothing in 1.0; the CLI's `cyber chip write` still works |
+| The Scorecard later says chips don't help | The Chips section edits something that goes back to one text file | The Chips section is a thin layer over `chips::list`, `write` and `undo`; if chips go, it goes with them, and the rest of the app doesn't depend on it |
+| The Chips section depends on chips.md's PR 6 and PR 8 and scorecard.md's PR 4 | The app is ready before the engine work it reads | Each screen part names the PR it reads ([What the app reads and writes](#what-the-app-reads-and-writes)); a part whose PR isn't merged by the tag shows nothing rather than a guess (no session counts, no chip in Search, no Scorecard tile) |
 | An agent writes a chip with its own file tools | Instructions to every later session without the person | Named as a known limit in chips.md. The socket shows the new size and state at once, and Undo can't reverse it, since chips.md's undo refuses a chip that changed after the last save |
 | A skill's switch writes an agent's settings file | A broken or changed `settings.json` for Claude Code | The write path is its own design, [skill-toggles.md](skill-toggles.md): one key, the bytes compared before writing, `permissions` checked unchanged, Undo of the one value, person-only |
 | The skill switch's version check runs the person's login shell and `claude --version` | The shell's startup files run from the app; the binary may contact a server | The fixed install paths are tried before the shell; each run has a 2-second timeout; the page names the binary it checked; the check runs only for the Skills part ([skill-toggles.md](skill-toggles.md#the-version-check)) |
@@ -901,7 +901,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 *   **Cons:** loses the uppercase titles the look specifies ([Type](#type)).
 *   **Reason for rejection:** titles stay uppercase and short, with sentence-case accessible names, and `CONTRIBUTING.md` is updated with the new app.
 
-#### The Loadout as a section of Memory
+#### Chips as a section of Memory
 *   **Pros:** no new section; a chip is something the person keeps, as a rule is.
 *   **Cons:** Memory's items have evidence, a delivered row, a history and an undo; a chip has none of these and needs an editor and limits instead.
 *   **Reason for rejection:** two kinds of thing in one list would each get controls that don't fit them ([Information architecture](#information-architecture)). With Activity in 1.x, the capsule keeps four sections in 1.0.
@@ -919,7 +919,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 #### Edit chips only in the person's editor
 *   **Pros:** cyber keeps "never writes a chip"; the app stays "not a notes editor"; no write path to secure.
 *   **Cons:** another editor saves whatever it holds straight into the file every new session reads. A chip over the cap is then delivered to no session until someone notices, and an edit saved over a change made elsewhere is lost with no record. cyber's write refuses both before the file changes: the cap is checked on write, the bytes the editor opened are compared, and the replaced text is kept for Undo ([chips.md](chips.md#writing-a-chip)).
-*   **Reason for rejection:** the Cons: only cyber's write checks the cap and the bytes opened, and keeps the replaced text. Editing in another editor still works, and is the Loadout's fallback if Rune's text input can't hold a chip ([Risks](#risks-and-mitigations)).
+*   **Reason for rejection:** the Cons: only cyber's write checks the cap and the bytes opened, and keeps the replaced text. Editing in another editor still works, and is the Chips section's fallback if Rune's text input can't hold a chip ([Risks](#risks-and-mitigations)).
 
 #### Save a chip in one click, with Undo, as keep does
 *   **Pros:** one less step; Principle 3 already allows one click for keep and undo.
@@ -933,8 +933,8 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 
 #### Guess the skills a chip expects from its words
 *   **Pros:** no change to the chip file.
-*   **Cons:** the Loadout can't tell a skill's name from an ordinary word ("design", "review"), so "missing" would be wrong in both directions, and it could never say a skill is expected that the text doesn't spell.
-*   **Reason for rejection:** expected skills need a field in the chip file, a format change with its own design, in 1.x ([Instincts, chips and skills](#instincts-chips-and-skills)).
+*   **Cons:** the Chips section can't tell a skill's name from an ordinary word ("design", "review"), so "missing" would be wrong in both directions, and it could never say a skill is expected that the text doesn't spell.
+*   **Reason for rejection:** expected skills need a field in the chip file, a format change with its own design, in 1.x ([Session start and skills](#session-start-and-skills)).
 
 #### Restore inside the app
 *   **Pros:** no terminal on a new laptop.
@@ -991,14 +991,14 @@ Settled with this revision, after review:
 
 Settled by the maintainer on 2026-12-09, with this amendment:
 
-9.  **The app is back in 1.0,** with Welcome, Home, Memory (rules only), Search, Settings and the Loadout. Activity, the menu-bar item and every backup screen wait for 1.x. (Narrowed by decision 17: Welcome also waits for 1.x.)
-10. **The Loadout is where chips are edited,** and it shows each chip's size against chips.md's 9 000-byte cap, the one limit a chip has to fit.
+9.  **The app is back in 1.0,** with Welcome, Home, Memory (rules only), Search, Settings and the Chips section. Activity, the menu-bar item and every backup screen wait for 1.x. (Narrowed by decision 17: Welcome also waits for 1.x.)
+10. **The Chips section is where chips are edited,** and it shows each chip's size against chips.md's 9 000-byte cap, the one limit a chip has to fit.
 11. **Chips are told apart by name, glyph and letter; lime stays the only accent.**
-12. **The Scorecard has no section of its own:** its counts on Home, the holdout in Settings › Instincts, chips and skills, and each session's chip in search results.
+12. **The Scorecard has no section of its own:** its counts on Home, the holdout in Settings › Session start and skills, and each session's chip in search results.
 
 Settled with this amendment, for the maintainer to confirm:
 
-13. **The Loadout is a section, not part of Memory** ([why](#information-architecture)).
+13. **Chips is a section, not part of Memory** ([why](#information-architecture)).
 14. **Saving a chip is a person-only write through chips.md's write path,** `cyber chip write` and `cyber chip undo` ([Writing a chip](chips.md#writing-a-chip)), each behind the confirmation sheet; undoing a new chip deletes it.
 15. **No delete or rename of a chip in the app** in 1.0; Show in Finder.
 16. **The small capsule component is called Badge,** so "chip" means only a chip.
@@ -1006,8 +1006,8 @@ Settled with this amendment, for the maintainer to confirm:
 Settled by the maintainer on 2026-12-10:
 
 17. **1.0 is tagged within two days.** The app ships what [What 1.0 ships](#what-10-ships) lists; Welcome, Activity, the menu-bar item, backup, automatic keeping, proposals, the digest and notarisation come in 1.x.
-18. **The Loadout edits chips in 1.0,** with the smallest write path: person-only, with Undo, and an agent's own file writes named as a known limit.
-19. **Settings has a page for Instincts, chips and skills** in 1.0 ([Instincts, chips and skills](#instincts-chips-and-skills)), with a switch on each skill where the agent has a documented one.
+18. **The Chips section edits chips in 1.0,** with the smallest write path: person-only, with Undo, and an agent's own file writes named as a known limit.
+19. **Settings has a page for Session start and skills** in 1.0 ([Session start and skills](#session-start-and-skills)), with a switch on each skill where the agent has a documented one.
 
 Settled with this revision, for the maintainer to confirm:
 

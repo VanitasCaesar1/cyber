@@ -216,7 +216,7 @@ const DESIGN_SWITCH: &str = "instincts/skill/claude/default/design/switch";
 fn the_page_has_its_title_and_three_groups() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    assert!(has_name(&rt, "Instincts, chips and skills"));
+    assert!(has_name(&rt, "Session start and skills"));
     for group in [
         "Instructions every session gets",
         "Chips",

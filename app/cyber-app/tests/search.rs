@@ -644,7 +644,7 @@ fn a_word_finds_the_place_it_names_and_only_two_words_reach_into_settings() {
     assert_eq!(titles("sched"), ["Schedule"]);
     assert_eq!(titles("settings"), ["Settings"]);
     assert_eq!(titles("settings sch"), ["Schedule"]);
-    assert_eq!(titles("chip"), ["Instincts, chips and skills", "New chip"]);
+    assert_eq!(titles("chip"), ["Chips", "New chip"]);
     assert!(
         titles("e").is_empty(),
         "a letter inside a word finds nothing"

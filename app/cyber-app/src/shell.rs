@@ -27,7 +27,7 @@ impl Section {
         match self {
             Section::Home => "Home",
             Section::Memory => "Memory",
-            Section::Loadout => "Loadout",
+            Section::Loadout => "Chips",
             Section::Settings => "Settings",
         }
     }

@@ -1298,7 +1298,7 @@ pub fn menu_for(zoom: zoom::Zoom) -> Vec<MenuItem<State>> {
         .id("go-home")
         .menu("View")
         .key_equivalent(key("cmd+1")),
-        MenuItem::new("Loadout", |s: &mut State, _| {
+        MenuItem::new("Chips", |s: &mut State, _| {
             if s.modal_open() {
                 return;
             }

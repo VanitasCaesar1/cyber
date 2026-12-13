@@ -6,7 +6,7 @@
 *   **Written against:** `main` at 53143d0
 *   **Release:** 1.0. Chips don't wait for the 1.0 tag: PRs 1 to 6 (docs, core, CLI and MCP, the hook path, OpenCode, `stats` and `xray`) may merge in 1.0, and PR 7 (the eval's method and harness) follows them. The code is inert until the maintainer creates the chips folder, and the maintainer does that only once the eval passes ([when](#when-chips-install)).
 *   **Terms:** as in [cyber 1.0's Terms](cyber-1.0.md#terms), plus *base*, *chip*, *chip menu* and *launcher* below. (Before its 1.0 amendment, [desktop.md](desktop.md) also used "chip" for small UI badges; that is a different thing.)
-*   **Amended:** 2026-12-10, [Writing a chip](#writing-a-chip). cyber may now write a chip, for the person only, so the desktop app's Loadout can edit chips in 1.0. Goal 6, the picture, Security and the plan (PR 8) change with it. Revised the same day after a fresh-context design review: a lock per chip and a unique temporary file, undo that checks its record, a single-use proof bound to its action, a diff before the question, a log of writes, and the guard over the commands.
+*   **Amended:** 2026-12-10, [Writing a chip](#writing-a-chip). cyber may now write a chip, for the person only, so the desktop app's Chips section can edit chips in 1.0. Goal 6, the picture, Security and the plan (PR 8) change with it. Revised the same day after a fresh-context design review: a lock per chip and a unique temporary file, undo that checks its record, a single-use proof bound to its action, a diff before the question, a log of writes, and the guard over the commands.
 *   **Amended:** 2026-12-10, [The default chip](#the-default-chip), by the Scorecard ([scorecard.md](scorecard.md)): a standing chip per profile or project, and `CYBER_CHIP` from a launcher, delivered when a session's first prompt names none, so the Scorecard can withhold a pick the person didn't make for that session. Goal 3, the prompt hook, restore, the log, Performance, the claim's risk and two alternatives change with it.
 *   **Revised:** 2026-12-10, [The default chip](#the-default-chip), after the Scorecard's PR 2 ran against the real agents: a Codex fork's start reports `source` `fork`, not `startup` or `resume`, so a start with any `source` other than `startup` or `clear` and no state now settles the state as `resumed`, a `compact` start included.
 
@@ -116,7 +116,7 @@ hook log line + {chip, chip_via} --> cyber stats chips, cyber xray
 
 ### Writing a chip
 
-A chip is a plain file, and the person can edit it in any editor; cyber reads whatever the file holds. cyber can also write a chip, for the person only, so that the desktop app's Loadout can edit chips and check them before the file every new session reads changes ([desktop.md](desktop.md#loadout); the app's side is desktop.md's 2026-12-10 revision, which must merge with this amendment). Nothing else in the chips folder is ever written by cyber.
+A chip is a plain file, and the person can edit it in any editor; cyber reads whatever the file holds. cyber can also write a chip, for the person only, so that the desktop app's Chips section can edit chips and check them before the file every new session reads changes ([desktop.md](desktop.md#chips); the app's side is desktop.md's 2026-12-10 revision, which must merge with this amendment). Nothing else in the chips folder is ever written by cyber.
 
 **Two commands, and one core function each.**
 
@@ -484,7 +484,7 @@ The Scorecard ([scorecard.md](scorecard.md)) measures chips with a holdout: whil
 
 ### The person edits chips only in their own editor
 
-*   **The idea.** cyber never writes a chip. The Loadout shows each chip's size and state, live, and opens the file in the person's editor.
+*   **The idea.** cyber never writes a chip. The Chips section shows each chip's size and state, live, and opens the file in the person's editor.
 *   **For it.** No write path, so Goal 6 would stay "cyber never writes them", and nothing new for the security review.
 *   **Why it lost.** Every save in an outside editor reaches the next session at once, including a half-written chip or one over the cap, which then misses in every session that names it until it is fixed. Writing through cyber checks the cap and a conflicting edit before the live file changes, and gives an undo. The person can still use any editor; cyber reads whatever the file holds.
 
@@ -500,7 +500,7 @@ The Scorecard ([scorecard.md](scorecard.md)) measures chips with a holdout: whil
 
 ### Keep a hash of each chip to notice outside edits
 
-*   **For it.** The Loadout could say "changed outside cyber since your last save".
+*   **For it.** The Chips section could say "changed outside cyber since your last save".
 *   **Why it lost.** It is state that has to stay in step with files the person edits elsewhere. A write already compares the bytes it read with the bytes on disk, which catches the edit that matters: one made while the person was editing.
 
 ### Undo copies kept inside the chips folder
@@ -576,7 +576,7 @@ PR 5 also passes the plugin's `npm test`, with `plugins/opencode/lib/*.js` rebui
 *   **In 1.0:** PRs 1 to 6, in order, with no wait for the 1.0 tag or the readings ([When chips install](#when-chips-install)). PRs 1 to 3 don't touch the hook path or the start block. PR 3's tool is listed only while the chips folder exists, so a session without one sees nothing new. PRs 4 and 5 change the hook path, and are inert without the folder, as a test proves.
 *   **PR 6 changes no hook path.** It reads PR 4's log fields, so it is stacked on PR 4. PR 5 is stacked on PR 4 too.
 *   **PR 7 merges the eval's method and harness before any run.** The results are a later pull request that cites PR 7's merge commit.
-*   **PR 8, writing a chip,** is in 1.0, follows PR 3 (it extends `cmd/chip.rs`) and touches no hook path. The desktop app's Loadout needs it.
+*   **PR 8, writing a chip,** is in 1.0, follows PR 3 (it extends `cmd/chip.rs`) and touches no hook path. The desktop app's Chips section needs it.
 
 **Two terms used below.**
 
