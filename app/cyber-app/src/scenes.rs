@@ -352,6 +352,7 @@ fn welcome_at(step: crate::welcome::Step) -> crate::welcome::Welcome {
 }
 
 fn open_welcome(s: &mut State, w: crate::welcome::Welcome) {
+    s.person = Person::present();
     s.welcome = crate::welcome::Slot::Open(Box::new(w));
 }
 

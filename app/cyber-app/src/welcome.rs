@@ -76,6 +76,10 @@ impl Step {
         )
     }
 
+    pub fn writes(self) -> bool {
+        !matches!(self, Step::Hello | Step::Install)
+    }
+
     pub fn leaves_by_skip(self) -> bool {
         matches!(self, Step::Hello | Step::Install | Step::Detect)
     }
@@ -472,6 +476,10 @@ impl State {
         matches!(self.welcome, Slot::Asking { .. })
     }
 
+    fn writes_refused(&self) -> bool {
+        self.person.notice().is_some()
+    }
+
     pub fn welcome_shown(&self) -> Option<&Welcome> {
         match &self.welcome {
             Slot::Open(w) => Some(w),
@@ -621,6 +629,9 @@ impl State {
         if !w.ready() || !w.primary_enabled() {
             return false;
         }
+        if w.step.writes() && self.writes_refused() {
+            return false;
+        }
         match w.step {
             Step::Hello => self.move_to(Step::Install, false, reduced),
             Step::Install => {
@@ -668,6 +679,9 @@ impl State {
     }
 
     pub fn welcome_leave(&mut self) -> bool {
+        if self.writes_refused() {
+            return false;
+        }
         let reduced = self.reduced();
         let Some(w) = self.welcome_shown() else {
             return false;
@@ -788,6 +802,9 @@ impl State {
     }
 
     pub fn welcome_try_again(&mut self) -> bool {
+        if self.writes_refused() {
+            return false;
+        }
         let Some(w) = self.welcome_mut() else {
             return false;
         };
@@ -858,6 +875,9 @@ impl State {
     }
 
     pub fn welcome_decide(&mut self, how: How) -> bool {
+        if self.writes_refused() {
+            return false;
+        }
         let Some(w) = self.welcome_shown() else {
             return false;
         };
@@ -1647,6 +1667,9 @@ impl State {
     }
 
     fn auto_confirm(&mut self) {
+        if self.writes_refused() {
+            return;
+        }
         let Some(w) = self.welcome_shown() else {
             return;
         };
