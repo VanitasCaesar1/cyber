@@ -640,6 +640,20 @@ fn an_agents_add_of_a_loadout_and_remove_are_blocked_before_they_run() {
     assert_eq!(text(&out.stdout), "");
 }
 
+#[test]
+fn an_agents_fleet_leave_is_refused_and_names_the_command() {
+    let s = Setup::new();
+    let out = s.check("claude-code", &s.bash("cyber fleet leave"));
+    let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(reason.contains("cyber fleet leave"), "{reason}");
+    let out = s.check("claude-code", &s.bash("cyber fleet status"));
+    assert_eq!(text(&out.stdout), "");
+}
+
 fn cursor_call(s: &Setup, tool: &str, input: Value) -> Value {
     json!({"conversation_id": "c1", "generation_id": "g1", "model": "m", "session_id": "c1",
            "hook_event_name": "preToolUse", "cursor_version": "2026.11.19-f005e9d",

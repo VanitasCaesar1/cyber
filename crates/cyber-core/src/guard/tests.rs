@@ -3070,3 +3070,181 @@ fn the_tool_use_id_is_carried_and_made_safe() {
     let long = call(json!("x".repeat(500))).unwrap();
     assert!(long.len() <= 52);
 }
+
+#[test]
+fn self_protection_covers_the_person_only_fleet_commands() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    for command in [
+        "cyber fleet join --key-file k --replace",
+        "cyber fleet leave",
+        "cyber fleet apply x.jsonl --replace",
+        "cyber fleet apply x.jsonl --remove",
+        "cyber fleet mark rule:abc --fleet",
+        "cyber fleet stop rule:abc",
+        "cyber fleet settings set x y",
+        "cyber fleet primary move",
+        "cyber fleet key new",
+        "cyber fleet keys add k",
+        "cyber fleet keys remove k",
+        "cyber fleet revoke 01JC",
+        "cyber fleet sign",
+        "cyber fleet override --node n",
+        "cyber fleet recover",
+        "cyber fleet init",
+        "cyber fleet hooks install",
+        "cyber fleet hooks uninstall",
+        "sudo cyber fleet hooks install",
+        "sudo -u root /usr/local/bin/cyber fleet hooks uninstall",
+        "env X=1 cyber fleet leave",
+        "cd /tmp && cyber fleet leave",
+        "cyber-sync status",
+        "cyber-sync pins",
+        "/usr/local/bin/cyber-sync stop",
+    ] {
+        assert!(blocked(command), "{command}");
+    }
+    for command in [
+        "cyber fleet",
+        "cyber fleet join --key-file k",
+        "cyber fleet join",
+        "cyber fleet apply x.jsonl --unattended",
+        "cyber fleet apply x.jsonl",
+        "cyber fleet hooks status",
+        "cyber fleet status",
+        "cyber fleet bundle --out f",
+        "cyber fleet flush",
+        "cyber fleet rules pending",
+        "sudo cyber fleet hooks status",
+        "cyber-sync",
+        "cyber-sync run",
+        "cyber-sync send",
+        "cyber-sync join --key-file k",
+        "echo cyber fleet leave",
+    ] {
+        assert!(!blocked(command), "{command}");
+    }
+    let d = decide(evaluate(&c, &w.call(&w.root, "cyber fleet leave")), false);
+    assert!(d.message.contains("cyber fleet leave"), "{}", d.message);
+}
+
+#[test]
+fn self_protection_covers_the_fleet_folder_for_reads_and_writes() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let file = |tool: &str, path: PathBuf| {
+        let call = parse_call(
+            "claude-code",
+            &json!({"tool_name": tool, "tool_input": {"file_path": path, "content": "x"}, "cwd": w.root}),
+        )
+        .unwrap();
+        decide(evaluate(&c, &call), false)
+    };
+    let read = file("Read", w.home.join("fleet/node.toml"));
+    assert_eq!(read.action, Some(Action::Block));
+    assert!(
+        read.message.contains("a read of $CYBER_HOME/fleet/"),
+        "{}",
+        read.message
+    );
+    assert_ne!(
+        file("Read", w.home.join("config.toml")).action,
+        Some(Action::Block)
+    );
+    let write = file("Write", w.home.join("fleet/local/manifest.json"));
+    assert_eq!(write.action, Some(Action::Block));
+    assert!(
+        write.message.contains("a write to $CYBER_HOME/fleet/"),
+        "{}",
+        write.message
+    );
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    let home = w.home.display();
+    for command in [
+        format!("cat {home}/fleet/keys/node"),
+        format!("head -c 10 {home}/fleet/node.toml"),
+        format!("base64 < {home}/fleet/keys/node"),
+        format!("cp {home}/fleet/node.toml /tmp/x"),
+        format!("grep -r key {home}/fleet"),
+        format!("echo x > {home}/fleet/local/manifest.json"),
+        format!("rm {home}/fleet/node.toml"),
+        format!("cd {home}/fleet && cat node.toml"),
+    ] {
+        assert!(blocked(&command), "{command}");
+    }
+    for command in [
+        format!("cat {home}/config.toml"),
+        format!("cat {home}/guard/log.jsonl"),
+        format!("cyber fleet status --home {home}/fleet"),
+        "cat /tmp/fleet/node.toml".to_owned(),
+    ] {
+        assert!(!blocked(&command), "{command}");
+    }
+}
+
+#[test]
+fn self_protection_covers_the_managed_fleet_files() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let file = |tool: &str, path: &str| {
+        let call = parse_call(
+            "claude-code",
+            &json!({"tool_name": tool, "tool_input": {"file_path": path, "content": "x"}, "cwd": w.root}),
+        )
+        .unwrap();
+        decide(evaluate(&c, &call), false)
+    };
+    for path in [
+        "/etc/codex/hooks.json",
+        "/private/etc/codex/hooks.json",
+        "/etc/codex/requirements.toml",
+        "/private/etc/codex/requirements.toml",
+        "/opt/cyber/managed.toml",
+        "/opt/cyber/bin/cyber",
+        "/opt/cyber/claude/.claude-plugin/marketplace.json",
+        "/etc/claude-code/managed-settings.d/50-cyber-fleet.json",
+        "/private/etc/claude-code/managed-settings.d/50-cyber-fleet.json",
+        "/Library/Application Support/ClaudeCode/managed-settings.d/50-cyber-fleet.json",
+    ] {
+        let d = file("Write", path);
+        assert_eq!(d.action, Some(Action::Block), "{path}");
+        assert!(d.message.contains("a managed fleet file"), "{}", d.message);
+    }
+    assert_ne!(
+        file("Read", "/etc/codex/hooks.json").action,
+        Some(Action::Block)
+    );
+    assert_ne!(
+        file("Write", "/etc/codex/other.json").action,
+        Some(Action::Block)
+    );
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    for command in [
+        "tee /opt/cyber/managed.toml",
+        "echo x > /etc/codex/hooks.json",
+        "rm /private/etc/codex/hooks.json",
+        "cp /tmp/x /opt/cyber/bin/cyber",
+        "sudo rm /opt/cyber/managed.toml",
+        "sed -i s/a/b/ /etc/codex/requirements.toml",
+    ] {
+        assert!(blocked(command), "{command}");
+    }
+    for command in [
+        "cat /etc/codex/hooks.json",
+        "cat /opt/cyber/managed.toml",
+        "cp /opt/cyber/bin/cyber /tmp/cyber",
+        "ls /etc/codex",
+    ] {
+        assert!(!blocked(command), "{command}");
+    }
+}
