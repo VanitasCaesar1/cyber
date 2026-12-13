@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use super::{row, sample, Check, Status};
 use crate::config::Workspace;
+use crate::error::Result;
 use crate::hooks::{self, Agent};
 use crate::names;
 use crate::perms;
@@ -25,6 +26,31 @@ pub fn install_record_path(home: &Path) -> PathBuf {
 pub fn install_record(home: &Path) -> Option<InstallRecord> {
     let text = fs::read_to_string(install_record_path(home)).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+pub fn write_install_record(home: &Path, version: &str, binary: &Path, sha256: &str) -> Result<()> {
+    let mut record = fs::read_to_string(install_record_path(home))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| match value {
+            serde_json::Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .unwrap_or_default();
+    for key in ["target", "asset", "asset_sha256"] {
+        record.remove(key);
+    }
+    record.insert("version".to_owned(), version.into());
+    record.insert(
+        "binary".to_owned(),
+        binary.to_string_lossy().into_owned().into(),
+    );
+    record.insert("sha256".to_owned(), sha256.into());
+    let mut text = serde_json::to_string_pretty(&record)
+        .map_err(|e| crate::error::Error::Record(e.to_string()))?;
+    text.push('\n');
+    perms::create_private_dir(home)?;
+    crate::util::write_atomic(&install_record_path(home), text.as_bytes())
 }
 
 #[derive(Debug, Clone)]

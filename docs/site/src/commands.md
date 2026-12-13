@@ -102,7 +102,7 @@ Without a terminal on standard input, `cyber` asks nothing: it prints what it fo
 ## cyber onboard
 
 ```text
-cyber onboard status | detect | read | draft | keep | deliver | schedule | preview | skip
+cyber onboard status | detect | read | draft | keep | deliver | schedule | preview | install | skip
 ```
 
 The first run one step at a time, for a program to drive, the way the desktop app does. It runs the same code as `cyber` with no arguments. Every subcommand prints one JSON object per line on standard output, and the last line is `{"event":"end",…}`, or `{"event":"error","message":…}` with exit code 1. Standard output holds nothing else.
@@ -122,6 +122,7 @@ The first run one step at a time, for a program to drive, the way the desktop ap
 | `deliver --agent <name>` (repeatable) or `--none` | One `delivered` line: `chosen`, `declined`, `written`, `replaced`, `unchanged`, `removed`. An agent with no sessions Detect kept is refused, and nothing is written. Names are the agent names Cyber uses elsewhere, such as `claude-code`. | |
 | `schedule --at <HH:MM>` or `--skip` | One `scheduled` line: `at` and the `jobs` installed. `--at` saves the time as `dream_at` and installs the jobs; either one finishes the first run. | |
 | `preview` | One `preview` line: the `text` of the start block a new session would get and the ids of the `rules` in it. | |
+| `install --to <dir>` | One `installed` line: `path`, `version` and `replaced`. Copies the running `cyber` into `<dir>` as a new file (0755, no extended attributes), checks that the copy answers `--version`, then writes the home's `bin-path` and `install.json` (its path and sha256, as `install.sh` does). Refuses a Homebrew folder, a `<dir>/cyber` that `install.json` does not record, and an agent session, and writes nothing then. The app runs it to place its bundled engine; the terminal does not offer it. | |
 | `skip` | One `skipped` line: the step the first run stops at. The next `cyber` offers to pick it up there. | |
 
 `read` blocks at its last file until it hears a choice, so that a folder you leave out never reaches the index or the counts. An `ignored` line (`line`, `reason`) names a standard-input line it did not understand. Chosen agents and times are checked before anything is written.

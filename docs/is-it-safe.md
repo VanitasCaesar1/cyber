@@ -110,7 +110,7 @@ Cyber starts no program from a hook except itself. The commands below start othe
 | `claude --version`, `codex --version` | `cyber doctor`, only when you have loadouts or a default | Checks the agent on `PATH` is new enough for the launcher, with a 2-second timeout (`claude.rs`, in `skills/`) |
 | Cyber itself | `cyber setup` (`init`, `hooks install`, `ingest`) | Running Cyber's own steps |
 
-Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `plutil` for the fleet hooks policy check (`policy.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`), and the agent `cyber claude` and `cyber codex` start (`launch.rs`).
+Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), the copy `cyber onboard install` places, run once with `--version` before it is recorded (`install.rs`, in `onboard/`), `plutil` for the fleet hooks policy check (`policy.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`), and the agent `cyber claude` and `cyber codex` start (`launch.rs`).
 
 ### The model call
 

@@ -5,6 +5,7 @@ mod deliver_tests;
 mod draft_tests;
 mod drafting;
 mod events;
+pub mod install;
 mod keep;
 mod listing;
 mod model_check;

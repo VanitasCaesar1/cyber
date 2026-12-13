@@ -1043,8 +1043,157 @@ fn the_help_lists_the_onboard_commands_and_the_yes_flag() {
     assert!(help.stdout.contains("--yes"), "{}", help.stdout);
     let help = rig.run(&["onboard", "--help"], "");
     for sub in [
-        "status", "detect", "read", "draft", "keep", "deliver", "schedule", "preview", "skip",
+        "status", "detect", "read", "draft", "keep", "deliver", "schedule", "preview", "install",
+        "skip",
     ] {
         assert!(help.stdout.contains(sub), "{sub}: {}", help.stdout);
     }
+}
+
+fn engine_dir(rig: &Rig) -> PathBuf {
+    rig.base.join("engine")
+}
+
+fn installed_to(rig: &Rig, dir: &Path) -> Run {
+    let to = dir.to_string_lossy().into_owned();
+    rig.json(&["onboard", "install", "--to", &to])
+}
+
+#[test]
+fn install_places_a_new_copy_that_runs_and_is_recorded() {
+    let rig = Rig::new();
+    let dir = engine_dir(&rig);
+    let run = installed_to(&rig, &dir);
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+    assert_eq!(run.events(), ["installed", "end"]);
+    let copy = dir.join("cyber");
+    let installed = run.event("installed").unwrap();
+    assert_eq!(installed["path"], copy.to_string_lossy().as_ref());
+    assert_eq!(installed["replaced"], false);
+    assert_eq!(installed["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert_eq!(
+        fs::read(&copy).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_cyber")).unwrap()
+    );
+    let version = Command::new(&copy).arg("--version").output().unwrap();
+    assert!(version.status.success());
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("cyber "));
+    assert_eq!(
+        fs::read_to_string(rig.cyber_home().join("bin-path")).unwrap(),
+        format!("{}\n", copy.display())
+    );
+    let record: Value =
+        serde_json::from_str(&fs::read_to_string(rig.cyber_home().join("install.json")).unwrap())
+            .unwrap();
+    assert_eq!(record["binary"], copy.to_string_lossy().as_ref());
+    let sum = record["sha256"].as_str().unwrap();
+    assert!(sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(
+        fs::metadata(rig.cyber_home().join("install.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    rig.read_all();
+    let doctor = rig.run(&["doctor"], "");
+    let row = |name: &str| {
+        doctor
+            .stdout
+            .lines()
+            .find(|l| l.starts_with(&format!("{name} |")))
+            .unwrap_or_else(|| panic!("no {name} row: {}", doctor.stdout))
+    };
+    assert!(row("install").contains("| ok |"), "{}", doctor.stdout);
+    assert!(row("bin-path").contains("| ok |"), "{}", doctor.stdout);
+}
+
+#[test]
+fn install_run_twice_keeps_the_copy_and_says_it_replaced_nothing() {
+    let rig = Rig::new();
+    let dir = engine_dir(&rig);
+    installed_to(&rig, &dir);
+    let copy = dir.join("cyber");
+    let before = fs::metadata(&copy).unwrap();
+    let again = installed_to(&rig, &dir);
+    assert_eq!(again.code, Some(0), "{}{}", again.stdout, again.stderr);
+    assert_eq!(again.event("installed").unwrap()["replaced"], false);
+    let after = fs::metadata(&copy).unwrap();
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::ino(&before),
+        std::os::unix::fs::MetadataExt::ino(&after)
+    );
+    assert!(rig.cyber_home().join("install.json").exists());
+}
+
+#[test]
+fn install_refuses_a_folder_holding_a_cyber_it_did_not_place() {
+    let rig = Rig::new();
+    let dir = engine_dir(&rig);
+    fs::create_dir_all(&dir).unwrap();
+    executable(&dir.join("cyber"), "#!/bin/sh\necho theirs\n");
+    let run = installed_to(&rig, &dir);
+    assert_eq!(run.code, Some(1), "{}", run.stdout);
+    assert_eq!(run.events(), ["error"]);
+    assert!(run.last()["message"]
+        .as_str()
+        .unwrap()
+        .contains("not a copy cyber placed"));
+    assert_eq!(
+        fs::read_to_string(dir.join("cyber")).unwrap(),
+        "#!/bin/sh\necho theirs\n"
+    );
+    assert!(!rig.cyber_home().join("install.json").exists());
+    assert!(!rig.cyber_home().join("bin-path").exists());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn install_refuses_a_homebrew_folder_and_writes_nothing() {
+    let rig = Rig::new();
+    let cellar = rig.base.join("Cellar/cyber/1.0.0/bin");
+    let run = installed_to(&rig, &cellar);
+    assert_eq!(run.code, Some(1), "{}", run.stdout);
+    assert_eq!(run.events(), ["error"]);
+    assert!(run.last()["message"].as_str().unwrap().contains("Homebrew"));
+    assert!(!rig.base.join("Cellar").exists());
+    assert!(!rig.cyber_home().join("install.json").exists());
+    assert!(!rig.cyber_home().join("bin-path").exists());
+}
+
+#[test]
+fn install_refuses_under_an_agent_marker_and_writes_nothing() {
+    let rig = Rig::new();
+    let dir = engine_dir(&rig);
+    for marker in ["CLAUDECODE", "CODEX_THREAD_ID", "AI_AGENT"] {
+        let out = rig
+            .command(&["onboard", "install", "--to", &dir.to_string_lossy()])
+            .env(marker, "1")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{marker}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        assert_eq!(line["event"], "error", "{marker}");
+        assert!(
+            line["message"].as_str().unwrap().contains(marker),
+            "{marker}: {text}"
+        );
+    }
+    assert!(!dir.exists());
+    assert!(!rig.cyber_home().join("install.json").exists());
+    assert!(!rig.cyber_home().join("bin-path").exists());
+}
+
+#[test]
+fn install_needs_a_folder() {
+    let rig = Rig::new();
+    let run = rig.run(&["onboard", "install"], "");
+    assert_eq!(run.code, Some(2), "{}", run.stdout);
+    assert_eq!(run.events(), ["error"]);
 }
