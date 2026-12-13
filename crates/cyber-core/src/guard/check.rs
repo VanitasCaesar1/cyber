@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::{
     active_layer, default_action, kind_key, measure_key, Action, Compiled, Measure, Measured, Rule,
-    RuleSet, DAYS, KINDS,
+    RuleSet, StopTarget, DAYS, KINDS,
 };
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
@@ -210,11 +210,30 @@ pub fn payload_agent<'a>(agent: &'a str, payload: &Value) -> &'a str {
 }
 
 pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
+    evaluate_at(compiled, call, time::OffsetDateTime::now_utc())
+}
+
+fn stopped(compiled: &Compiled, now: i64, target: &StopTarget) -> bool {
+    compiled
+        .stops
+        .iter()
+        .any(|s| &s.target == target && now < s.ends_at)
+}
+
+fn raised(mut hit: Hit) -> Hit {
+    hit.action = Action::Block;
+    hit.configured = Action::Block;
+    hit.reason = format!("{} The fleet has put a stop on this.", hit.reason);
+    hit
+}
+
+pub fn evaluate_at(compiled: &Compiled, call: &Call, at: time::OffsetDateTime) -> Vec<Hit> {
+    let now = at.unix_timestamp();
     let in_ws = call
         .cwd
         .as_deref()
         .is_some_and(|d| compiled.in_workspace(d));
-    let repo = match compiled.in_force.rules.iter().any(|r| r.repo.is_some()) {
+    let repo = match compiled.has_repo_rules() {
         true => session_repo(call),
         false => None,
     };
@@ -252,6 +271,11 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
         seen_kinds.push(kind);
         let hit = kind_hit(compiled, in_ws, kind, &s.extra, &s.text);
+        let hit = if stopped(compiled, now, &StopTarget::Kind(kind.to_owned())) {
+            raised(hit)
+        } else {
+            hit
+        };
         hits.push(if layer {
             layered(hit, kind, &s.extra, &s.text)
         } else {
@@ -262,6 +286,15 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         if let (Some(script), Some(cwd)) = (&script, &call.cwd) {
             if let Some(origin) = fresh_clone_run(compiled, in_ws, script, cwd) {
                 let hit = kind_hit(compiled, in_ws, "fresh-clone-exec", &origin, "");
+                let hit = if stopped(
+                    compiled,
+                    now,
+                    &StopTarget::Kind("fresh-clone-exec".to_owned()),
+                ) {
+                    raised(hit)
+                } else {
+                    hit
+                };
                 hits.push(if layer {
                     layered(hit, "fresh-clone-exec", &origin, "")
                 } else {
@@ -271,11 +304,33 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
     if layer {
-        hits.extend(layer_hits(compiled, in_ws, call, &input));
+        hits.extend(
+            layer_hits(compiled, in_ws, call, &input)
+                .into_iter()
+                .map(|h| {
+                    let stop = h
+                        .kind
+                        .as_deref()
+                        .and_then(|k| k.strip_prefix("installed:"))
+                        .is_some_and(|k| stopped(compiled, now, &StopTarget::Kind(k.to_owned())));
+                    if stop {
+                        raised(h)
+                    } else {
+                        h
+                    }
+                }),
+        );
     }
 
     let programs: Vec<(String, String)> = match &script {
-        Some(script) if compiled.in_force.rules.iter().any(|r| r.command.is_some()) => {
+        Some(script)
+            if compiled
+                .in_force
+                .rules
+                .iter()
+                .chain(&compiled.fleet.rules)
+                .any(|r| r.command.is_some()) =>
+        {
             shell::simple_commands(script)
                 .iter()
                 .filter_map(shell::Simple::program)
@@ -285,7 +340,13 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         _ => Vec::new(),
     };
 
-    for rule in compiled.in_force.rules.iter().filter(active) {
+    for rule in compiled
+        .in_force
+        .rules
+        .iter()
+        .chain(&compiled.fleet.rules)
+        .filter(active)
+    {
         let matched = match (&rule.pattern, &rule.path) {
             _ if rule.command.is_some() => command_fires(rule, &programs),
             (Some(p), _) => script
@@ -299,7 +360,29 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
             }),
             _ => false,
         };
-        if matched {
+        if matched && rule.layer == "fleet" {
+            let id = rule.name.clone().unwrap_or_default();
+            let hit = Hit {
+                rule: rule.label(),
+                kind: None,
+                action: rule.action,
+                configured: rule.action,
+                reason: match &rule.reason {
+                    Some(r) => format!(
+                        "this matches the fleet rule {}: the fleet says \"{}\".",
+                        one_line(&id),
+                        one_line(r).replace('"', "'").trim_end_matches('.')
+                    ),
+                    None => format!("this matches the fleet rule {}.", one_line(&id)),
+                },
+                self_protection: false,
+            };
+            hits.push(if stopped(compiled, now, &StopTarget::Rule(id)) {
+                raised(hit)
+            } else {
+                hit
+            });
+        } else if matched {
             let name = rule
                 .name
                 .clone()
@@ -453,8 +536,9 @@ fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &s
             .filter(move |r| active_layer(&r.layer, in_ws) && r.kind.as_deref() == Some(kind))
     };
     let default = default_action(kind, detail);
+    let acts = |set: &RuleSet| set.acting_kinds.iter().any(|k| k == kind);
     let action = named().map(|r| r.action).max().unwrap_or_else(|| {
-        if compiled.in_force.acting_kinds.iter().any(|k| k == kind) {
+        if acts(&compiled.in_force) || (compiled.unattended && acts(&compiled.candidate)) {
             default
         } else {
             Action::Warn
@@ -1280,6 +1364,9 @@ pub fn replay_rule(
         home: home.to_path_buf(),
         sources: Vec::new(),
         gated: true,
+        fleet: RuleSet::default(),
+        stops: Vec::new(),
+        unattended: false,
     };
     let mut out = Vec::new();
     replay(index, scopes, &compiled, days, also, None, |r| {
