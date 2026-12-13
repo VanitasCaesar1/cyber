@@ -55,21 +55,38 @@ impl Agent {
         }
     }
 
-    fn suffix(self, sub: &str) -> String {
-        match self {
-            Agent::ClaudeCode | Agent::ClaudeCodeUser => format!("hook {sub}"),
-            Agent::Codex => format!("hook {sub} --agent codex"),
-            Agent::Cursor => format!("hook {sub} --agent cursor"),
-            Agent::Gemini => format!("hook {sub} --agent gemini"),
+    pub(crate) fn suffix(self, sub: &str) -> String {
+        self.suffix_via(sub, false)
+    }
+
+    fn suffix_via(self, sub: &str, managed: bool) -> String {
+        match (self, managed) {
+            (Agent::ClaudeCode, true) => format!("hook {sub} --agent claude-code --managed"),
+            (Agent::ClaudeCode | Agent::ClaudeCodeUser, false) => format!("hook {sub}"),
+            (Agent::ClaudeCodeUser, true) => format!("hook {sub} --managed"),
+            (Agent::Codex, false) => format!("hook {sub} --agent codex"),
+            (Agent::Codex, true) => format!("hook {sub} --agent codex --managed"),
+            (Agent::Cursor, false) => format!("hook {sub} --agent cursor"),
+            (Agent::Cursor, true) => format!("hook {sub} --agent cursor --managed"),
+            (Agent::Gemini, false) => format!("hook {sub} --agent gemini"),
+            (Agent::Gemini, true) => format!("hook {sub} --agent gemini --managed"),
         }
     }
 
     pub fn command(self, bin: &str, sub: &str) -> String {
-        format!("{} {}", shell_quote(bin), self.suffix(sub))
+        self.command_via(bin, sub, false)
     }
 
-    fn entry(self, bin: &str, sub: &str) -> J {
-        let command = J::Scalar(Value::from(self.command(bin, sub)));
+    pub fn command_via(self, bin: &str, sub: &str, managed: bool) -> String {
+        format!("{} {}", shell_quote(bin), self.suffix_via(sub, managed))
+    }
+
+    pub(crate) fn entry(self, bin: &str, sub: &str) -> J {
+        self.entry_via(bin, sub, false)
+    }
+
+    pub(crate) fn entry_via(self, bin: &str, sub: &str, managed: bool) -> J {
+        let command = J::Scalar(Value::from(self.command_via(bin, sub, managed)));
         if self == Agent::Cursor {
             return J::Object(vec![("command".into(), command)]);
         }
@@ -88,6 +105,9 @@ impl Agent {
             ("type".into(), J::Scalar(Value::from("command"))),
             ("command".into(), command),
         ];
+        if managed && self == Agent::ClaudeCode {
+            hook.push(("timeout".into(), J::Scalar(Value::from(10))));
+        }
         if self == Agent::Codex {
             hook.push(match sub {
                 "session-end" => ("timeout".into(), J::Scalar(Value::from(3))),
@@ -779,7 +799,7 @@ impl GuardAgent {
         }
     }
 
-    fn event(self) -> &'static str {
+    pub(crate) fn event(self) -> &'static str {
         match self {
             GuardAgent::ClaudeCode | GuardAgent::Codex => "PreToolUse",
             GuardAgent::Gemini => "BeforeTool",
@@ -787,7 +807,7 @@ impl GuardAgent {
         }
     }
 
-    fn matcher(self) -> &'static str {
+    pub fn matcher(self) -> &'static str {
         match self {
             GuardAgent::ClaudeCode => "Bash|Read|Write|Edit|MultiEdit|WebFetch|mcp__.*",
             GuardAgent::Gemini => "run_shell_command|read_file|read_many_files|write_file|replace",
@@ -796,16 +816,39 @@ impl GuardAgent {
         }
     }
 
-    fn suffix(self) -> String {
-        format!("guard check --agent {}", self.name())
+    pub(crate) fn suffix(self) -> String {
+        self.suffix_via(false)
+    }
+
+    fn suffix_via(self, managed: bool) -> String {
+        let base = format!("guard check --agent {}", self.name());
+        if managed {
+            format!("{base} --managed")
+        } else {
+            base
+        }
     }
 
     pub fn command(self, bin: &str) -> String {
-        format!("{} {}", shell_quote(bin), self.suffix())
+        self.command_via(bin, false)
     }
 
-    fn entry(self, bin: &str, timeout_ms: u64, fail_closed: bool) -> J {
-        let command = J::Scalar(Value::from(self.command(bin)));
+    pub fn command_via(self, bin: &str, managed: bool) -> String {
+        format!("{} {}", shell_quote(bin), self.suffix_via(managed))
+    }
+
+    pub(crate) fn entry(self, bin: &str, timeout_ms: u64, fail_closed: bool) -> J {
+        self.entry_via(bin, timeout_ms, fail_closed, false)
+    }
+
+    pub(crate) fn entry_via(
+        self,
+        bin: &str,
+        timeout_ms: u64,
+        fail_closed: bool,
+        managed: bool,
+    ) -> J {
+        let command = J::Scalar(Value::from(self.command_via(bin, managed)));
         let mut hook = match self {
             GuardAgent::ClaudeCode | GuardAgent::Codex | GuardAgent::Cursor => vec![
                 ("type".into(), J::Scalar(Value::from("command"))),

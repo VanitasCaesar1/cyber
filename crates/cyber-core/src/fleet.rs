@@ -1,6 +1,7 @@
 pub mod apply;
 pub mod bundle;
 pub mod loosening;
+pub mod managed;
 pub mod marks;
 pub mod pending;
 pub mod records;
