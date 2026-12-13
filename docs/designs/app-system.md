@@ -215,8 +215,8 @@ The founder answered the open questions on 10 December 2026, asking for the full
 *   **When:** the person opens Needs you in the tab strip.
 *   **Then:**
     *   The need card reads "79 rules wait for you" with Review rules, which opens the Rules waiting sheet on the newest one.
-    *   The sheet shows one rule at a time, as a card. The header says where the person is ("2 of 79") with previous and next, and Done. The card has the rule's heading and its whole text, where it came from (a repository, or "from Claude Code's memory"), when it was drafted, why it waited and the note it would go into.
-    *   The footer's trailing edge holds Keep, the sheet's one Primary, which Return presses. Its leading edge holds Dismiss, a ✕ in the bad tone.
+    *   The sheet shows one rule at a time, as a card. The header holds the title and Done. The card has the rule's heading and its whole text, where it came from (a repository, or "from Claude Code's memory"), when it was drafted, why it waited and the note it would go into.
+    *   The footer's leading edge says where the person is ("2 of 79") with previous and next. Its trailing edge holds Dismiss, a ✕ in the bad tone, and beside it Keep, the sheet's one Primary, which Return presses.
     *   Keep of a rule that goes into a note says so in the toast ("Added to your Auth note"), with Undo, which takes it out of the note and puts it back to waiting.
     *   Dismiss does not ask first; its toast's Undo puts the rule back.
     *   After either, the card leaves and the next one comes in. Undo brings the rule back as the current card.
@@ -326,7 +326,7 @@ One scale, held as `tokens::space`:
 | `Quiet` | No frame; muted words, underlined with a raised fill on hover | Row actions, Copy, Details, Cancel in a row, "N more" links |
 | `Destructive` | Drawn like Secondary, with no mark | An action that can't be undone. It is never Primary, and it always confirms once in place |
 
-One exception, at the maintainer's request: a waiting rule's Dismiss is a ✕ icon in the bad tone (`ui::button::Dismiss`), with a tinted fill on hover and a deeper one pressed. It is not a `Destructive` button and it does not confirm, because Undo in the toast puts the rule back. It stands on the leading edge of the Rules waiting sheet's footer and of each rule row in the repository panel, and its tooltip is "Dismiss", with its key (⌫) in the sheet.
+One exception, at the maintainer's request: a waiting rule's Dismiss is a ✕ icon in the bad tone (`ui::button::Dismiss`), with a tinted fill on hover and a deeper one pressed. It is not a `Destructive` button and it does not confirm, because Undo in the toast puts the rule back. It stands just before Keep wherever the two appear: in the Rules waiting sheet's footer, in each rule row in the repository panel and on the Keep step's card, so the two choices about one rule sit together. Its tooltip is "Dismiss", with its key (⌫) in the sheet.
 
 The rules for every tier:
 *   **The label** is a verb and an object, at most three words, in sentence case: Run checks, Turn on chips, Keep, Write rule. "Copy command", "OK", "Yes" and "Not now" are banned. A shortcut goes in the tooltip, never the label.

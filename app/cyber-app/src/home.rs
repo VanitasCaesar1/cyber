@@ -1428,6 +1428,7 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
         .w_full()
         .gap(space::S)
         .center_y()
+        .child(lead)
         .child(
             Dismiss::new(t, format!("{key}/dismiss"), "Dismiss")
                 .compact()
@@ -1435,7 +1436,6 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
                 .build()
                 .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
         )
-        .child(lead)
         .child(
             Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
                 .compact()

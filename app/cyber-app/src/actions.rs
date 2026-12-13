@@ -700,8 +700,9 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
                     .build()
                     .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id));
                 modal = modal
-                    .title_end(rules_header(t, at, len))
-                    .leading(dismiss)
+                    .title_end(done_button(t))
+                    .leading(rules_pager(t, at, len))
+                    .footer(dismiss)
                     .primary(keep);
             }
             modal.build(t, layer, close);
@@ -709,10 +710,17 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     }
 }
 
-fn rules_header(t: &Tokens, at: usize, len: usize) -> El {
+fn done_button(t: &Tokens) -> El {
+    Button::new(t, "rules/done", "Done", Tier::Quiet)
+        .compact()
+        .build()
+        .on_press(|s: &mut State| s.close_action_sheet())
+}
+
+fn rules_pager(t: &Tokens, at: usize, len: usize) -> El {
     let position = format!("{} of {len}", at + 1);
     row()
-        .key("rules/header")
+        .key("rules/pager")
         .gap(space::XS)
         .center_y()
         .child(
@@ -737,13 +745,6 @@ fn rules_header(t: &Tokens, at: usize, len: usize) -> El {
                     s.step_rule(1);
                 },
             ),
-        )
-        .child(el().w(space::XS))
-        .child(
-            Button::new(t, "rules/done", "Done", Tier::Quiet)
-                .compact()
-                .build()
-                .on_press(|s: &mut State| s.close_action_sheet()),
         )
 }
 
