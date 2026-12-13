@@ -143,6 +143,15 @@ fn emit_engine(event: &impl Serialize) {
     }
 }
 
+pub fn usage_error(rendered: &str) {
+    let message = rendered
+        .lines()
+        .map(|l| l.trim_start_matches("error: "))
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("the arguments are not valid");
+    emit("error", json!({ "message": message }));
+}
+
 pub fn run(ctx: &Ctx, command: Command) -> ExitCode {
     let result = match command {
         Command::Status => status(ctx),

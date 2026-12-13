@@ -16,7 +16,9 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use deliver::{deliver, hook_plan, AgentHooks, Change, Delivered, HookFile, HookPlan};
+pub use deliver::{
+    deliver, deliverable, hook_plan, AgentHooks, Change, Delivered, HookFile, HookPlan,
+};
 pub use drafting::{
     Consent, DraftEnd, Drafted, Drafting, Estimate, Event as DraftEvent, Failed,
     Group as DraftGroup, Judged, NoRule, Plan, Stage, Stop, MAX_GROUPS,

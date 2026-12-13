@@ -136,10 +136,25 @@ fn skipped_in(home: &Path) -> Result<bool> {
     Ok(load(home)?.is_some_and(|r| r.drafting_skipped))
 }
 
+fn moved(home: &Path, record: Record) -> Result<()> {
+    if status(home)? == Status::Done {
+        return save(
+            home,
+            &Record {
+                step: Step::Schedule,
+                skipped: false,
+                done: true,
+                ..record
+            },
+        );
+    }
+    save(home, &record)
+}
+
 pub fn reach(home: &Path, step: Step) -> Result<()> {
-    save(
+    moved(
         home,
-        &Record {
+        Record {
             step,
             skipped: false,
             done: false,
@@ -150,9 +165,9 @@ pub fn reach(home: &Path, step: Step) -> Result<()> {
 }
 
 pub(crate) fn reach_skipping_drafting(home: &Path, step: Step) -> Result<()> {
-    save(
+    moved(
         home,
-        &Record {
+        Record {
             step,
             skipped: false,
             done: false,
@@ -163,9 +178,9 @@ pub(crate) fn reach_skipping_drafting(home: &Path, step: Step) -> Result<()> {
 }
 
 pub(crate) fn reach_declining(home: &Path, step: Step, declined: &[RowAgent]) -> Result<()> {
-    save(
+    moved(
         home,
-        &Record {
+        Record {
             step,
             skipped: false,
             done: false,
@@ -189,18 +204,32 @@ pub fn finish(home: &Path) -> Result<()> {
 }
 
 pub fn skip(home: &Path, reached: Step) -> Result<()> {
-    if status(home)? == Status::Done {
-        return super::scratch::cleanup(home).map(|_| ());
+    let lock = if super::scratch::root(home).exists() {
+        match crate::ingest::lock(home)? {
+            Some(lock) => Some(lock),
+            None => {
+                return Err(Error::Refused(
+                    "a read is still running; stop it first".to_owned(),
+                ))
+            }
+        }
+    } else {
+        None
+    };
+    if status(home)? != Status::Done {
+        save(
+            home,
+            &Record {
+                step: reached,
+                skipped: true,
+                done: false,
+                declined: declined_in(home)?,
+                drafting_skipped: skipped_in(home)?,
+            },
+        )?;
     }
-    save(
-        home,
-        &Record {
-            step: reached,
-            skipped: true,
-            done: false,
-            declined: declined_in(home)?,
-            drafting_skipped: skipped_in(home)?,
-        },
-    )?;
-    super::scratch::cleanup(home).map(|_| ())
+    if lock.is_some() {
+        super::scratch::abandon(home)?;
+    }
+    Ok(())
 }

@@ -538,3 +538,19 @@ fn the_preview_reads_without_writing_the_home() {
     preview(w.cfg(), None).unwrap();
     assert_eq!(tree(w.home()), before);
 }
+
+#[test]
+fn an_agent_with_no_hook_writer_is_refused_naming_the_agents_deliver_covers() {
+    let w = World::new();
+    let listing = w.listing();
+    for agent in [RowAgent::OpenCode, RowAgent::Dsh] {
+        let err = deliver(w.cfg(), &w.dirs, &listing, &[agent])
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("no sessions Detect kept"), "{err}");
+        for offered in ["claude-code", "codex", "cursor", "gemini"] {
+            assert!(err.contains(offered), "{err}");
+        }
+    }
+    assert!(!path(w.home()).exists());
+}

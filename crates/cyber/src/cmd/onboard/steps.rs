@@ -81,13 +81,15 @@ pub fn no_model_message(model: &Model) -> String {
 }
 
 pub fn parse_agent(name: &str) -> std::result::Result<RowAgent, String> {
-    RowAgent::ALL
-        .into_iter()
+    let deliverable = onboard::deliverable();
+    deliverable
+        .iter()
+        .copied()
         .find(|a| a.as_str() == name)
         .ok_or_else(|| {
             format!(
-                "{name} is not an agent cyber installs hooks for; one of {}",
-                RowAgent::ALL
+                "onboard does not install hooks for {name}; it delivers to {}",
+                deliverable
                     .iter()
                     .map(|a| a.as_str())
                     .collect::<Vec<_>>()
@@ -198,13 +200,15 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_is_one_cyber_installs_hooks_for() {
+    fn an_agent_is_one_onboard_delivers_hooks_to() {
         assert_eq!(parse_agent("claude-code").unwrap(), RowAgent::ClaudeCode);
-        assert_eq!(parse_agent("opencode").unwrap(), RowAgent::OpenCode);
-        let err = parse_agent("emacs").unwrap_err();
-        assert!(
-            err.contains("claude-code") && err.contains("codex"),
-            "{err}"
-        );
+        assert_eq!(parse_agent("cursor").unwrap(), RowAgent::Cursor);
+        for name in ["emacs", "opencode", "dsh", "muse", "command-code"] {
+            let err = parse_agent(name).unwrap_err();
+            assert!(
+                err.contains(name) && err.contains("claude-code") && err.contains("gemini"),
+                "{err}"
+            );
+        }
     }
 }

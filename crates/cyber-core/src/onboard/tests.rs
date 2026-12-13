@@ -224,10 +224,7 @@ fn resume_picks_up_at_each_step() {
     assert_eq!(status(&env.home).unwrap(), Status::Done);
     assert_eq!(Status::Done.resume_at(), None);
     reach(&env.home, Step::Install).unwrap();
-    assert_eq!(
-        status(&env.home).unwrap(),
-        Status::InProgress(Step::Install)
-    );
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
 }
 
 #[test]
@@ -309,6 +306,39 @@ fn a_skip_after_a_read_started_deletes_the_scratch_parts_and_still_writes_no_ind
     assert!(!env.home.join("index.sqlite").exists());
     assert!(!env.home.join("config.toml").exists());
     assert_eq!(status(&env.home).unwrap(), Status::Skipped(Step::Detect));
+}
+
+#[test]
+fn a_skip_is_refused_and_records_nothing_while_a_read_holds_the_lock() {
+    let env = Env::new();
+    env.corrected("", "s1", 2, "no, use pnpm here, never npm");
+    let listing = env.listing();
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    drop(reader);
+    reach(&env.home, Step::Detect).unwrap();
+    let held = crate::ingest::lock(&env.home).unwrap().unwrap();
+    let err = skip(&env.home, Step::Detect).unwrap_err().to_string();
+    assert!(err.contains("a read is still running"), "{err}");
+    assert!(env.scratch().exists());
+    assert_eq!(status(&env.home).unwrap(), Status::InProgress(Step::Detect));
+    drop(held);
+    skip(&env.home, Step::Detect).unwrap();
+    assert!(!env.scratch().exists());
+    assert_eq!(status(&env.home).unwrap(), Status::Skipped(Step::Detect));
+}
+
+#[test]
+fn moving_between_steps_on_a_finished_home_leaves_it_finished() {
+    let env = Env::new();
+    fs::create_dir_all(&env.home).unwrap();
+    finish(&env.home).unwrap();
+    reach(&env.home, Step::Index).unwrap();
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+    leave(&env.home).unwrap();
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+    skip_drafting(&env.home).unwrap();
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+    assert!(drafting_skipped(&env.home));
 }
 
 #[test]
