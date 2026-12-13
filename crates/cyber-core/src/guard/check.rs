@@ -24,6 +24,7 @@ pub struct Call {
     pub roots: Vec<PathBuf>,
     pub repo: Option<Option<(PathBuf, RepoKey)>>,
     pub installed: Option<String>,
+    pub tool_use_id: Option<String>,
 }
 
 pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
@@ -47,6 +48,12 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
         .or_else(|| payload.get("conversation_id"))
         .and_then(Value::as_str)
         .map(str::to_owned);
+    let tool_use_id = payload
+        .get("tool_use_id")
+        .or_else(|| payload.get("tool_call_id"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(crate::adapters::dsh::id_part);
     let headless = match agent {
         "claude-code" => matches!(
             payload.get("permission_mode").and_then(Value::as_str),
@@ -78,6 +85,7 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
         roots,
         repo: None,
         installed: None,
+        tool_use_id,
     })
 }
 
@@ -1112,6 +1120,7 @@ fn replay(
                 roots: Vec::new(),
                 repo: Some(repo.clone()),
                 installed: installed.map(str::to_owned),
+                tool_use_id: None,
             };
             each(&Replayed {
                 served,

@@ -5,9 +5,10 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use cyber_core::config::Config;
+use cyber_core::fleet::managed;
 use cyber_core::hooks::{
-    self, Agent, AgentDirs, AllOptions, AllReport, KeptCopy, KeptWhy, ProjectCopy, RowAgent,
-    RowNote, RowRef, RowState, SkipWhy, StatusRow, Warning,
+    self, Agent, AgentDirs, AllOptions, AllReport, KeptCopy, KeptWhy, ManagedRow, ProjectCopy,
+    RowAgent, RowNote, RowRef, RowState, SkipWhy, StatusRow, Warning,
 };
 use cyber_core::index::Index;
 use cyber_core::rollup::Rollup;
@@ -291,6 +292,8 @@ struct StatusReport {
     copies_unreadable: Vec<PathBuf>,
     copies_unfinished: bool,
     warnings: Vec<Warning>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    managed: Vec<ManagedRow>,
 }
 
 fn status_all(agents: &[RowAgent], json: bool) -> Result<ExitCode> {
@@ -324,6 +327,14 @@ fn status_all(agents: &[RowAgent], json: bool) -> Result<ExitCode> {
             .unwrap_or_default(),
         copies_unfinished: copies.as_ref().is_some_and(|c| c.unfinished),
         warnings,
+        managed: hooks::managed_rows(
+            &managed::Paths::system(),
+            &managed::SystemAccounts,
+            &managed::PlutilReader,
+        )
+        .into_iter()
+        .filter(|r| agents.is_empty() || agents.iter().any(|a| a.as_str() == r.agent))
+        .collect(),
     };
     if json {
         print_json(&report)?;
@@ -347,10 +358,32 @@ fn status_all(agents: &[RowAgent], json: bool) -> Result<ExitCode> {
         );
     }
     unreadable_lines(&report.copies_unreadable, report.copies_unfinished);
+    for row in &report.managed {
+        println!("{}", managed_line(row));
+    }
     for w in &report.warnings {
         println!("{:<11} {}", "warning", warning_text(w));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn managed_line(row: &ManagedRow) -> String {
+    let state = match (row.installed, row.allowed) {
+        (false, _) => "not installed",
+        (true, true) => "installed",
+        (true, false) => "installed, off",
+    };
+    let mut line = format!(
+        "{:<12} {:<9} {:<13} managed, {}",
+        row.agent, "", state, row.why
+    );
+    if row.unpinned {
+        line.push_str(", unpinned");
+    }
+    if row.user_off {
+        line.push_str(", the user's config turns hooks off");
+    }
+    line
 }
 
 fn status_line(row: &StatusRow) -> String {

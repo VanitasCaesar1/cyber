@@ -168,8 +168,7 @@ enum Command {
     #[command(subcommand)]
     Session(cmd::session::Command),
     #[command(about = "Run as a Claude Code hook, reading the hook's JSON on stdin")]
-    #[command(subcommand)]
-    Hook(cmd::hook::Command),
+    Hook(cmd::hook::Args),
     #[command(
         about = "Install, remove or check cyber's hooks in every agent's user-level settings (--workspace: a project copy)"
     )]

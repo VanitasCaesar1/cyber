@@ -52,6 +52,26 @@ Off until you install it. A rule warns, asks or blocks at its action once it is 
 
 `guard check` reads the tool call on stdin and the compiled rules, answers within its time limit, uses no model, and writes only under `guard/` in your home (its log, failures and per-day call counts). It keeps a command and a path, never a secret's value. The OpenCode and DeepSeek Harness plugins can run the same check if you turn `guard` on in their settings.
 
+### Managed hooks on a shared machine (the fleet node install)
+
+For an unattended node, an administrator can have Cyber's hooks written once for every user of the machine, in the places the agents read as managed policy. This is the one thing Cyber does as root, and it is a step an administrator runs with `sudo`. The writer is in the code and a test covers it; no released command runs it yet, so nothing below is written on your machine today.
+
+| Agent | File (root-owned, mode 0644) | Event | Runs |
+|---|---|---|---|
+| Claude Code | `managed-settings.d/50-cyber-fleet.json` in Claude Code's managed folder (`/etc/claude-code/`, or `/Library/Application Support/ClaudeCode/` on macOS), and the plugin `cyber-node` under `/opt/cyber/claude` (a marketplace file, `plugin.json` and `hooks/hooks.json`) | `SessionStart` | `cyber hook session-start --agent claude-code --managed` |
+| | | `UserPromptSubmit` | `cyber hook prompt --agent claude-code --managed` |
+| | | `SessionEnd` | `cyber hook session-end --agent claude-code --managed` |
+| | | `PreToolUse` | `cyber guard check --agent claude-code --managed` |
+| Codex | `/etc/codex/hooks.json`, Cyber's entries only; other entries are kept | `SessionStart` | `cyber hook session-start --agent codex --managed` |
+| | | `UserPromptSubmit` | `cyber hook prompt --agent codex --managed` |
+| | | `SessionEnd` | `cyber hook session-end --agent codex --managed` |
+| | | `PreToolUse` | `cyber guard check --agent codex --managed` |
+
+- **Who they act for.** `/opt/cyber/managed.toml`, the node map the same step writes last, lists the users whose rules apply, by numeric uid, with each one's Cyber home and whether the node is unattended. Its path is fixed in the binary; no flag or variable changes it. A `--managed` hook run by a user who is not in the map, or on a machine with no map, prints nothing and exits 0, so a person's own sessions are untouched.
+- **What they do for a listed user.** Before anything else runs, the process sets its own `HOME` to the user's home from the password database and `CYBER_HOME` to the mapped home, and removes `CODEX_HOME`, so a variable the agent sets cannot point the rules elsewhere. The user's own hooks and `cyber guard check` without the flag take the same home. The guard then treats every call as headless and fails closed, whatever the user's `node.toml` says, and its time limit is no longer than the map's. A broken map or a mapped home with no `node.toml` blocks calls in `guard check` and leaves the start-block hooks silent.
+- **What the step writes besides the files above.** `/etc/codex/requirements.toml` with only `[features] hooks = true`, and only when that file does not exist; the folders `/opt/cyber/claude` and `/etc/codex` if missing; and `/opt/cyber/managed.toml`. It reads no file in any user's home, replaces only files whose bytes it wrote, and removes only what it wrote when it is undone.
+- **What it reads to report.** `cyber hooks status` adds one row per managed agent, derived when it runs and never written into a home: whether the files match the node map, and whether an administrator's policy lets them run. The policy check reads the managed-settings files above, `/etc/codex/requirements.toml`, a user's `.codex/config.toml`, and, on macOS, the managed-preferences plists through `plutil` (see Programs Cyber starts). It runs `sudo -n` only to say whether an agent user could change root-owned files (see the same table).
+
 ### The other plugins
 
 - **Codex plugin** (`plugins/codex`): one skill, no hooks and no MCP server. The skill runs Cyber's own commands and asks before installing or scheduling anything.
@@ -121,6 +141,7 @@ Hosts that appear in Cyber's code: `github.com` (release downloads and pack and 
 ## Files written outside your home and your project
 
 - The hooks files above, merged with what is there (written atomically; a file that is not a JSON object is refused and left alone). `cyber hooks uninstall` removes only Cyber's entries.
+- The managed hook files above (`/etc/claude-code/`, `/opt/cyber/`, `/etc/codex/`), by an administrator's `sudo` step only.
 - `~/Library/LaunchAgents/dev.cyber.ingest.plist` and `dev.cyber.dream.plist`, by `cyber schedule install` only.
 - MCP client files, by `cyber mcp install --write` only, with a backup.
 - `~/.local/bin/cyber`, by `install.sh`.
@@ -144,7 +165,7 @@ cyber doctor
 - It never runs `git commit`, `git push`, `git add` or `git pull`, and never commits your notes for you.
 - It never writes into an agent's transcript or session; it reads them.
 - It never schedules anything you did not run `cyber schedule install` for, and `cyber setup` never does.
-- It never changes a file's quarantine attribute or other extended attributes, and never needs `sudo`.
+- It never changes a file's quarantine attribute or other extended attributes. Nothing a person runs needs `sudo`; the only use of `sudo` is an administrator's own step that writes the managed hook files above (and `sudo -n` to check whether an agent user has it).
 - It never sends telemetry or checks for updates.
 - No hook calls a model, and no change reaches a note without a second model's confirmation recorded as a receipt.
 - It never writes an agent's memory or rules files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor rules, auto-memory).

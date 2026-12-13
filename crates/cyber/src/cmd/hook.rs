@@ -10,6 +10,7 @@ use cyber_core::config::{self, Config, Workspace};
 use cyber_core::context::topic::{self, Topic};
 use cyber_core::context::{self, Compiled, PartSelection};
 use cyber_core::error::Error as CoreError;
+use cyber_core::fleet::managed::{self, Course, Gate};
 use cyber_core::hook_log::{
     self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedLoadoutVia, LoggedScope,
     Outcome, ScopeKind, Why,
@@ -23,6 +24,17 @@ use serde_json::Value;
 
 use super::hooks::AgentArg;
 
+#[derive(clap::Args)]
+pub struct Args {
+    #[arg(
+        help = "As a managed hook on a shared machine: act only for a user in the node map, with that user's home, and print nothing for anyone else"
+    )]
+    #[arg(long, global = true)]
+    managed: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
 #[derive(clap::Subcommand)]
 pub enum Command {
     #[command(about = "SessionStart: start the session and print the required context")]
@@ -30,7 +42,7 @@ pub enum Command {
         #[arg(
             help = "As the Claude Code plugin's hook: print the required context read-only, and nothing at all when a hook in the session's profile or folder already prints it"
         )]
-        #[arg(long, conflicts_with = "agent")]
+        #[arg(long, conflicts_with_all = ["agent", "managed"])]
         plugin: bool,
         #[arg(
             help = "Print only the kept rules (the Claude Code user hook): nothing when the full hook or cyber's plugin gives the session its block"
@@ -155,9 +167,15 @@ struct Draft {
     run: HookRun,
 }
 
-pub fn run(command: Command) -> ExitCode {
+pub fn run(args: Args) -> ExitCode {
+    let Args { command, managed } = args;
     if std::env::var_os(cyber_core::model::RUNNER_ENV).is_some_and(|v| !v.is_empty()) {
         return ExitCode::SUCCESS;
+    }
+    match managed::production().course(Gate::Hook, managed) {
+        Course::Silent | Course::Refuse(_) => return ExitCode::SUCCESS,
+        Course::Run(Some(mapped)) => mapped.apply_env(),
+        Course::Run(None) => {}
     }
     let only_start = match command.agent() {
         AgentArg::Dsh | AgentArg::Cursor => true,
@@ -765,8 +783,20 @@ impl Run<'_> {
             }
             RowAgent::OpenCode | RowAgent::Dsh => None,
         };
+        let managed_agent = match agent {
+            RowAgent::ClaudeCode => Some(GuardAgent::ClaudeCode),
+            RowAgent::Codex => Some(GuardAgent::Codex),
+            _ => None,
+        };
+        let managed = managed_agent.and_then(|a| {
+            let paths = managed::Paths::system();
+            matches!(hooks::guard_installed_managed(&paths, a), Ok(Some(_)))
+                .then(|| hooks::managed_guard_file(&paths, a))
+                .flatten()
+                .map(|file| (file, a))
+        });
         Guarded {
-            installed,
+            installed: installed.into_iter().chain(managed).collect(),
             folder: folder.map(Path::to_path_buf),
         }
     }
@@ -1572,14 +1602,14 @@ fn machine_rules(cfg: &Config, guard: &Guarded, d: &mut Draft) -> String {
 }
 
 struct Guarded {
-    installed: Option<(PathBuf, GuardAgent)>,
+    installed: Vec<(PathBuf, GuardAgent)>,
     folder: Option<PathBuf>,
 }
 
 impl Guarded {
     fn as_guard(&self) -> topic::Guard<'_> {
         topic::Guard {
-            installed: self.installed.as_ref().map(|(p, a)| (p.as_path(), *a)),
+            installed: &self.installed,
             folder: self.folder.as_deref(),
         }
     }

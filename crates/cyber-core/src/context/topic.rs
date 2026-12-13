@@ -97,7 +97,7 @@ pub fn sweep(home: &Path, now: std::time::SystemTime) {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Guard<'a> {
-    pub installed: Option<(&'a Path, GuardAgent)>,
+    pub installed: &'a [(PathBuf, GuardAgent)],
     pub folder: Option<&'a Path>,
 }
 

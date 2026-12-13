@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -52,17 +52,17 @@ pub fn held(rules: &[super::Rule], holding: &BTreeSet<String>) -> BTreeSet<Ulid>
 
 pub fn held_by_guard(
     home: &Path,
-    installed: Option<(&Path, GuardAgent)>,
+    installed: &[(PathBuf, GuardAgent)],
     folder: Option<&Path>,
     rules: &[super::Rule],
 ) -> BTreeSet<Ulid> {
     if !rules.iter().any(|r| r.applied_rule.is_some()) {
         return BTreeSet::new();
     }
-    let Some((settings, agent)) = installed else {
-        return BTreeSet::new();
-    };
-    if !matches!(hooks::guard_installed(settings, agent), Ok(Some(_))) {
+    if !installed
+        .iter()
+        .any(|(settings, agent)| hooks::guard_present(settings, *agent))
+    {
         return BTreeSet::new();
     }
     let Some(compiled) = guard::read_trusted(home) else {
