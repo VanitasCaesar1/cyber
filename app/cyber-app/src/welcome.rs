@@ -108,6 +108,20 @@ pub struct Engine {
     pub version: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Check {
+    #[default]
+    Fine,
+    TooOld,
+    Broken(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Heard {
+    pub status: Option<Status>,
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Probe {
     Idle,
@@ -224,6 +238,12 @@ pub struct Welcome {
     pub scheduling: Option<bool>,
     pub details_open: bool,
     pub error_of: Option<(u64, String)>,
+    pub check: Check,
+    pub checking: bool,
+    pub heard: Heard,
+    pub from_home: bool,
+    pub copied: bool,
+    copy: Option<String>,
 }
 
 impl Welcome {
@@ -274,7 +294,23 @@ impl Welcome {
             scheduling: None,
             details_open: false,
             error_of: None,
+            check: Check::Fine,
+            checking: false,
+            heard: Heard::default(),
+            from_home: false,
+            copied: false,
+            copy: None,
         }
+    }
+
+    pub fn engine_unusable(&self) -> bool {
+        self.step == Step::Install && self.check != Check::Fine
+    }
+
+    pub fn update_line(&self) -> &'static str {
+        self.engine
+            .as_ref()
+            .map_or(onboard::INSTALL_LINE, |e| onboard::update_line(&e.path))
     }
 
     pub fn busy(&self) -> bool {
@@ -332,7 +368,10 @@ impl Welcome {
     pub fn primary_enabled(&self) -> bool {
         match self.step {
             Step::Hello => true,
-            Step::Install => self.engine.is_some(),
+            Step::Install => match self.check {
+                Check::Fine | Check::TooOld => self.engine.is_some() && !self.checking,
+                Check::Broken(_) => !self.checking,
+            },
             Step::Detect => {
                 self.detected()
                     .is_some_and(|d| !d.agents.is_empty() && self.ticks.iter().any(|t| *t))
@@ -442,7 +481,7 @@ pub enum Slot {
     Unasked,
     Asking {
         reopen: bool,
-        status: Option<Status>,
+        heard: Heard,
     },
     Open(Box<Welcome>),
 }
@@ -515,7 +554,7 @@ impl State {
         if self.spawn(Ask::Status).is_some() {
             self.welcome = Slot::Asking {
                 reopen,
-                status: None,
+                heard: Heard::default(),
             };
         } else {
             self.welcome = Slot::None;
@@ -634,10 +673,16 @@ impl State {
         }
         match w.step {
             Step::Hello => self.move_to(Step::Install, false, reduced),
-            Step::Install => {
-                self.move_to(Step::Detect, false, reduced);
-                self.begin_detect();
-            }
+            Step::Install => match w.check {
+                Check::Fine => {
+                    self.move_to(Step::Detect, false, reduced);
+                    self.begin_detect();
+                }
+                Check::TooOld => self.copy_update_line(),
+                Check::Broken(_) => {
+                    self.welcome_check_again();
+                }
+            },
             Step::Detect => self.confirm_read(reduced),
             Step::Index => self.start_draft(reduced),
             Step::Draft => self.go_keep(reduced),
@@ -679,13 +724,16 @@ impl State {
     }
 
     pub fn welcome_leave(&mut self) -> bool {
-        if self.writes_refused() {
-            return false;
-        }
         let reduced = self.reduced();
         let Some(w) = self.welcome_shown() else {
             return false;
         };
+        if w.engine_unusable() {
+            return self.leave_without_engine();
+        }
+        if self.writes_refused() {
+            return false;
+        }
         if !w.ready() || w.busy() || w.estimate_pending() {
             return false;
         }
@@ -698,6 +746,88 @@ impl State {
             Step::Schedule => self.skip_schedule(),
         }
         true
+    }
+
+    fn leave_without_engine(&mut self) -> bool {
+        let Some(w) = self.welcome_shown() else {
+            return false;
+        };
+        if !w.ready() {
+            return false;
+        }
+        if w.check == Check::TooOld {
+            let version = w
+                .engine
+                .as_ref()
+                .and_then(|e| e.version.as_deref())
+                .map(onboard::bare_version);
+            self.engine_old = Some(version);
+        }
+        self.welcome = Slot::None;
+        self.note_engine_old();
+        true
+    }
+
+    fn copy_update_line(&mut self) {
+        if let Some(w) = self.welcome_mut() {
+            w.copy = Some(w.update_line().to_owned());
+            w.copied = true;
+            w.announce = Some("Copied the update line.".to_owned());
+        }
+    }
+
+    pub fn welcome_check_again(&mut self) -> bool {
+        let Some(w) = self.welcome_shown() else {
+            return false;
+        };
+        if w.step != Step::Install || w.check == Check::Fine || w.checking || !w.ready() {
+            return false;
+        }
+        let path = self.engine_path();
+        if self.spawn(Ask::Status).is_none() {
+            if let Some(w) = self.welcome_mut() {
+                w.engine = None;
+                w.check = Check::Broken("Cyber isn't installed where the app looks.".to_owned());
+            }
+            return true;
+        }
+        if let Some(w) = self.welcome_mut() {
+            w.checking = true;
+            w.heard = Heard::default();
+            w.copied = false;
+            w.engine = path.map(|path| Engine {
+                path,
+                version: None,
+            });
+        }
+        self.spawn(Ask::Version);
+        true
+    }
+
+    pub fn show_engine_update(&mut self) {
+        if self.welcome_open() || self.welcome_asking() {
+            return;
+        }
+        self.open_welcome(Step::Install);
+        if let Some(w) = self.welcome_mut() {
+            w.check = Check::TooOld;
+            w.from_home = true;
+        }
+    }
+
+    pub fn note_engine_old(&mut self) {
+        let want = self.engine_old.clone();
+        let Some(overview) = self.data.data_mut().and_then(|d| d.overview_mut()) else {
+            return;
+        };
+        overview
+            .health
+            .retain(|e| !matches!(e.code, ErrorCode::OnboardTooOld { .. }));
+        if let Some(version) = want {
+            overview
+                .health
+                .push(AppError::new(ErrorCode::OnboardTooOld { version }, ""));
+        }
     }
 
     fn leave_by_skip(&mut self) {
@@ -1184,6 +1314,9 @@ impl State {
             if let Some(text) = w.announce.take() {
                 tx.announce(text, LiveRegion::Polite);
             }
+            if let Some(line) = w.copy.take() {
+                tx.copy(line);
+            }
             if let Some(key) = w.focus.take() {
                 tx.focus_when_shown(key, false);
             }
@@ -1224,7 +1357,8 @@ impl State {
             Item::Failed(why)
                 if matches!(
                     m.ask,
-                    Ask::Draft
+                    Ask::Status
+                        | Ask::Draft
                         | Ask::Decide
                         | Ask::Deliver
                         | Ask::Schedule
@@ -1246,6 +1380,7 @@ impl State {
             (Ask::Version, Item::Line(line)) => {
                 if let Some(w) = self.welcome_mut()
                     && let Some(e) = w.engine.as_mut()
+                    && e.version.is_none()
                 {
                     e.version = Some(line.trim().to_owned());
                     return true;
@@ -1253,18 +1388,18 @@ impl State {
                 false
             }
             (Ask::Status, Item::Line(line)) => {
-                if let Some(status) = Status::parse(&line)
-                    && let Slot::Asking { status: slot, .. } = &mut self.welcome
-                {
-                    *slot = Some(status);
+                let status = Status::parse(&line);
+                let error = message_of(&line);
+                if let Some(heard) = self.heard_mut() {
+                    if status.is_some() {
+                        heard.status = status;
+                    } else if error.is_some() {
+                        heard.error = error;
+                    }
                 }
                 false
             }
             (Ask::Status, Item::Ended { code, stderr }) => self.status_ended(code, stderr),
-            (Ask::Status, Item::Failed(_)) => {
-                self.welcome = Slot::None;
-                true
-            }
             (Ask::Detect, Item::Line(line)) => self.detect_line(&line),
             (Ask::Detect, Item::Ended { code, stderr }) => {
                 let ready = self
@@ -1615,29 +1750,99 @@ impl State {
         self.spawn(Ask::Estimate);
     }
 
+    fn heard_mut(&mut self) -> Option<&mut Heard> {
+        match &mut self.welcome {
+            Slot::Asking { heard, .. } => Some(heard),
+            Slot::Open(w) if w.checking => Some(&mut w.heard),
+            _ => None,
+        }
+    }
+
     fn status_ended(&mut self, code: Option<i32>, stderr: String) -> bool {
-        let Slot::Asking { reopen, status } = std::mem::take(&mut self.welcome) else {
+        if self.welcome_shown().is_some_and(|w| w.checking) {
+            return self.recheck_ended(code, stderr);
+        }
+        let Slot::Asking { reopen, heard } = std::mem::take(&mut self.welcome) else {
             return false;
         };
-        let reopened = |reopen: bool, why: String, s: &mut State| {
-            if reopen {
-                s.toast(run_error(Ask::Status, code, why));
+        match onboard::judge(heard.status, heard.error, code, &stderr) {
+            onboard::Answer::Ready(status) => {
+                let step = if reopen {
+                    Step::from_status(&status)
+                } else {
+                    status
+                        .opens_on_launch()
+                        .then(|| Step::from_status(&status))
+                        .flatten()
+                };
+                if let Some(step) = step {
+                    self.open_welcome(step);
+                }
             }
+            onboard::Answer::TooOld { version } => {
+                self.engine_unusable(reopen, Check::TooOld, version)
+            }
+            onboard::Answer::Broken(why) => self.engine_unusable(reopen, Check::Broken(why), None),
+        }
+        true
+    }
+
+    fn engine_unusable(&mut self, reopen: bool, check: Check, version: Option<String>) {
+        let finished = !reopen && !onboard::home_status(&self.home).opens_on_launch();
+        if finished {
+            if check == Check::TooOld {
+                self.engine_old = Some(version);
+                self.note_engine_old();
+            }
+            return;
+        }
+        self.open_welcome(Step::Install);
+        if let Some(w) = self.welcome_mut() {
+            w.check = check;
+            if let (Some(v), Some(e)) = (version, w.engine.as_mut()) {
+                e.version = Some(v);
+            }
+        }
+    }
+
+    fn recheck_ended(&mut self, code: Option<i32>, stderr: String) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
         };
-        let Some(status) = status.filter(|_| code == Some(0)) else {
-            reopened(reopen, stderr, self);
-            return true;
-        };
-        let step = if reopen {
-            Step::from_status(&status)
-        } else {
-            status
-                .opens_on_launch()
-                .then(|| Step::from_status(&status))
-                .flatten()
-        };
-        if let Some(step) = step {
-            self.open_welcome(step);
+        w.checking = false;
+        let heard = std::mem::take(&mut w.heard);
+        let (from_home, rerun) = (w.from_home, w.rerun);
+        match onboard::judge(heard.status, heard.error, code, &stderr) {
+            onboard::Answer::TooOld { version } => {
+                w.check = Check::TooOld;
+                if let (Some(v), Some(e)) = (version, w.engine.as_mut()) {
+                    e.version = Some(v);
+                }
+            }
+            onboard::Answer::Broken(why) => w.check = Check::Broken(why),
+            onboard::Answer::Ready(status) => {
+                self.engine_old = None;
+                self.note_engine_old();
+                if from_home && !status.opens_on_launch() {
+                    self.welcome = Slot::None;
+                    self.reload();
+                    return true;
+                }
+                match Step::from_status(&status) {
+                    Some(step) => {
+                        self.open_welcome(step);
+                        if let Some(w) = self.welcome_mut() {
+                            w.rerun = rerun;
+                            w.from_home = from_home;
+                        }
+                    }
+                    None => {
+                        if let Some(w) = self.welcome_mut() {
+                            w.check = Check::Fine;
+                        }
+                    }
+                }
+            }
         }
         true
     }

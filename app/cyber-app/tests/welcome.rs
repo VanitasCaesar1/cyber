@@ -76,7 +76,11 @@ impl World {
     }
 
     fn status(&self, line: &str) {
-        fs::write(self.fake().join("status.json"), format!("{line}\n")).unwrap();
+        let mut v: Value = serde_json::from_str(line).unwrap();
+        if v.get("engine").is_none() {
+            v["engine"] = serde_json::json!({"version": "1.1.0", "contract": 2});
+        }
+        fs::write(self.fake().join("status.json"), format!("{v}\n")).unwrap();
     }
 
     fn put(&self, name: &str, text: &str) {
@@ -1598,4 +1602,322 @@ fn nothing_in_the_words_passes_its_column_or_the_footer() {
             }
         }
     }
+}
+
+const NO_ONBOARD: &str = r#"#!/bin/sh
+echo "$@" >> "$CYBER_HOME/fake/args.log"
+case "$1" in
+  --version) echo "cyber 1.0.1" ;;
+  *) echo "error: unrecognized subcommand '$1'" >&2; exit 2 ;;
+esac
+"#;
+
+const FAILS_WITH_AN_ERROR: &str = r#"#!/bin/sh
+echo "$@" >> "$CYBER_HOME/fake/args.log"
+case "$1" in
+  --version) echo "cyber 1.1.0" ;;
+  *)
+    printf '{"event":"error","message":"the setup record is unreadable\\nIt was written by another Cyber.\\nTried onboard-state.json"}\n'
+    exit 1
+    ;;
+esac
+"#;
+
+const FAILS_WITH_USAGE_AND_AN_ERROR: &str = r#"#!/bin/sh
+echo "$@" >> "$CYBER_HOME/fake/args.log"
+case "$1" in
+  --version) echo "cyber 1.1.0" ;;
+  *) echo '{"event":"error","message":"a flag it does not know"}'; exit 2 ;;
+esac
+"#;
+
+fn swap(w: &World, script: &str) {
+    let bin = w.user.join(".local/bin/cyber");
+    fs::write(&bin, script).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn check_of(s: &State) -> Option<cyber_app::welcome::Check> {
+    match &s.welcome {
+        Slot::Open(w) => Some(w.check.clone()),
+        _ => None,
+    }
+}
+
+fn engine_version(s: &State) -> Option<String> {
+    match &s.welcome {
+        Slot::Open(w) => w.engine.as_ref().and_then(|e| e.version.clone()),
+        _ => None,
+    }
+}
+
+fn landed_on_install(w: &World, rt: &mut Runtime<State>, status: &str) {
+    w.status(status);
+    rt.state.ask_welcome(false);
+    wait_for(rt, "the status answer", |s| !s.welcome_asking());
+    wait_for(rt, "the engine's version", |s| engine_version(s).is_some());
+    settle(rt);
+}
+
+#[test]
+fn an_engine_with_no_onboard_lands_on_install_saying_it_needs_an_update() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    for name in [
+        "Cyber needs an update.",
+        "Update engine",
+        "Check again",
+        "Skip setup",
+    ] {
+        assert!(has_name(&rt, name), "{name}: {}", names(&rt));
+    }
+    assert!(!has_name(&rt, "Find agents"));
+    assert!(rt.find("welcome/engine/update-line").is_some());
+    assert_eq!(engine_version(&rt.state).as_deref(), Some("cyber 1.0.1"));
+    assert_eq!(
+        w.args(),
+        ["onboard status", "--version"],
+        "nothing but the two questions was asked"
+    );
+}
+
+#[test]
+fn a_status_line_without_an_engine_is_contract_one_and_says_the_same() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    let mut rt = runtime(&w);
+    w.put("status.json", &format!("{NOT_STARTED}\n"));
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    wait_for(&mut rt, "the engine's version", |s| {
+        engine_version(s).is_some()
+    });
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert!(has_name(&rt, "Cyber needs an update."), "{}", names(&rt));
+}
+
+#[test]
+fn an_engine_below_the_contract_says_so_and_keeps_the_version_it_named() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    let mut rt = runtime(&w);
+    let old = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.0.9","contract":1}}"#;
+    landed_on_install(&w, &mut rt, old);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert_eq!(engine_version(&rt.state).as_deref(), Some("1.0.9"));
+    assert!(has_name(&rt, "Cyber needs an update."));
+}
+
+#[test]
+fn an_engine_above_the_contract_goes_on_as_normal() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    let mut rt = runtime(&w);
+    let newer = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"2.4.0","contract":3}}"#;
+    open_at(&w, &mut rt, newer);
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+    assert_eq!(check_of(&rt.state), Some(Check::Fine));
+    rt.state.welcome_primary();
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(has_name(&rt, "Cyber is installed."), "{}", names(&rt));
+    assert!(!has_name(&rt, "Cyber needs an update."));
+    assert!(has_name(&rt, "Find agents"));
+}
+
+#[test]
+fn a_status_that_fails_with_an_error_says_cyber_didnt_start_and_try_again_runs_it_again() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, FAILS_WITH_AN_ERROR);
+    let mut rt = runtime(&w);
+    w.status(NOT_STARTED);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(matches!(check_of(&rt.state), Some(Check::Broken(_))));
+    for name in ["Cyber didn't start.", "Try again", "Skip setup"] {
+        assert!(has_name(&rt, name), "{name}: {}", names(&rt));
+    }
+    assert!(
+        has_name(&rt, "the setup record is unreadable"),
+        "{}",
+        names(&rt)
+    );
+    assert!(!has_name(&rt, "Cyber needs an update."));
+    assert!(rt.find("welcome/engine/said").is_none());
+    click(&mut rt, "welcome/details/open");
+    assert!(rt.find("welcome/engine/said").is_some());
+
+    swap(&w, FAKE);
+    w.status(IN_PROGRESS);
+    let before = w.args().iter().filter(|a| *a == "onboard status").count();
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "welcome to go on", |s| {
+        step(s) == Some(Step::Detect)
+    });
+    assert_eq!(check_of(&rt.state), Some(Check::Fine));
+    assert_eq!(
+        w.args().iter().filter(|a| *a == "onboard status").count(),
+        before + 1
+    );
+}
+
+#[test]
+fn a_usage_exit_that_carries_an_error_line_is_broken_not_too_old() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, FAILS_WITH_USAGE_AND_AN_ERROR);
+    let mut rt = runtime(&w);
+    w.status(NOT_STARTED);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert_eq!(
+        check_of(&rt.state),
+        Some(Check::Broken("a flag it does not know".to_owned()))
+    );
+}
+
+#[test]
+fn check_again_after_the_engine_is_swapped_continues_at_the_step_status_names() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+
+    assert!(rt.state.welcome_check_again());
+    wait_for(&mut rt, "the second answer", |s| {
+        check_of(s) == Some(Check::TooOld) && !s.welcome_shown().is_some_and(|w| w.checking)
+    });
+    assert_eq!(step(&rt.state), Some(Step::Install), "still too old");
+
+    swap(&w, FAKE);
+    w.status(AT_KEEP);
+    click(&mut rt, "welcome/engine/check");
+    wait_for(&mut rt, "welcome to go to Keep", |s| {
+        step(s) == Some(Step::Keep)
+    });
+    assert_eq!(check_of(&rt.state), Some(Check::Fine));
+    assert!(!has_name(&rt, "Cyber needs an update."));
+}
+
+#[test]
+fn a_finished_home_with_an_old_engine_opens_home_with_the_needs_line_and_its_action_opens_the_update()
+ {
+    use cyber_app::welcome::Check;
+    let w = world();
+    skipped_home(&w, "sh");
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert!(
+        !rt.state.welcome_open(),
+        "a finished home never opens Welcome"
+    );
+    assert_eq!(rt.state.engine_old, Some(None));
+    home_needs(&mut rt);
+    for name in ["Cyber needs an update", "Update engine"] {
+        assert!(has_name(&rt, name), "{name}: {}", names(&rt));
+    }
+    assert!(rt.state.overview().is_some_and(|o| o.needs_you()));
+
+    click(&mut rt, "need/engine-old/act");
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert!(has_name(&rt, "Cyber needs an update."), "{}", names(&rt));
+
+    swap(&w, FAKE);
+    w.status(DONE);
+    click(&mut rt, "welcome/engine/check");
+    wait_for(&mut rt, "welcome to close", |s| !s.welcome_open());
+    assert_eq!(rt.state.engine_old, None);
+    assert!(rt.state.overview().is_none_or(|o| o.engine_old().is_none()));
+}
+
+#[test]
+fn a_finished_home_whose_engine_broke_opens_home_and_asks_for_nothing_more() {
+    let w = world();
+    skipped_home(&w, "sh");
+    swap(&w, FAILS_WITH_AN_ERROR);
+    let mut rt = runtime(&w);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert!(!rt.state.welcome_open());
+    assert_eq!(rt.state.engine_old, None);
+    assert_eq!(w.args().first().map(String::as_str), Some("onboard status"));
+}
+
+#[test]
+fn skip_setup_on_the_update_screen_leaves_without_asking_an_engine_that_cannot_skip() {
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    as_agent(&mut rt);
+    assert!(
+        !disabled(&rt, "Skip setup"),
+        "it writes nothing, so the agent band does not turn it off"
+    );
+    assert!(rt.state.welcome_leave());
+    frame(&mut rt);
+    assert!(!rt.state.welcome_open());
+    assert!(
+        !w.args().iter().any(|a| a == "onboard skip"),
+        "{:?}",
+        w.args()
+    );
+    assert_eq!(rt.state.engine_old, Some(Some("1.0.1".to_owned())));
+}
+
+#[test]
+fn pressing_update_engine_copies_the_install_line_and_runs_nothing_else() {
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    let line = match &rt.state.welcome {
+        Slot::Open(open) => open.update_line(),
+        _ => unreachable!(),
+    };
+    assert!(line.ends_with("/install.sh | sh"), "{line}");
+    assert!(rt.state.welcome_primary());
+    frame(&mut rt);
+    match &rt.state.welcome {
+        Slot::Open(open) => assert!(open.copied),
+        _ => unreachable!(),
+    }
+    assert!(
+        !w.args()
+            .iter()
+            .any(|a| a.starts_with("onboard") && a != "onboard status"),
+        "{:?}",
+        w.args()
+    );
+}
+
+#[test]
+fn an_agent_can_still_try_again_because_checking_writes_nothing() {
+    let w = world();
+    swap(&w, FAILS_WITH_AN_ERROR);
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    w.status(NOT_STARTED);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert!(!disabled(&rt, "Try again"));
+    swap(&w, FAKE);
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "welcome to go on", |s| {
+        step(s) == Some(Step::Hello)
+    });
 }

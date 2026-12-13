@@ -18,6 +18,7 @@ pub enum ErrorCode {
     ConfigUnreadable,
     IndexUnreadable,
     AppTooOld { by: Option<String> },
+    OnboardTooOld { version: Option<String> },
     CoverageUnreadable,
     HooksMissing { agents: Vec<String> },
     HookFailing { count: usize, hook: String },
@@ -62,6 +63,7 @@ pub enum ActionKind {
     CheckHooks,
     SetUpCyber,
     InstallCyber,
+    UpdateEngine,
     TryAgain,
 }
 
@@ -136,9 +138,10 @@ impl ErrorCode {
             ErrorCode::ConfigUnreadable
             | ErrorCode::IndexUnreadable
             | ErrorCode::AppTooOld { .. } => Level::Blocking,
-            ErrorCode::CliNotFound | ErrorCode::CommandFailed { .. } | ErrorCode::WriteFailed => {
-                Level::Action
-            }
+            ErrorCode::CliNotFound
+            | ErrorCode::OnboardTooOld { .. }
+            | ErrorCode::CommandFailed { .. }
+            | ErrorCode::WriteFailed => Level::Action,
             ErrorCode::CoverageUnreadable | ErrorCode::SearchFailed => Level::Section,
         }
     }
@@ -224,6 +227,15 @@ pub fn presentation_with(
                     None => "Your Cyber home was last written by a newer Cyber. Update the app so it reads those files correctly.".to_owned(),
                 },
                 Some(Action::of("Update the app", ActionKind::UpdateApp).out()),
+            ),
+            ErrorCode::OnboardTooOld { version } => (
+                Tone::Warn,
+                "Cyber needs an update".to_owned(),
+                match version {
+                    Some(v) => format!("The cyber on this Mac is {v}, older than this app can use. Update it, then check again."),
+                    None => "The cyber on this Mac is older than this app can use. Update it, then check again.".to_owned(),
+                },
+                Some(Action::of("Update engine", ActionKind::UpdateEngine)),
             ),
             ErrorCode::CoverageUnreadable => (
                 Tone::Bad,
@@ -735,6 +747,28 @@ mod tests {
     }
 
     #[test]
+    fn onboard_too_old_is_an_action_error_with_update_engine_and_never_blocks_the_home() {
+        let p = at(ErrorCode::OnboardTooOld {
+            version: Some("0.9.0".to_owned()),
+        });
+        expect(
+            &p,
+            Level::Action,
+            Tone::Warn,
+            "Update engine",
+            ActionKind::UpdateEngine,
+        );
+        assert!(!p.action.unwrap().out);
+        assert_eq!(p.headline, "Cyber needs an update");
+        assert!(p.sentence.contains("0.9.0"), "{}", p.sentence);
+        assert!(!ActionKind::UpdateEngine.writes());
+        assert!(
+            worst(&[err(ErrorCode::OnboardTooOld { version: None })]).is_none(),
+            "it never speaks for the status sentence"
+        );
+    }
+
+    #[test]
     fn coverage_unreadable_is_a_section_error_with_try_again() {
         let p = at(ErrorCode::CoverageUnreadable);
         expect(
@@ -846,6 +880,10 @@ mod tests {
             ErrorCode::ConfigUnreadable,
             ErrorCode::IndexUnreadable,
             ErrorCode::AppTooOld { by: None },
+            ErrorCode::OnboardTooOld { version: None },
+            ErrorCode::OnboardTooOld {
+                version: Some("0.9.0".to_owned()),
+            },
             ErrorCode::CoverageUnreadable,
             ErrorCode::HooksMissing { agents: vec![] },
             ErrorCode::HookFailing {

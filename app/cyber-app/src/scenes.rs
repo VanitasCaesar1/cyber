@@ -370,6 +370,25 @@ pub fn welcome_install(s: &mut State) {
     open_welcome(s, welcome_at(crate::welcome::Step::Install));
 }
 
+pub fn welcome_engine_old(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Install);
+    w.check = crate::welcome::Check::TooOld;
+    open_welcome(s, w);
+}
+
+pub fn welcome_engine_broken(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Install);
+    w.engine = Some(crate::welcome::Engine {
+        path: std::path::PathBuf::from("/Users/sample/.local/bin/cyber"),
+        version: None,
+    });
+    w.check = crate::welcome::Check::Broken(
+        "Cyber can't read its setup record.\nonboard-state.json: expected value at line 1 column 1\nThe file is in your Cyber home; move it aside and press Try again.".to_owned(),
+    );
+    w.details_open = true;
+    open_welcome(s, w);
+}
+
 pub fn welcome_detect(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Detect);
     let detected = welcome_detected();

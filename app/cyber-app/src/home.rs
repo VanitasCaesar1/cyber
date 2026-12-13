@@ -1918,6 +1918,7 @@ fn need_card(t: &Tokens, need: &Need) -> El {
         NeedAction::CheckHooks => "Check hooks",
         NeedAction::DraftRules => "Draft rules",
         NeedAction::AddModel => "Set model command",
+        NeedAction::UpdateEngine => "Update engine",
     };
     let action = need.action;
     let trigger = format!("{key}/act");
@@ -1934,6 +1935,7 @@ fn need_card(t: &Tokens, need: &Need) -> El {
             NeedAction::AddModel => s.go_to(crate::search::Place::Pane(
                 crate::settings_view::Pane::Learning,
             )),
+            NeedAction::UpdateEngine => s.show_engine_update(),
         });
     card(t, key, NEED_W)
         .child(

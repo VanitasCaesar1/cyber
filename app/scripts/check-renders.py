@@ -127,6 +127,13 @@ def main():
             }
             leave = next((v for k, v in leaves.items() if png.name.startswith(k)), "Skip setup")
             needs = (f'"{leave}"', '"Quit any time. Cyber picks up here."')
+            engine = {
+                "welcome-engine-old": ("Cyber needs an update.", "Update engine", "Check again"),
+                "welcome-engine-broken": ("Cyber didn't start.", "Try again", "Details"),
+            }
+            for k, words in engine.items():
+                if png.name.startswith(k):
+                    needs += tuple(f'"{w}"' for w in words)
             problems += welcome_frame(png, tree, want, scale)
         elif png.name.startswith("search"):
             needs = ('"Search"',)

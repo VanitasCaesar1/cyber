@@ -210,6 +210,7 @@ pub enum NeedAction {
     CheckHooks,
     DraftRules,
     AddModel,
+    UpdateEngine,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,6 +375,19 @@ impl Overview {
                 action: NeedAction::CheckHooks,
             });
         }
+        if let Some(version) = self.engine_old() {
+            out.push(Need {
+                key: "engine-old",
+                title: "Cyber needs an update".to_owned(),
+                detail: match version {
+                    Some(v) => format!(
+                        "The cyber on this Mac is {v}, older than this app can use. Welcome and the night's run need the new one."
+                    ),
+                    None => "The cyber on this Mac is older than this app can use. Welcome and the night's run need the new one.".to_owned(),
+                },
+                action: NeedAction::UpdateEngine,
+            });
+        }
         match &self.draft_need {
             Some(DraftNeed::Draft) => out.push(Need {
                 key: "draft-rules",
@@ -420,6 +434,13 @@ impl Overview {
         }
     }
 
+    pub fn engine_old(&self) -> Option<Option<&str>> {
+        self.health.iter().find_map(|e| match &e.code {
+            ErrorCode::OnboardTooOld { version } => Some(version.as_deref()),
+            _ => None,
+        })
+    }
+
     pub fn needs_you(&self) -> bool {
         self.needs_count() > 0
     }
@@ -432,6 +453,7 @@ impl Overview {
                     .any(|e| matches!(e.code, ErrorCode::HookFailing { .. })),
             )
             + usize::from(self.draft_need.is_some())
+            + usize::from(self.engine_old().is_some())
     }
 
     pub fn repository(&self, name: &str, key: Option<&str>) -> Option<&Repository> {
