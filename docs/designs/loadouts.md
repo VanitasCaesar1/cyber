@@ -134,6 +134,7 @@ skills = ["frontend-design", "native-feel", "feel", "unslop-ui"]
 ```
 
 *   **A skill is named by its folder name,** the key `cyber skills set` already uses. For every skill Cyber can hide, it equals the `name` in the skill's `SKILL.md`; skill-toggles leaves skills where the two differ read-only. That lets one instinct work in both agents: `native-feel` is the Claude Code profile's skill in one thread and Codex's in another.
+*   **A Codex plugin's skill is named `<plugin>:<skill>`,** as Codex lists it. It can't be hidden, so naming it in an instinct has no effect.
 *   **A skill the agent doesn't have** is skipped on that agent and listed by `cyber loadout show` as `not on codex`. It is not an error, so an instinct can name skills one agent lacks.
 *   **A skill Cyber can't hide** may be named; naming it has no effect, since it stays visible anyway, and `show` says so.
 *   **The file's name is the instinct's name.** A key other than `protocol`, `description` and `skills`, and a `protocol` other than `CYBER_V1`, are refused with a line naming the file. Cyber never writes these files, so it never has to keep keys it doesn't know.
@@ -152,7 +153,7 @@ instincts = ["design", "frontend", "testing"]
 
 ### Which skills Cyber can hide
 
-`skills::installed` reads personal and plugin skills for each Claude Code profile and `~/.agents/skills` for Codex. Step 1 adds project and system skills, and maps each source to whether a run can hide it:
+`skills::installed` reads personal and plugin skills for each Claude Code profile and, for Codex, the user skills, `$CODEX_HOME/skills/<name>`, and the plugin skills. Step 1 adds project and system skills, and maps each source to whether a run can hide it. On 2026-12-13 a real `cyber codex` run on codex-cli 0.177.3 showed that Codex lists more than `~/.agents/skills/<name>`: it reads `~/.agents/skills` recursively, reads `$CODEX_HOME/skills/<name>`, and lists enabled plugins' skills, so the rows below read all three, and a launcher that hid only the first kept dozens of skills visible.
 
 | Agent | Source | Where | Hidden for one run |
 |---|---|---|---|
@@ -160,11 +161,18 @@ instincts = ["design", "frontend", "testing"]
 | Claude Code | Personal, `Switch` is `NameDiffers`, `Words` or `Unavailable` | as above | No: folder and name differ, a value Cyber doesn't write is set, or `settings.json` can't be read |
 | Claude Code | Plugin | the plugin's `skills/` | No |
 | Claude Code | Project | `<folder>/.claude/skills/<name>/SKILL.md` | No |
-| Codex | User | `~/.agents/skills/<name>/SKILL.md` | Yes, through `-c` (its `Switch` is `Unavailable` only because Cyber writes no Codex file) |
-| Codex | Project | `<folder>/.agents/skills/<name>/SKILL.md` | No |
+| Codex | User | `~/.agents/skills/**/SKILL.md` (any depth Codex scans) and `$CODEX_HOME/skills/<name>/SKILL.md` | Yes, through `-c` (its `Switch` is `Unavailable` only because Cyber writes no Codex file) |
+| Codex | Plugin | `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>/<version>/skills/**/SKILL.md`, for an enabled plugin's current version | No |
+| Codex | Project | `<folder>/.agents/skills/**/SKILL.md` | No |
 | Codex | System | `$CODEX_HOME/skills/.system/<name>/SKILL.md` | No |
 
 Claude Code's own built-in skills have no `SKILL.md` on disk; `cyber skills cost` names them as not counted.
+
+How Cyber reads Codex's folders follows what Codex does, as far as one machine and Codex's published behaviour show:
+
+*   **User and project folders are walked recursively** (skipping names that start with `.`, following links and the walk's reach into a skill folder were checked against a real session listing; the six-level limit is not yet confirmed), to six levels of folders below the root, in a breadth-first walk that skips every name starting with `.` (so `.trash`, `.system` and a sync tool's staging folders are not read), follows links to folders once each, and keeps looking inside a folder that already holds a `SKILL.md`. A skill's folder name is the name of the folder holding its `SKILL.md`, however deep. Two skills may share a folder name; both are read, and hiding that name names both paths in `-c`. A `SKILL.md` reached through two roots (a link from `$CODEX_HOME/skills` to `~/.agents/skills`, say) is read once.
+*   **A plugin is active** when `$CODEX_HOME/config.toml` has `[plugins."<plugin>@<marketplace>"]` without `enabled = false`, and also, for the marketplace `openai-curated-remote`, when its folder is in the cache with no entry in the config (the real machine listed such plugins with none). Its current version is the folder named `local`, else the last one by name. Its namespace is the `name` in `.codex-plugin/plugin.json` (else `.claude-plugin/plugin.json`, else the plugin's name), and its skills are in the folder that manifest's `skills` key names, `skills` by default. Cyber names each plugin skill `<namespace>:<name>`, as Codex lists it, so two plugins that both ship a `pdf` skill stay two. Cyber does not read which plugins an account has installed remotely, and does not follow a plugin that Codex shadows with another of the same name (the real machine listed the remote `visualize` and not the bundled one); where two active plugins give one namespaced name, the later marketplace in sorted order wins.
+*   **Not read:** the `[[skills.config]]` entries in the person's own `config.toml`, and a skill's own opt-outs (`allow_implicit_invocation: false`, `disable-model-invocation`). Codex leaves such a skill out of its listing, and Cyber still counts it (it hides it too, which changes nothing), so Cyber's count can be higher than the listing by those skills (on the maintainer's machine, 25 disabled in the config and one with an opt-out).
 
 ### Commands
 
@@ -277,7 +285,7 @@ A profile with `web` applied has `web`'s outside skills off in `settings.json`. 
 | Agent | Hidden for one thread | Stays visible | Profile-wide |
 |---|---|---|---|
 | Claude Code | Personal skills, through `--settings` | Plugin and project skills; personal skills whose folder name and `name` differ, that carry a value Cyber doesn't write, or whose `settings.json` can't be read | `cyber loadout apply` |
-| Codex | User skills in `~/.agents/skills`, through `-c` | Project and system skills | None |
+| Codex | User skills in `~/.agents/skills` (nested ones too) and `$CODEX_HOME/skills`, through `-c` | Plugin, project and system skills | None |
 | Others | Nothing | Everything | None |
 
 ### Names

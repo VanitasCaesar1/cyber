@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::read::{frontmatter_cut, hideable, installed_in, read_capped, Raw, Why};
-use super::{Skill, Switch};
+use super::{Skill, Source, Switch};
 use crate::hooks::{AgentDirs, RowAgent};
 
 const SKILL_FILE_MAX: u64 = 1024 * 1024;
@@ -117,6 +117,12 @@ fn counted(skill: &Skill) -> Counted {
             (name.unwrap_or_else(|| skill.folder.clone()), description)
         }
         _ => (skill.name.clone(), skill.description.clone()),
+    };
+    let name = match &skill.source {
+        Source::CodexPlugin { plugin } if !name.starts_with(&format!("{plugin}:")) => {
+            format!("{plugin}:{name}")
+        }
+        _ => name,
     };
     Counted {
         bytes: (name.len() + description.map_or(0, |d| d.len())) as u64,

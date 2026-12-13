@@ -387,7 +387,8 @@ fn comes_from(skill: &Skill) -> String {
     match &skill.source {
         Source::Personal => "your skills folder".to_owned(),
         Source::Plugin { plugin } => format!("plugin {plugin}"),
-        Source::CodexUser => "~/.agents/skills".to_owned(),
+        Source::CodexUser => "~/.agents/skills or $CODEX_HOME/skills".to_owned(),
+        Source::CodexPlugin { plugin } => format!("Codex plugin {plugin}"),
         Source::Project => "this folder's .claude/skills".to_owned(),
         Source::CodexProject => "this folder's .agents/skills".to_owned(),
         Source::CodexSystem => "Codex's system skills".to_owned(),
@@ -399,6 +400,7 @@ fn source_word(source: &Source) -> &'static str {
         Source::Personal => "personal",
         Source::Plugin { .. } => "plugin",
         Source::CodexUser => "codex",
+        Source::CodexPlugin { .. } => "codex-plugin",
         Source::Project => "project",
         Source::CodexProject => "codex-project",
         Source::CodexSystem => "codex-system",
@@ -503,7 +505,7 @@ fn list_text(installed: &Installed, check: &Check, ctx: &Ctx) -> String {
         }
     }
     if !installed.codex.is_empty() {
-        out.push_str("\nCodex, ~/.agents/skills\n");
+        out.push_str("\nCodex\n");
         for s in &installed.codex {
             out.push_str(&row(s, check, home));
         }

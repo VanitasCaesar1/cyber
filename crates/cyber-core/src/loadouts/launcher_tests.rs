@@ -186,6 +186,32 @@ fn codex_names_come_from_the_file_path_when_there_is_one() {
     assert_eq!(codex_names(body), ["one", "folder-name", "bare", "abc"]);
 }
 
+#[test]
+fn codex_plugin_entries_keep_their_namespaced_name_and_duplicates_stay_listed() {
+    let body = "### Skill roots\n- `r1` = `/h/.agents/skills`\n- `r2` = `/h/.codex/plugins/cache/m/p/1/skills`\n### Available skills\n- pdf: (file: r1/pdf/SKILL.md)\n- p:pdf: About it (file: r2/pdf/SKILL.md)\n- pdf: (file: r1/synced/abc/pdf/SKILL.md)\n";
+    assert_eq!(codex_names(body), ["pdf", "p:pdf", "pdf"]);
+    let resolved = Resolved {
+        loadout: "web".into(),
+        agent: RowAgent::Codex,
+        profile: "codex".into(),
+        on: vec!["keep".into()],
+        hidden: vec!["pdf".into()],
+        visible: vec![("p:pdf".into(), crate::skills::Why::Plugin)],
+        missing: Vec::new(),
+        bytes_before: 0,
+        bytes_after: 0,
+        hash: hash(),
+        installed: Vec::new(),
+        plugin_dir: None,
+    };
+    let namespaced_only = vec!["keep".to_owned(), "p:pdf".to_owned()];
+    assert_eq!(compare(&resolved, namespaced_only).result, Outcome::Pass);
+    let leaked = vec!["keep".to_owned(), "pdf".to_owned(), "pdf".to_owned()];
+    let got = compare(&resolved, leaked);
+    assert_eq!(got.result, Outcome::Mismatch);
+    assert_eq!(got.unexpected, ["pdf"]);
+}
+
 fn write_transcript(dir: &Path, lines: &[&str]) -> std::path::PathBuf {
     let path = dir.join("session.jsonl");
     fs::write(&path, lines.join("\n") + "\n").unwrap();

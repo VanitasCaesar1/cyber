@@ -193,7 +193,7 @@ A **skill** is a folder with a `SKILL.md` file that an agent can load when the w
 - A **loadout** is the instincts one kind of thread needs, such as `web`, `ios` or `ops`: `loadouts/<name>.toml`. Instincts and loadouts have separate names, so both may be called `web`. The loadout name `none` is reserved: it means no loadout.
 - A **launcher** is a command that starts an agent with only its loadout's skills, for that run. It is not built yet; today `cyber loadout list` and `cyber loadout show` read your files and say what a launcher would keep and hide, and `cyber skills cost` counts the bytes.
 
-Cyber can hide only your own skills: a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills`. A plugin's, a project's and a system skill stay visible, and `show` names each with the reason. [Loadouts](loadouts.md) has the file formats and examples; the design is in [`docs/designs/loadouts.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md).
+Cyber can hide only your own skills: a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills` (nested folders too) or `$CODEX_HOME/skills`. A plugin's, a project's and a system skill stay visible, and `show` names each with the reason. [Loadouts](loadouts.md) has the file formats and examples; the design is in [`docs/designs/loadouts.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md).
 
 ## The core pack
 

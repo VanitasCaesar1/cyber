@@ -324,6 +324,32 @@ fn skills_are_grouped_by_who_sees_them_and_each_switch_is_named() {
 }
 
 #[test]
+fn codex_plugin_skills_and_a_second_skill_of_the_same_name_get_their_own_rows() {
+    let w = world(Some("2.1.340"));
+    let codex = w.user.join(".codex");
+    put(
+        &codex.join("config.toml"),
+        "[plugins.\"kit@market\"]\nenabled = true\n",
+    );
+    let kit = codex.join("plugins/cache/market/kit/1.0.0");
+    put(
+        &kit.join(".codex-plugin/plugin.json"),
+        "{\"name\": \"kit\", \"skills\": \"./skills/\"}",
+    );
+    skill(&kit.join("skills"), "lint", None);
+    skill(&w.user.join(".agents/skills/synced/copy"), "release", None);
+    let rt = runtime(state(&w, Person::present()));
+    assert!(has_name(&rt, "Skills for Codex"));
+    assert!(has_name(&rt, "kit:lint"));
+    assert!(has_name(&rt, "Codex plugin skills have no switch"));
+    let releases = nodes(&rt.accessibility_json())
+        .iter()
+        .filter(|n| n["name"] == "release")
+        .count();
+    assert_eq!(releases, 2);
+}
+
+#[test]
 fn the_page_names_the_binary_it_checked() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));

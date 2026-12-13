@@ -316,12 +316,12 @@ Only `y` writes. It refuses, and writes nothing, when: `claude --version` can't 
 
 ### What the skills cost
 
-`cyber skills cost` counts, for the current folder, the bytes of each skill's name and description that a session starts with: one block for each Claude Code profile and one for Codex. Each block gives the skill count and the bytes, then the bytes of skills Cyber can hide for one run (a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills`) and the bytes of skills it can't, by reason:
+`cyber skills cost` counts, for the current folder, the bytes of each skill's name and description that a session starts with: one block for each Claude Code profile and one for Codex. Each block gives the skill count and the bytes, then the bytes of skills Cyber can hide for one run (a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills`, nested or not, or in `$CODEX_HOME/skills`) and the bytes of skills it can't, by reason:
 
 | Reason | Skills |
 |---|---|
-| `plugin` | A Claude Code plugin's skills, which have no per-skill switch |
-| `project` | `<folder>/.claude/skills` for Claude Code, `<folder>/.agents/skills` for Codex |
+| `plugin` | A Claude Code plugin's skills, which have no per-skill switch, and the skills of Codex's enabled plugins in `$CODEX_HOME/plugins/cache`, which Codex lists as `<plugin>:<skill>` |
+| `project` | `<folder>/.claude/skills` for Claude Code, `<folder>/.agents/skills` (at any depth Codex reads) for Codex |
 | `system` | Codex's own, in `$CODEX_HOME/skills/.system` |
 | `name differs` | A personal skill whose folder name and `name` differ |
 | `other value` | A personal skill whose `skillOverrides` value is one Cyber doesn't write (`name-only`, `user-invocable-only`) |
