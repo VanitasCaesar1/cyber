@@ -153,7 +153,12 @@ fn answer_once(answered: &AtomicBool, text: &str) -> bool {
     true
 }
 
-fn failed(agent: &str, fail: Fail, installed: bool, why: &str) -> String {
+fn failed(agent: &str, fail: Fail, unattended: bool, installed: bool, why: &str) -> String {
+    let closed_by = if unattended {
+        "this is an unattended fleet node"
+    } else {
+        "fail = \"closed\""
+    };
     match (fail, installed) {
         (Fail::Open, false) => guard::respond(agent, &guard::decide(Vec::new(), false)),
         (Fail::Open, true) => guard::respond(
@@ -173,7 +178,7 @@ fn failed(agent: &str, fail: Fail, installed: bool, why: &str) -> String {
                 action: Some(Action::Block),
                 configured: Some(Action::Block),
                 message: format!(
-                    "cyber guard could not check this call ({why}) and fail = \"closed\", so it is refused. Tell the person."
+                    "cyber guard could not check this call ({why}) and {closed_by}, so it is refused. Tell the person."
                 ),
                 hits: Vec::new(),
             },
@@ -187,9 +192,13 @@ fn check(agent: &str) -> ExitCode {
     let installed = guard::installed_session();
     let refuse = installed.is_some();
     let compiled = guard::for_check(&home);
-    let (fail, timeout_ms) = match &compiled {
-        Ok(c) => (c.fail, c.timeout_ms),
-        Err(_) => (Fail::Open, cyber_core::accept::DEFAULT_TIMEOUT_MS),
+    let (fail, unattended, timeout_ms) = match &compiled {
+        Ok(c) => (c.fail, c.unattended, c.timeout_ms),
+        Err(_) => {
+            let unattended = cyber_core::fleet::unattended(&home);
+            let fail = if unattended { Fail::Closed } else { Fail::Open };
+            (fail, unattended, cyber_core::accept::DEFAULT_TIMEOUT_MS)
+        }
     };
     let answered = Arc::new(AtomicBool::new(false));
     {
@@ -202,6 +211,7 @@ fn check(agent: &str) -> ExitCode {
             let text = failed(
                 &agent,
                 fail,
+                unattended,
                 refuse,
                 &format!("no answer within {timeout_ms} ms"),
             );
@@ -257,7 +267,7 @@ fn check(agent: &str) -> ExitCode {
         }
         Err(err) => {
             let why = one_line(&format!("{err:#}"));
-            if answer_once(&answered, &failed(agent, fail, refuse, &why)) {
+            if answer_once(&answered, &failed(agent, fail, unattended, refuse, &why)) {
                 guard::log_failure(&home, agent, &why, fail, refuse);
             }
         }
@@ -390,6 +400,7 @@ fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
         }
         Err(_) => (cyber_core::accept::DEFAULT_TIMEOUT_MS, Fail::Open),
     };
+    let closed = fail == Fail::Closed || cyber_core::fleet::unattended(&home);
     let (bin, bin_warning) = hooks::chosen_binary(&home)?;
     let bin_text = bin.to_string_lossy().into_owned();
     if let (Some(hooks::Warning::UnlinkedBinary { path }), false) = (&bin_warning, remove) {
@@ -403,7 +414,7 @@ fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
         let plan = if remove {
             hooks::guard_remove_plan(path, *agent)?
         } else {
-            hooks::guard_plan(path, *agent, &bin_text, timeout_ms, fail == Fail::Closed)?
+            hooks::guard_plan(path, *agent, &bin_text, timeout_ms, closed)?
         };
         let shown = match plan.change {
             "add" => format!("add {}", agent_event(*agent)),
@@ -416,6 +427,9 @@ fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
     }
     if !remove {
         println!("the hook runs: {}", agent.command(&bin_text));
+        if closed && fail == Fail::Open {
+            println!("this is an unattended fleet node, so the hook refuses calls when cyber is missing or fails");
+        }
     }
     if plans.iter().all(|p| p.change == "none") {
         return Ok(ExitCode::SUCCESS);

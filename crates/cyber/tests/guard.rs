@@ -892,3 +892,79 @@ fn an_unattended_node_refuses_what_would_ask_and_fails_closed() {
     assert_eq!(compiled["fail"], "closed");
     assert_eq!(compiled["unattended"], true);
 }
+
+#[test]
+fn an_unattended_node_refuses_when_the_rules_cannot_load() {
+    let s = Setup::new();
+    let call = json!({"session_id": "s1", "transcript_path": "/t", "cwd": s.ws, "permission_mode": "default",
+                      "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                      "tool_input": {"command": "ls"}});
+    fs::write(s.cyber_home().join("config.toml"), "this is = not toml [").unwrap();
+    let _ = fs::remove_file(s.cyber_home().join("guard/compiled.json"));
+    let out = s.check("claude-code", &call);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "");
+
+    let fleet = s.cyber_home().join("fleet");
+    fs::create_dir_all(&fleet).unwrap();
+    for node in [
+        "node_id = \"01J00000000000000000000N01\"\nattended = false\njoined_at = \"2026-12-12T09:00:00.000Z\"\n",
+        "not a node file [",
+    ] {
+        fs::write(fleet.join("node.toml"), node).unwrap();
+        let out = s.check("claude-code", &call);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{v}");
+        let why = v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap();
+        assert!(why.contains("this is an unattended fleet node"), "{why}");
+    }
+
+    fs::write(
+        fleet.join("node.toml"),
+        "node_id = \"01J00000000000000000000N01\"\nattended = true\njoined_at = \"2026-12-12T09:00:00.000Z\"\n",
+    )
+    .unwrap();
+    let out = s.check("claude-code", &call);
+    assert_eq!(text(&out.stdout), "");
+    let failures = read(&s.cyber_home().join("guard/failures.jsonl"));
+    assert_eq!(failures.lines().count(), 4, "{failures}");
+}
+
+#[test]
+fn an_unattended_node_installs_the_guard_failing_closed() {
+    let s = Setup::new();
+    fs::create_dir_all(s.home().join(".claude")).unwrap();
+    fs::write(s.home().join(".claude/settings.json"), "{}\n").unwrap();
+    let fleet = s.cyber_home().join("fleet");
+    fs::create_dir_all(&fleet).unwrap();
+    fs::write(
+        fleet.join("node.toml"),
+        "node_id = \"01J00000000000000000000N01\"\nattended = false\njoined_at = \"2026-12-12T09:00:00.000Z\"\n",
+    )
+    .unwrap();
+    let out = s.run(&["guard", "install", "--yes"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let v: Value = serde_json::from_str(&read(&s.home().join(".claude/settings.json"))).unwrap();
+    assert_eq!(
+        v["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"],
+        "block"
+    );
+
+    fs::write(s.cyber_home().join("config.toml"), "this is = not toml [").unwrap();
+    fs::write(s.home().join(".claude/settings.json"), "{}\n").unwrap();
+    let out = s.run(&["guard", "install", "--yes"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let shown = text(&out.stdout);
+    assert!(
+        shown.contains("this is an unattended fleet node"),
+        "{shown}"
+    );
+    let v: Value = serde_json::from_str(&read(&s.home().join(".claude/settings.json"))).unwrap();
+    assert_eq!(
+        v["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"],
+        "block"
+    );
+}

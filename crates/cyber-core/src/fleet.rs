@@ -79,6 +79,13 @@ impl Node {
     }
 }
 
+pub fn unattended(home: &Path) -> bool {
+    !matches!(
+        Node::read(home),
+        Ok(None) | Ok(Some(Node { attended: true, .. }))
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Set {
     entries: BTreeMap<Ulid, AnyRecord>,

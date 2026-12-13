@@ -7,7 +7,7 @@ use super::apply::{
 };
 use super::loosening::{classify, Class, LooseningKind};
 use super::records::{Envelope, FleetKind};
-use super::{paths, Node, Set};
+use super::{paths, unattended, Node, Set};
 use crate::error::Error;
 use crate::org::common::{Count, HttpsUrl, Time, Ulid};
 use crate::org::record::AnyRecord;
@@ -1280,6 +1280,23 @@ fn node_toml_leaves_out_what_is_not_pinned_yet() {
     assert!(text.contains("attended = false"));
     assert!(!text.contains("hub"));
     assert!(!text.contains("org_id"));
+}
+
+#[test]
+fn a_node_is_unattended_when_its_file_says_so_or_cannot_be_read() {
+    let home = home();
+    assert!(!unattended(home.path()));
+    node(false).write(home.path()).unwrap();
+    assert!(unattended(home.path()));
+    Node {
+        attended: true,
+        ..node(true)
+    }
+    .write(home.path())
+    .unwrap();
+    assert!(!unattended(home.path()));
+    std::fs::write(paths(home.path()).node, "attended = true\n").unwrap();
+    assert!(unattended(home.path()));
 }
 
 #[cfg(unix)]
