@@ -781,6 +781,13 @@ fn keep_rule_by(
             None => supersede_record(cfg, old, id, now)?,
         });
     }
+    if crate::fleet::marks::is_primary(&cfg.home) {
+        let _ = crate::fleet::marks::record_undecided(
+            &cfg.home,
+            &crate::fleet::marks::lesson_key(id),
+            now,
+        );
+    }
     Ok(KeptRule {
         lesson,
         note: None,

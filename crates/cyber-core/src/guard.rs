@@ -213,6 +213,14 @@ pub fn measure_key(rule: &Rule) -> String {
     crate::util::hex(&crate::util::sha256(&id))
 }
 
+pub fn content_key(rule: &Rule) -> String {
+    measure_key(&Rule {
+        layer: String::new(),
+        configured: None,
+        ..rule.clone()
+    })
+}
+
 pub fn kind_key(kind: &str) -> String {
     format!("builtin:{kind}")
 }

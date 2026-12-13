@@ -446,6 +446,10 @@ pub enum Action {
         loadout: String,
         record_sha256: String,
     },
+    FleetMark {
+        content_key: String,
+        answer: crate::fleet::marks::FleetAnswer,
+    },
 }
 
 impl Action {
@@ -460,6 +464,7 @@ impl Action {
             Action::LoadoutRemove { .. } => "cyber loadout remove",
             Action::LoadoutApply { .. } => "cyber loadout apply",
             Action::LoadoutUndo { .. } => "cyber loadout apply --undo",
+            Action::FleetMark { .. } => "cyber fleet mark",
         }
     }
 }
@@ -670,6 +675,12 @@ mod tests {
         };
         let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
         assert!(why.starts_with("cyber loadout apply --undo "), "{why}");
+        let mark = Action::FleetMark {
+            content_key: "lesson:01J000000000000000000000A1".into(),
+            answer: crate::fleet::marks::FleetAnswer::Fleet,
+        };
+        let why = PersonConfirmed::terminal_yes(mark).unwrap_err();
+        assert!(why.starts_with("cyber fleet mark "), "{why}");
     }
 
     #[test]
