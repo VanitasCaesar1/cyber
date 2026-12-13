@@ -567,7 +567,35 @@ pub fn refresh_with(
     index: &Index,
     t3: Option<&Path>,
 ) -> Result<Refreshed> {
-    let mut conn = open_for_writing(home)?;
+    refresh_stored_in(home, home, ws, index, t3)
+}
+
+pub fn refresh_on_a_copy(
+    home: &Path,
+    scratch: &Path,
+    ws: Option<&Workspace>,
+    index: &Index,
+) -> Result<Refreshed> {
+    let source = home.join(FILE_NAME);
+    if source.exists() {
+        let conn = Connection::open_with_flags(
+            &source,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        let target = scratch.join(FILE_NAME);
+        conn.execute("VACUUM INTO ?1", [target.to_string_lossy().as_ref()])?;
+    }
+    refresh_stored_in(scratch, home, ws, index, None)
+}
+
+fn refresh_stored_in(
+    stored: &Path,
+    home: &Path,
+    ws: Option<&Workspace>,
+    index: &Index,
+    t3: Option<&Path>,
+) -> Result<Refreshed> {
+    let mut conn = open_for_writing(stored)?;
     recompute_if_older(&mut conn)?;
     let out = refresh_into(&mut conn, ws, index)?;
     let mut linked = 0;

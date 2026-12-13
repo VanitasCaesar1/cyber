@@ -17,6 +17,7 @@ use crate::lessons::{self, groups, Candidate, Lesson, Scope, Status};
 use crate::model;
 use crate::notes::Notes;
 use crate::rollup::{self, Rollup};
+use crate::runners::{self, Role, Runner};
 
 pub const MAX_GROUPS: usize = 8;
 
@@ -125,6 +126,16 @@ pub enum Event {
     End(DraftEnd),
 }
 
+fn lessons_command(cfg: &Config) -> Vec<String> {
+    match runners::plan(cfg) {
+        Ok(plan) => plan
+            .runner(Role::Lessons)
+            .map(Runner::argv)
+            .unwrap_or_else(|| cfg.model_command.clone()),
+        Err(_) => cfg.model_command.clone(),
+    }
+}
+
 pub struct Plan {
     cfg: Config,
     ws: Option<Workspace>,
@@ -136,14 +147,26 @@ pub struct Plan {
 
 impl Plan {
     pub fn prepare(cfg: &Config, ws: Option<&Workspace>) -> Result<Plan> {
-        let now = OffsetDateTime::now_utc();
-        let offset = crate::usage::local_offset_at(now);
         let index = Index::open(&cfg.home, false)?;
         rollup::refresh_with(&cfg.home, ws, &index, None)?;
         ingest::clear_rollup_pending(&cfg.home.join(ingest::ROLLUP_PENDING));
         let rollup = Rollup::open(&cfg.home)?.ok_or(Error::MissingIndex)?;
+        Plan::build(cfg, ws, &index, &rollup)
+    }
+
+    pub fn preview(cfg: &Config, ws: Option<&Workspace>) -> Result<Plan> {
+        let index = Index::open_read_only(&cfg.home)?;
+        let scratch = tempfile::tempdir().map_err(Error::Io)?;
+        rollup::refresh_on_a_copy(&cfg.home, scratch.path(), ws, &index)?;
+        let rollup = Rollup::open(scratch.path())?.ok_or(Error::MissingIndex)?;
+        Plan::build(cfg, ws, &index, &rollup)
+    }
+
+    fn build(cfg: &Config, ws: Option<&Workspace>, index: &Index, rollup: &Rollup) -> Result<Plan> {
+        let now = OffsetDateTime::now_utc();
+        let offset = crate::usage::local_offset_at(now);
         let since = now - time::Duration::days(lessons::CORRECTION_DAYS);
-        let (_, items) = detect::corrections(&index, &rollup, since)?;
+        let (_, items) = detect::corrections(index, rollup, since)?;
         let mut store = groups::Store::load(&cfg.home)?;
         let records = lessons::list(&cfg.home)?;
         let titles = |g: &groups::Group| {
@@ -200,7 +223,7 @@ impl Plan {
             } else {
                 1 + chosen.len()
             },
-            command: cfg.model_command.clone(),
+            command: lessons_command(cfg),
             unmatched: placed.left,
         };
         let notes = match ws {

@@ -356,7 +356,11 @@ fn listen_for_stop(input: impl BufRead, stop: &Stop) {
 fn draft(ctx: &Ctx, args: &DraftArgs) -> Result<Done> {
     let cfg = ctx.config()?;
     let ws = ctx.workspace(&cfg)?;
-    let plan = Plan::prepare(&cfg, ws.as_ref())?;
+    let plan = if args.estimate {
+        Plan::preview(&cfg, ws.as_ref())?
+    } else {
+        Plan::prepare(&cfg, ws.as_ref())?
+    };
     let model = steps::model_check(&cfg);
     let calls = plan.estimate().calls;
     if args.estimate {
