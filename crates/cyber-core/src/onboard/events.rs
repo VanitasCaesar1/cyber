@@ -178,10 +178,14 @@ impl Tally {
         let Some(log) = self.log.take() else {
             return Vec::new();
         };
-        if keep.iter().all(|k| *k) {
-            return Vec::new();
-        }
         let thirty_was_done = self.thirty;
+        if keep.iter().all(|k| *k) {
+            return if thirty_was_done {
+                vec![self.thirty_days()]
+            } else {
+                Vec::new()
+            };
+        }
         let mut fresh = Tally::new(self.since);
         fresh.log = None;
         for entry in log.into_iter().filter(|e| keep[e.part]) {
