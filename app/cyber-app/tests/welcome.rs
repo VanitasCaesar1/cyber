@@ -1117,3 +1117,138 @@ fn detect_offers_no_restore_command() {
     assert!(!tree.contains("Restore a backup"), "{tree}");
     assert!(!tree.contains("cyber restore"), "{tree}");
 }
+
+fn disabled(rt: &Runtime<State>, name: &str) -> bool {
+    fn walk(v: &Value, name: &str) -> bool {
+        match v {
+            Value::Object(o) => {
+                (o.get("name").and_then(Value::as_str) == Some(name)
+                    && o.get("states")
+                        .and_then(Value::as_array)
+                        .is_some_and(|s| s.iter().any(|x| x == "disabled")))
+                    || o.values().any(|x| walk(x, name))
+            }
+            Value::Array(a) => a.iter().any(|x| walk(x, name)),
+            _ => false,
+        }
+    }
+    walk(&rt.accessibility_json(), name)
+}
+
+fn as_agent(rt: &mut Runtime<State>) {
+    rt.state.person = Person {
+        agent: Some(("CLAUDECODE", "Claude Code")),
+        headless: false,
+    };
+}
+
+fn nothing_sent(w: &World) -> bool {
+    !w.args().iter().any(|a| a.starts_with("onboard"))
+}
+
+#[test]
+fn return_under_an_agent_sends_nothing_on_detect_draft_and_keep() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    let mut detect = cyber_app::welcome::Welcome::at(Step::Detect);
+    detect.detect = Probe::Ready(
+        cyber_app::onboard::Detected::parse(
+            &fs::read_to_string(w.fake().join("detect.json")).unwrap(),
+        )
+        .unwrap(),
+    );
+    detect.ticks = vec![true, true, true];
+    detect.read = ReadState::Running;
+    detect.read_run = Some(1);
+    rt.state.welcome = Slot::Open(Box::new(detect));
+    frame(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Detect));
+    assert!(w.stdin().is_empty());
+
+    let mut draft = cyber_app::welcome::Welcome::at(Step::Draft);
+    draft.drafting.end = Some(cyber_app::onboard::DraftEnd {
+        confirmed: 1,
+        rejected: 0,
+        no_rule: 0,
+        waiting: 0,
+        calls: 2,
+        failed: false,
+        stopped: false,
+    });
+    rt.state.welcome = Slot::Open(Box::new(draft));
+    frame(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+
+    let mut keep = cyber_app::welcome::Welcome::at(Step::Keep);
+    keep.keep.waiting = Some(Vec::new());
+    rt.state.welcome = Slot::Open(Box::new(keep));
+    frame(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Keep));
+    assert!(!rt.state.welcome_leave());
+    assert!(!rt.state.welcome_decide(cyber_app::welcome::How::Dismiss));
+    assert!(nothing_sent(&w), "{:?}", w.args());
+}
+
+#[test]
+fn an_agent_cannot_resume_a_read_into_a_confirm_or_skip_a_step() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the agents",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.detect, Probe::Ready(_)) && w.read_run.is_some()),
+    );
+    assert!(!rt.state.welcome_leave());
+    frame(&mut rt);
+    assert!(w.stdin().is_empty(), "{:?}", w.stdin());
+    assert!(!ran(&w, "onboard skip"));
+}
+
+#[test]
+fn the_agent_band_shows_in_welcome_and_hello_still_goes_on() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    open_at(&w, &mut rt, NOT_STARTED);
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Opened by Claude Code, so changes are off."),
+        "{tree}"
+    );
+    assert!(rt.find("chrome/agent-notice").is_some());
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    wait_for(
+        &mut rt,
+        "the engine's version",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.engine.as_ref().is_some_and(|e| e.version.is_some())),
+    );
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Detect));
+}
+
+#[test]
+fn only_welcomes_writing_buttons_are_off_under_an_agent() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    open_at(&w, &mut rt, NOT_STARTED);
+    frame(&mut rt);
+    assert!(
+        !disabled(&rt, "Set up Cyber"),
+        "Set up Cyber writes nothing"
+    );
+    assert!(disabled(&rt, "Skip setup"), "Skip setup records the skip");
+}

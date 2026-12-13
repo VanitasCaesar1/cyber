@@ -30,17 +30,23 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
         return page.child(top_bar(t, None, leading));
     };
     let column_w = ((window_w - 2.0 * space::PAGE - COLUMN_GAP) / 3.0).max(space::WELCOME_COLUMN);
-    page.child(top_bar(t, Some(w), leading)).child(
-        row()
-            .key("welcome/frame")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(space::PAGE)
-            .gap(COLUMN_GAP)
-            .child(evidence(t, s, w, window_w, reduced))
-            .child(column(t, s, w, column_w, reduced)),
-    )
+    page.child(top_bar(t, Some(w), leading))
+        .children(
+            s.person
+                .notice()
+                .map(|why| state::notice(t, "chrome/agent-notice", Tone::Warn, &why, None)),
+        )
+        .child(
+            row()
+                .key("welcome/frame")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .padding(space::PAGE)
+                .gap(COLUMN_GAP)
+                .child(evidence(t, s, w, window_w, reduced))
+                .child(column(t, s, w, column_w, reduced)),
+        )
 }
 
 fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32) -> El {
@@ -560,11 +566,12 @@ fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El
             s.welcome_leave();
         })
     });
-    let mut primary = screen_primary(t, "welcome/primary", words.primary)
-        .writes()
-        .running(w.busy());
+    let mut primary = screen_primary(t, "welcome/primary", words.primary).running(w.busy());
     if let Some(why) = &words.because {
         primary = primary.because(why.clone());
+    }
+    if w.step.writes() {
+        primary = primary.writes();
     }
     let primary = primary.build().on_press(|s: &mut State| {
         s.welcome_primary();
@@ -1251,6 +1258,7 @@ fn draft_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
             &first_line(why),
             Some(
                 Button::new(t, "welcome/draft/retry", "Try again", Tier::Quiet)
+                    .writes()
                     .build()
                     .on_press(|s: &mut State| {
                         s.welcome_try_again();
