@@ -1346,6 +1346,88 @@ fn a_start_with_no_room_for_its_rules_cache_still_prints_the_rules() {
     assert!(stdout(&out).contains("- Use pnpm in every repository, never npm."));
 }
 
+fn fleet_copy(cyber: &Cyber, source: &str, lessons: &[(u32, &str)]) {
+    let entries: Vec<Value> = lessons
+        .iter()
+        .map(|(n, text)| {
+            let id = format!("01J{n:023}");
+            serde_json::json!({
+                "kind": "fleet-lesson",
+                "record": {
+                    "author": {"id": "01J00000000000000000000001", "kind": "person"},
+                    "base_version": null,
+                    "body": {"lesson_id": id, "text": text},
+                    "cyber_version": "1.0.0",
+                    "deleted": false,
+                    "id": id,
+                    "kind": "fleet-lesson",
+                    "min_cyber_version": "1.0.0",
+                    "org_id": "01J000000000000000000000A1",
+                    "protocol": "CYBER_V1",
+                    "seq": n,
+                    "version": 1,
+                    "written_at": "2026-12-12T09:00:00.000Z"
+                },
+                "remote": false
+            })
+        })
+        .collect();
+    let manifest = serde_json::json!({
+        "protocol": "CYBER_V1",
+        "api": 1,
+        "stream": "fleet:01J000000000000000000000A1",
+        "seq": 1,
+        "synced_at": "2026-12-13T05:00:00.000Z",
+        "entries": entries,
+    });
+    let dir = cyber.home.path().join("fleet").join(source);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+}
+
+#[test]
+fn a_local_fleet_lesson_reaches_the_start_block_and_a_hub_one_does_not() {
+    let cyber = Cyber::init();
+    kept_rule(
+        &cyber,
+        "01JE0000000000000000000001",
+        "Use pnpm in every repository, never npm.",
+        &["pnpm", "npm"],
+        3,
+        "machine",
+        None,
+    );
+    fleet_copy(&cyber, "local", &[(1, "Never deploy on a Friday.")]);
+    fleet_copy(&cyber, "hub", &[(2, "Hub only lesson.")]);
+    let start = r#"{"session_id":"f1","hook_event_name":"SessionStart","source":"startup"}"#;
+    let out = cyber.run(&["hook", "session-start"], Some(start));
+    assert!(out.status.success(), "{}", stderr(&out));
+    let printed = stdout(&out);
+    assert!(
+        printed.contains(
+            "rules (kept from your corrections; follow them):\n- Use pnpm in every repository, never npm.\n- Never deploy on a Friday."
+        ),
+        "{printed}"
+    );
+    assert!(!printed.contains("Hub only lesson."), "{printed}");
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let input = serde_json::json!({"session_id": "f2", "cwd": elsewhere.path(), "hook_event_name": "SessionStart"}).to_string();
+    let out = cyber.run(&["hook", "session-start", "--agent", "codex"], Some(&input));
+    let v: Value = serde_json::from_str(stdout(&out).trim()).unwrap();
+    let text = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.contains("- Never deploy on a Friday."), "{text}");
+    assert!(!text.contains("Hub only lesson."), "{text}");
+
+    let out = cyber.run(&["context"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let printed = stdout(&out);
+    assert!(printed.contains("- Never deploy on a Friday."), "{printed}");
+    assert!(!printed.contains("Hub only lesson."), "{printed}");
+}
+
 #[test]
 fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic() {
     let cyber = Cyber::init();

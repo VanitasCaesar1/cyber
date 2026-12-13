@@ -1313,3 +1313,36 @@ fn node_toml_refuses_a_field_it_does_not_know_and_a_bad_pin() {
     .unwrap();
     assert!(Node::read(home.path()).is_err());
 }
+
+#[test]
+fn only_the_local_copy_gives_live_fleet_lessons_oldest_first() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(crate::context::fleet_lessons(home.path()).is_empty());
+    let hub = lesson(4, 1, 1, "Hub lesson.");
+    apply(home.path(), CopySource::Hub, vec![hub]).unwrap();
+    assert!(crate::context::fleet_lessons(home.path()).is_empty());
+    apply(
+        home.path(),
+        CopySource::Local,
+        vec![
+            lesson(2, 2, 1, "Second\n\n# Heading\n  lesson."),
+            lesson(3, 3, 1, "Gone lesson."),
+            lesson(1, 1, 1, "First lesson."),
+            deleted(lesson(3, 4, 2, "Gone lesson.")),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        crate::context::fleet_lessons(home.path()),
+        vec!["First lesson.", "Second # Heading lesson."]
+    );
+}
+
+#[test]
+fn an_unreadable_local_copy_gives_no_fleet_lessons() {
+    let home = tempfile::tempdir().unwrap();
+    let path = manifest_path(home.path(), CopySource::Local);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "not json").unwrap();
+    assert!(crate::context::fleet_lessons(home.path()).is_empty());
+}

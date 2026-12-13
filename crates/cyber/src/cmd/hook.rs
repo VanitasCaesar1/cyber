@@ -928,7 +928,9 @@ impl Run<'_> {
             let held = guard.held(&self.cfg.home, &rules);
             let refs: Vec<&lessons::Rule> =
                 rules.iter().filter(|r| !held.contains(&r.id)).collect();
-            let (t, given) = context::rules_text(&refs, self.cfg.remember.rules_budget());
+            let fleet = context::fleet_lessons(&self.cfg.home);
+            let (t, given) =
+                context::rules_text_with(&refs, &fleet, self.cfg.remember.rules_budget());
             d.run.rules = ids(&given);
             d.run.held = ids(&held.into_iter().collect::<Vec<_>>());
             if t.is_empty() {
@@ -1537,7 +1539,8 @@ fn add_rules(
     let mut rules = view.rules(Some(ws));
     let held = guard.held(&cfg.home, &rules);
     rules.retain(|r| !held.contains(&r.id));
-    let given = compiled.add_rules(&rules, true, cfg.remember.rules_budget(), budget);
+    let fleet = context::fleet_lessons(&cfg.home);
+    let given = compiled.add_rules_with(&rules, &fleet, true, cfg.remember.rules_budget(), budget);
     (given, held.into_iter().collect())
 }
 
@@ -1558,7 +1561,8 @@ fn machine_rules(cfg: &Config, guard: &Guarded, d: &mut Draft) -> String {
         .collect();
     let held = guard.held(&cfg.home, &rules);
     let refs: Vec<&lessons::Rule> = rules.iter().filter(|r| !held.contains(&r.id)).collect();
-    let (text, given) = context::rules_text(&refs, cfg.remember.rules_budget());
+    let fleet = context::fleet_lessons(&cfg.home);
+    let (text, given) = context::rules_text_with(&refs, &fleet, cfg.remember.rules_budget());
     d.run.rules = ids(&given);
     d.run.held = ids(&held.into_iter().collect::<Vec<_>>());
     if text.is_empty() {
