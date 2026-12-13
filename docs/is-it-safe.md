@@ -83,13 +83,14 @@ Cyber starts no program from a hook except itself. The commands below start othe
 | `sandbox-exec` (macOS) or `bwrap` (Linux) | the model command | A file sandbox around it (see below) |
 | `git` | `cyber add` and `packs update` from a URL, and `cyber add` updating a first-party loadout (for the diff); `doctor`; team lessons | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
 | `launchctl`, `id` | `cyber schedule install`, `uninstall`, `status`; `cyber doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.cyber.ingest` and `dev.cyber.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
-| `plutil` | `cyber add`, `install.sh` | Reading which binary the scheduled night pass runs |
+| `plutil` | `cyber add`, `install.sh`; the fleet hooks policy check (`policy.rs`, in `fleet/managed/`) | Reading which binary the scheduled night pass runs; reading an administrator's managed-preferences plists for Claude Code and Codex, with a 2-second timeout |
+| `sudo` | the fleet hooks check for an agent user that can use `sudo` without a password (`sudo.rs`, in `fleet/managed/`) | `sudo -n true` as that user, or `sudo -n -l -U <user>` as root; the output is parsed and nothing else is run |
 | `claude` (found at a fixed path, or by your login shell's `command -v claude`) | `cyber skills`, `skills set` and `skills undo`, and the desktop app's skills page | `claude --version`, with a 2-second timeout, to check the version supports the skill switch; the login shell runs `command -v claude` only when no fixed path holds it. Nothing is sent, and a failure leaves the skills read-only (`claude.rs`, in `skills/`) |
 | `claude` and `codex` (the first executable of that name on `PATH` that is not Cyber's own binary) | `cyber claude` and `cyber codex` | The agent itself: Cyber replaces its own process with it (`exec`), with your arguments, and with a loadout's `--settings` or `-c` flags added when one applies. Nothing is sent by Cyber, and nothing is kept running (`launch.rs`) |
 | `claude --version`, `codex --version` | `cyber doctor`, only when you have loadouts or a default | Checks the agent on `PATH` is new enough for the launcher, with a 2-second timeout (`claude.rs`, in `skills/`) |
 | Cyber itself | `cyber setup` (`init`, `hooks install`, `ingest`) | Running Cyber's own steps |
 
-Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`), and the agent `cyber claude` and `cyber codex` start (`launch.rs`).
+Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `plutil` for the fleet hooks policy check (`policy.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`), and the agent `cyber claude` and `cyber codex` start (`launch.rs`).
 
 ### The model call
 
