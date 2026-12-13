@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use cyber_core::config::Workspace;
 use cyber_core::dream::{History, RevertState};
+use cyber_core::fleet::pending::PendingRule;
+use cyber_core::index::Index;
 use cyber_core::lessons::{Kind, Lesson, Status};
 use cyber_core::records::{ProposalKind, Verdict};
 use cyber_core::rollup::Rollup;
@@ -26,8 +28,55 @@ pub struct Morning {
     pub figures: Figures,
     pub rules: Vec<RuleCard>,
     pub kept_for_you: Vec<KeptForYou>,
+    pub pending: Vec<Undecided>,
+    pub pending_note: Option<String>,
     pub applied: Vec<Fix>,
     pub rejected: Vec<Fix>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Undecided {
+    pub key: String,
+    pub label: String,
+    pub days_waited: u64,
+    pub unattended_matches: Option<u64>,
+    pub words: String,
+}
+
+impl Undecided {
+    pub fn of(rule: &PendingRule) -> Undecided {
+        let waited = count(rule.days_waited as usize, "day", "days");
+        let words = match rule.unattended_matches {
+            Some(n) => format!(
+                "waiting {waited}; {} in the last 30 days",
+                count(
+                    n as usize,
+                    "automated or sub-agent call matched",
+                    "automated or sub-agent calls matched"
+                )
+            ),
+            None => format!("waiting {waited}"),
+        };
+        Undecided {
+            key: rule.content_key.clone(),
+            label: rule.label.clone(),
+            days_waited: rule.days_waited,
+            unattended_matches: rule.unattended_matches,
+            words,
+        }
+    }
+}
+
+pub const PENDING_NOTE: &str = "These stay on this machine until you decide.";
+
+pub fn pending_for(home: &Path) -> Vec<PendingRule> {
+    if !cyber_core::fleet::marks::is_primary(home) {
+        return Vec::new();
+    }
+    let Ok(index) = Index::open_read_only(home) else {
+        return Vec::new();
+    };
+    cyber_core::fleet::pending::pending(home, &index).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -156,6 +205,7 @@ pub struct Inputs<'a> {
     pub rollup: Option<&'a Rollup>,
     pub titles: &'a HashMap<PathBuf, String>,
     pub repeats: Option<&'a cyber_core::lessons::repeats::Report>,
+    pub pending: &'a [PendingRule],
     pub now: OffsetDateTime,
     pub offset: UtcOffset,
 }
@@ -368,6 +418,8 @@ pub fn build(inp: &Inputs<'_>) -> Morning {
         pass,
         repeats: inp.repeats.map(Repeats::of),
         kept_for_you: kept_for_you(inp),
+        pending: inp.pending.iter().map(Undecided::of).collect(),
+        pending_note: (!inp.pending.is_empty()).then(|| PENDING_NOTE.to_owned()),
         figures,
         rules,
         applied,

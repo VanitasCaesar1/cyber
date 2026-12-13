@@ -1,5 +1,6 @@
 use cyber_core::config::{Config, Workspace};
 use cyber_core::doctor::{self, Status as CheckStatus};
+use cyber_core::fleet::marks::FleetAnswer;
 use cyber_core::hooks::{self, AgentDirs, RowState};
 use cyber_core::lessons::{self, Lesson, Status as LessonStatus};
 use rune::{Curve, Easing, El, Key, KeyEvent, Latest, Transition, col, el, row, text};
@@ -7,6 +8,7 @@ use time::OffsetDateTime;
 
 use crate::State;
 use crate::data::{RuleRow, Tone};
+use crate::fleet_edit;
 use crate::loadout_edit;
 use crate::run;
 use crate::tokens::{Tokens, motion, space};
@@ -392,6 +394,7 @@ impl State {
         match lessons::keep_rule(&cfg, ws.as_ref(), lesson.id, None, None, false, now) {
             Ok(kept) => {
                 let receipt = kept.receipt.to_string();
+                let machine_rule = kept.note.is_none();
                 let note = kept
                     .note
                     .as_ref()
@@ -421,6 +424,9 @@ impl State {
                     )
                     .detail(said_detail),
                 );
+                if machine_rule && cyber_core::fleet::marks::is_primary(&self.home) {
+                    self.offer_fleet(id, &row.title);
+                }
                 self.reload_after_write();
             }
             Err(e) => {
@@ -430,6 +436,50 @@ impl State {
                     Some(std::sync::Arc::new(move |s: &mut State| s.keep_rule(&id))),
                 ));
             }
+        }
+    }
+
+    fn offer_fleet(&mut self, id: &str, title: &str) {
+        let (machine_id, fleet_id) = (id.to_owned(), id.to_owned());
+        self.toast(
+            Toast::ask(
+                "Where does this rule go?",
+                (
+                    "This machine",
+                    std::sync::Arc::new(move |s: &mut State| {
+                        s.mark_rule(&machine_id, FleetAnswer::ThisMachine)
+                    }),
+                ),
+                (
+                    "Fleet too",
+                    std::sync::Arc::new(move |s: &mut State| {
+                        s.mark_rule(&fleet_id, FleetAnswer::Fleet)
+                    }),
+                ),
+            )
+            .detail(short(title, TOAST_CHARS)),
+        );
+    }
+
+    pub fn mark_rule(&mut self, id: &str, answer: FleetAnswer) {
+        if !self.write_gate() {
+            return;
+        }
+        let Some(lesson) = find(&self.home, id) else {
+            return;
+        };
+        match fleet_edit::confirm_mark(&self.home, lesson.id, answer, &self.person) {
+            Ok(_) => {
+                let said = match answer {
+                    FleetAnswer::Fleet => "Rule goes to the fleet",
+                    FleetAnswer::ThisMachine => "Rule stays on this machine",
+                };
+                self.toast(Toast::done(said));
+            }
+            Err(why) => self.toast(
+                Toast::refused("Rule left undecided")
+                    .detail(format!("{why} It stays on this machine until you choose.")),
+            ),
         }
     }
 

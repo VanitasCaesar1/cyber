@@ -122,3 +122,59 @@ fn an_empty_workspace_says_no_pass_has_run() {
         "Nothing to look at"
     );
 }
+
+fn kept_machine_lesson(home: &std::path::Path, text: &str) -> ulid::Ulid {
+    let id = ulid::Ulid::generate();
+    let lesson: cyber_core::lessons::Lesson = serde_json::from_value(serde_json::json!({
+        "id": id.to_string(),
+        "kind": "correction",
+        "key": "k",
+        "title": "Use pnpm",
+        "rule": text,
+        "target": null,
+        "evidence": [],
+        "seen": {"sessions": 3, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
+        "status": "kept",
+        "closed_sessions": 0,
+        "created": "2026-11-10T10:00:00Z",
+        "updated": "2026-11-10T10:00:00Z",
+        "scope": "machine"
+    }))
+    .unwrap();
+    lesson.save(home).unwrap();
+    id
+}
+
+#[test]
+fn the_morning_lists_rules_waiting_for_a_fleet_answer_and_is_unchanged_without_marks() {
+    use cyber_core::fleet::marks;
+    let env = common::env();
+    let ws = common::workspace(&env);
+    let cfg = cyber_core::config::Config::load_in(&env.home).unwrap();
+    let now = datetime!(2026-12-12 12:00 UTC);
+    drop(cyber_core::index::Index::open(&env.home, true).unwrap());
+
+    let plain = night::load(&cfg, &ws, now, UtcOffset::UTC, &Delivery::default()).unwrap();
+    assert!(plain.morning.pending.is_empty());
+    assert!(plain.morning.pending_note.is_none());
+
+    let id = kept_machine_lesson(&env.home, "Use pnpm, never npm.");
+    marks::Marks::minted().save(&env.home).unwrap();
+    marks::record_undecided(
+        &env.home,
+        &marks::lesson_key(id),
+        now - time::Duration::days(3),
+    )
+    .unwrap();
+    let waiting = night::load(&cfg, &ws, now, UtcOffset::UTC, &Delivery::default()).unwrap();
+    let pending = &waiting.morning.pending;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].key, marks::lesson_key(id));
+    assert_eq!(pending[0].days_waited, 3);
+    assert_eq!(pending[0].unattended_matches, None);
+    assert_eq!(pending[0].words, "waiting 3 days");
+    assert_eq!(
+        waiting.morning.pending_note.as_deref(),
+        Some("These stay on this machine until you decide.")
+    );
+}

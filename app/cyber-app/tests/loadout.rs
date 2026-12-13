@@ -482,6 +482,7 @@ fn only_the_confirm_handlers_build_person_confirmed() {
     assert_eq!(
         builders,
         [
+            ("fleet_edit.rs".to_owned(), "confirm_mark".to_owned()),
             ("loadout_edit.rs".to_owned(), "confirm_save".to_owned()),
             ("loadout_edit.rs".to_owned(), "confirm_turn_on".to_owned()),
             ("loadout_edit.rs".to_owned(), "confirm_undo".to_owned()),

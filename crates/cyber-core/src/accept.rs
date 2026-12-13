@@ -568,6 +568,7 @@ mod tests {
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
+                "crates/cyber/src/cmd/lessons.rs",
                 "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/loadout.rs",
@@ -587,6 +588,7 @@ mod tests {
                 &["crates", "app/cyber-app/src", "app/cyber-app/tests"]
             ),
             [
+                "app/cyber-app/src/fleet_edit.rs",
                 "app/cyber-app/src/loadout_edit.rs",
                 "app/cyber-app/src/loadout_edit.rs",
                 "app/cyber-app/src/loadout_edit.rs",

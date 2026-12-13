@@ -80,6 +80,7 @@ struct Loaded {
     brain: Brain,
     titles: HashMap<PathBuf, String>,
     repeats: Option<cyber_core::lessons::repeats::Report>,
+    pending: Vec<cyber_core::fleet::pending::PendingRule>,
     now: OffsetDateTime,
     offset: UtcOffset,
 }
@@ -107,6 +108,7 @@ fn load(with_repeats: bool) -> Result<Loaded> {
     } else {
         None
     };
+    let pending = morning::pending_for(&config.home);
     Ok(Loaded {
         ws,
         history,
@@ -116,6 +118,7 @@ fn load(with_repeats: bool) -> Result<Loaded> {
         brain,
         titles,
         repeats,
+        pending,
         now,
         offset,
     })
@@ -130,6 +133,7 @@ fn morning_of(l: &Loaded) -> morning::Morning {
         rollup: l.rollup.as_ref(),
         titles: &l.titles,
         repeats: l.repeats.as_ref(),
+        pending: &l.pending,
         now: l.now,
         offset: l.offset,
     })
@@ -483,6 +487,16 @@ fn print_morning(m: &morning::Morning) {
                     &format!("      into {}  (cyber lessons keep {})", visible(n), r.id)
                 );
             }
+        }
+        println!();
+    }
+    if !m.pending.is_empty() {
+        println!("Not yet decided for the fleet");
+        for p in &m.pending {
+            println!("  {}  ({})", visible(&p.label), p.words);
+        }
+        if let Some(note) = &m.pending_note {
+            println!("  {}", visible(note));
         }
         println!();
     }

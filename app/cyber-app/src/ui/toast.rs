@@ -37,7 +37,14 @@ pub struct View {
     pub error: Option<AppError>,
     pub retry: Option<Run>,
     pub undo: Option<Undo>,
+    pub choice: Option<Choice>,
     pub details_open: bool,
+}
+
+#[derive(Clone)]
+pub struct Choice {
+    pub first: (String, Run),
+    pub second: (String, Run),
 }
 
 pub struct Toast(View);
@@ -51,6 +58,7 @@ impl Toast {
             error: None,
             retry: None,
             undo: None,
+            choice: None,
             details_open: false,
         })
     }
@@ -82,8 +90,18 @@ impl Toast {
             error: Some(error),
             retry,
             undo: None,
+            choice: None,
             details_open: false,
         })
+    }
+
+    pub fn ask(title: impl Into<String>, first: (&str, Run), second: (&str, Run)) -> Toast {
+        let mut t = Toast::of(Kind::Info, title);
+        t.0.choice = Some(Choice {
+            first: (first.0.to_owned(), first.1),
+            second: (second.0.to_owned(), second.1),
+        });
+        t
     }
 
     pub fn detail(mut self, detail: impl Into<String>) -> Toast {
@@ -97,6 +115,9 @@ impl Toast {
     }
 
     fn secs(&self) -> Option<f64> {
+        if self.0.choice.is_some() {
+            return Some(UNDO_SECS);
+        }
         match self.0.kind {
             Kind::Info | Kind::Done => Some(PLAIN_SECS),
             Kind::Undo | Kind::Warning => Some(UNDO_SECS),
@@ -360,6 +381,19 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool, up: bool) -> El {
                 .build()
                 .on_press(move |s: &mut State| s.run_undo(id, &entry)),
         );
+    }
+    if let Some(choice) = v.choice.clone() {
+        for (slot, (label, run)) in [("first", choice.first), ("second", choice.second)] {
+            actions = actions.child(
+                Button::new(t, format!("toast/{id}/{slot}"), label, Tier::Secondary)
+                    .compact()
+                    .build()
+                    .on_press(move |s: &mut State| {
+                        s.toasts.dismiss(id, s.clock);
+                        run(s);
+                    }),
+            );
+        }
     }
     if let (Kind::Failure, Some(err), Some(run)) = (v.kind, &v.error, v.retry.clone())
         && let Some(action) = error::presentation(err).action
