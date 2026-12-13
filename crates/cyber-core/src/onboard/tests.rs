@@ -873,10 +873,19 @@ fn run_confirming(
     after_counts: usize,
     only_after_thirty: bool,
 ) -> (Vec<Event>, Outcome) {
+    let kept = vec![env.profile("")];
+    run_confirming_kept(env, after_counts, only_after_thirty, kept)
+}
+
+fn run_confirming_kept(
+    env: &Env,
+    after_counts: usize,
+    only_after_thirty: bool,
+    kept: Vec<PathBuf>,
+) -> (Vec<Event>, Outcome) {
     let listing = env.listing();
     let reader = Reader::start(&env.cfg, &listing).unwrap();
     let handle = reader.handle();
-    let kept = vec![env.profile("")];
     let mut events = Vec::new();
     let mut counts = 0;
     let mut thirty = false;
@@ -945,6 +954,32 @@ fn a_confirm_after_the_thirty_day_result_emits_a_new_result_without_the_excluded
     assert_eq!(value["event"], "confirmed");
     assert_eq!(value["sessions"], 3);
     assert_eq!(value["excluded"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_confirm_that_keeps_every_agent_after_the_thirty_day_result_sends_the_result_again() {
+    let env = Env::new();
+    confirm_history(&env);
+    let kept = vec![env.profile(""), env.profile("-work")];
+    let (events, outcome) = run_confirming_kept(&env, 1, true, kept);
+    assert!(matches!(outcome, Outcome::Complete { committed: Some(_) }));
+    let confirmed = events
+        .iter()
+        .position(|e| matches!(e, Event::Confirmed(_)))
+        .unwrap();
+    let Event::Confirmed(c) = &events[confirmed] else {
+        unreachable!()
+    };
+    assert!(c.excluded.is_empty());
+    let results = thirty_results(&events);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].corrections, results[1].corrections);
+    assert_eq!(results[1].top[0].count, 4);
+    let second = events
+        .iter()
+        .rposition(|e| matches!(e, Event::ThirtyDays(_)))
+        .unwrap();
+    assert!(confirmed < second);
 }
 
 #[test]
