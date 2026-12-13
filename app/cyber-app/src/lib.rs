@@ -1529,4 +1529,22 @@ mod tests {
         s.measure_size();
         assert!(!s.size_loader.is_pending());
     }
+
+    #[test]
+    fn run_now_says_running_while_the_apps_run_goes() {
+        use ui::error::{Action, ActionKind};
+        let mut s = State::default();
+        let run_now = Action::of("Run now", ActionKind::RunNow);
+        assert!(!s.live(run_now.clone()).running);
+        s.runner.mark_running(run::Job::Dream);
+        assert!(s.live(run_now).running);
+        assert!(
+            s.live(Action::of("Run again", ActionKind::RunAgain))
+                .running
+        );
+        assert!(
+            !s.live(Action::of("Try again", ActionKind::TryAgain))
+                .running
+        );
+    }
 }

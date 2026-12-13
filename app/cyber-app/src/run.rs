@@ -211,6 +211,11 @@ impl Runner {
         self.running.contains(&job)
     }
 
+    #[cfg(test)]
+    pub fn mark_running(&mut self, job: Job) {
+        self.running.push(job);
+    }
+
     pub fn start(&mut self, job: Job, bin: PathBuf, home: PathBuf) -> Started {
         if self.is_running(job) {
             return Started::AlreadyRunning;

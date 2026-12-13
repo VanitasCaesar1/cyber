@@ -85,6 +85,7 @@ pub struct Action {
     pub kind: ActionKind,
     pub tooltip: Option<String>,
     pub out: bool,
+    pub running: bool,
 }
 
 impl Action {
@@ -94,7 +95,13 @@ impl Action {
             kind,
             tooltip: None,
             out: false,
+            running: false,
         }
+    }
+
+    pub fn running(mut self, running: bool) -> Action {
+        self.running = running;
+        self
     }
 
     fn out(mut self) -> Action {
@@ -448,7 +455,8 @@ fn action_press(action: &Action, mut b: Button) -> El {
     if kind.writes() {
         b = b.writes();
     }
-    b.build()
+    b.running(action.running)
+        .build()
         .on_press(move |s: &mut crate::State, tx: &mut rune::Tx| s.run_action(kind, tx))
 }
 
