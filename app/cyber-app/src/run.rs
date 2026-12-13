@@ -245,6 +245,14 @@ pub enum Ask {
     Estimate,
     Skip,
     Leave,
+    Draft,
+    Queue,
+    Decide,
+    Plan,
+    Deliver,
+    Schedule,
+    Preview,
+    Include,
 }
 
 impl Ask {
@@ -257,6 +265,14 @@ impl Ask {
             Ask::Estimate => &["onboard", "draft", "--estimate"],
             Ask::Skip => &["onboard", "skip"],
             Ask::Leave => &["onboard", "keep", "--leave"],
+            Ask::Draft => &["onboard", "draft"],
+            Ask::Queue => &["onboard", "keep", "--list"],
+            Ask::Decide => &["onboard", "keep"],
+            Ask::Plan => &["onboard", "deliver", "--plan"],
+            Ask::Deliver => &["onboard", "deliver"],
+            Ask::Schedule => &["onboard", "schedule"],
+            Ask::Preview => &["onboard", "preview"],
+            Ask::Include => &["config", "remove", "exclude_roots"],
         }
     }
 
@@ -265,7 +281,7 @@ impl Ask {
     }
 
     fn takes_input(self) -> bool {
-        self == Ask::Read
+        matches!(self, Ask::Read | Ask::Draft)
     }
 }
 
@@ -307,10 +323,16 @@ impl Default for Feed {
 }
 
 #[allow(clippy::disallowed_methods)]
-fn spawn_feed(bin: &Path, home: &Path, ask: Ask) -> std::io::Result<std::process::Child> {
+fn spawn_feed(
+    bin: &Path,
+    home: &Path,
+    ask: Ask,
+    extra: &[String],
+) -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
     Command::new(bin)
         .args(ask.args())
+        .args(extra)
         .env("CYBER_HOME", home)
         .stdin(if ask.takes_input() {
             Stdio::piped()
@@ -375,12 +397,16 @@ impl Feed {
     }
 
     pub fn start(&mut self, ask: Ask, bin: PathBuf, home: PathBuf) -> u64 {
+        self.start_with(ask, &[], bin, home)
+    }
+
+    pub fn start_with(&mut self, ask: Ask, extra: &[String], bin: PathBuf, home: PathBuf) -> u64 {
         let run = self.next;
         self.next += 1;
         let input: Input = Arc::default();
         self.live.push((run, ask, input.clone()));
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
-        match spawn_feed(&bin, &home, ask) {
+        match spawn_feed(&bin, &home, ask, extra) {
             Ok(mut child) => {
                 *input.lock().unwrap_or_else(|p| p.into_inner()) = child.stdin.take();
                 std::thread::spawn(move || pump(child, ask, run, input, tx, waker));
@@ -519,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fixed_onboard_questions_only_read_or_leave() {
+    fn the_fixed_onboard_questions_are_the_documented_commands_and_two_take_input() {
         let all = [
             Ask::Version,
             Ask::Status,
@@ -528,6 +554,14 @@ mod tests {
             Ask::Estimate,
             Ask::Skip,
             Ask::Leave,
+            Ask::Draft,
+            Ask::Queue,
+            Ask::Decide,
+            Ask::Plan,
+            Ask::Deliver,
+            Ask::Schedule,
+            Ask::Preview,
+            Ask::Include,
         ];
         let words: Vec<String> = all.iter().map(|a| a.words()).collect();
         assert_eq!(
@@ -540,9 +574,17 @@ mod tests {
                 "onboard draft --estimate",
                 "onboard skip",
                 "onboard keep --leave",
+                "onboard draft",
+                "onboard keep --list",
+                "onboard keep",
+                "onboard deliver --plan",
+                "onboard deliver",
+                "onboard schedule",
+                "onboard preview",
+                "config remove exclude_roots",
             ]
         );
-        assert_eq!(all.iter().filter(|a| a.takes_input()).count(), 1);
+        assert_eq!(all.iter().filter(|a| a.takes_input()).count(), 2);
     }
 
     #[test]

@@ -427,7 +427,119 @@ pub fn welcome_ranked(s: &mut State) {
         command: "claude -p".to_owned(),
         model_found: true,
         looked_for: vec!["claude".to_owned()],
+        groups: Vec::new(),
     });
     w.estimate_asked = true;
+    open_welcome(s, w);
+}
+
+fn sample_estimate() -> crate::onboard::Estimate {
+    crate::onboard::Estimate {
+        calls: 4,
+        command: "claude -p".to_owned(),
+        model_found: true,
+        looked_for: vec!["claude".to_owned()],
+        groups: vec![
+            crate::onboard::Group {
+                id: 0,
+                quote: "use pnpm, not npm".to_owned(),
+                sessions: 9,
+            },
+            crate::onboard::Group {
+                id: 1,
+                quote: "don't mock the database in tests".to_owned(),
+                sessions: 7,
+            },
+            crate::onboard::Group {
+                id: 2,
+                quote: "keep the diff small".to_owned(),
+                sessions: 5,
+            },
+        ],
+    }
+}
+
+pub fn welcome_draft(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Draft);
+    let estimate = sample_estimate();
+    let lines = [
+        serde_json::json!({"event": "drafted", "group": 0, "title": "Use pnpm", "rule": "Use pnpm, never npm, in every repository.", "scope": "machine"}),
+        serde_json::json!({"event": "verdict", "group": 0, "lesson": "01A", "confirmed": true, "reason": "the same correction in nine sessions"}),
+        serde_json::json!({"event": "drafted", "group": 1, "title": "Real database in tests", "rule": "Run tests against a real database, not a mock.", "scope": "machine"}),
+        serde_json::json!({"event": "verdict", "group": 1, "lesson": "01B", "confirmed": false, "reason": "one repository's habit, not a general rule"}),
+    ];
+    for line in lines {
+        w.drafting.apply(&line.to_string(), &estimate.groups);
+    }
+    w.estimate = Some(estimate);
+    w.draft_run = Some(1);
+    open_welcome(s, w);
+}
+
+fn sample_waiting() -> Vec<crate::onboard::Waiting> {
+    let line = serde_json::json!({
+        "event": "queue",
+        "waiting": [
+            {"id": "R1", "title": "Use pnpm", "rule": "Use pnpm, never npm, in every repository.", "scope": "machine", "sessions": 9,
+             "reviewer": "the same correction in nine sessions",
+             "evidence": [
+                {"quote": "no, use pnpm here, never npm", "at": "2026-12-08T10:00:00Z", "profile": "default", "project": null, "session": "a", "ordinal": 2, "action": "x"},
+                {"quote": "pnpm, not npm", "at": "2026-12-03T10:00:00Z", "profile": "work", "project": null, "session": "b", "ordinal": 2, "action": "x"}
+             ]},
+            {"id": "R2", "title": "Small diffs", "rule": "Keep every diff small and say what you left out.", "scope": "machine", "sessions": 5, "reviewer": null,
+             "evidence": [
+                {"quote": "keep the diff small, I can't review this", "at": "2026-12-09T10:00:00Z", "profile": "default", "project": null, "session": "c", "ordinal": 4, "action": "x"},
+                {"quote": "too much in one change, split it", "at": "2026-12-05T10:00:00Z", "profile": "work", "project": null, "session": "d", "ordinal": 3, "action": "x"}
+             ]},
+            {"id": "R3", "title": "No mocks", "rule": "Do not mock the database in tests.", "scope": "machine", "sessions": 7, "reviewer": null, "evidence": []}
+        ]
+    });
+    crate::onboard::queue(&line.to_string()).expect("the sample queue parses")
+}
+
+pub fn welcome_keep(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let waiting = sample_waiting();
+    w.keep.total = waiting.len();
+    w.keep.kept = 1;
+    w.keep.waiting = Some(waiting.into_iter().skip(1).collect());
+    w.start_block = Some(
+        "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n"
+            .to_owned(),
+    );
+    open_welcome(s, w);
+}
+
+fn sample_plan() -> Vec<crate::onboard::AgentPlan> {
+    let line = serde_json::json!({
+        "event": "plan",
+        "agents": [
+            {"agent": "claude-code", "default": true, "sessions": 640, "removes": [],
+             "files": [
+                {"change": "write", "file": "/Users/sample/.claude/settings.json", "profile": "default"},
+                {"change": "replace", "file": "/Users/sample/.claude-work/settings.json", "profile": "work"}
+             ]},
+            {"agent": "codex", "default": false, "sessions": 224, "removes": [],
+             "files": [{"change": "write", "file": "/Users/sample/.codex/hooks.json", "profile": null}]}
+        ]
+    });
+    crate::onboard::plan(&line.to_string()).expect("the sample plan parses")
+}
+
+pub fn welcome_deliver(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Deliver);
+    let plan = sample_plan();
+    w.agent_ticks = plan.iter().map(|a| a.default).collect();
+    w.plan = crate::welcome::PlanState::Ready(plan);
+    w.start_block = Some(
+        "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n- Do not mock the database in tests.\n"
+            .to_owned(),
+    );
+    open_welcome(s, w);
+}
+
+pub fn welcome_schedule(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Schedule);
+    w.details_open = true;
     open_welcome(s, w);
 }

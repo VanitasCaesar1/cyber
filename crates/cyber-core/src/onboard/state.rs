@@ -160,6 +160,9 @@ pub fn finish(home: &Path) -> Result<()> {
 }
 
 pub fn skip(home: &Path, reached: Step) -> Result<()> {
+    if status(home)? == Status::Done {
+        return super::scratch::cleanup(home).map(|_| ());
+    }
     save(
         home,
         &Record {

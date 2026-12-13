@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -25,6 +25,7 @@ pub struct Count {
     pub files_total: u64,
     pub sessions: u64,
     pub corrections: u64,
+    pub by_agent: BTreeMap<String, u64>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub reached: Option<OffsetDateTime>,
 }
@@ -49,6 +50,7 @@ pub struct Repeated {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ThirtyDays {
     pub corrections: usize,
+    pub by_agent: BTreeMap<String, u64>,
     pub top: Vec<Repeated>,
 }
 
@@ -93,6 +95,8 @@ pub(crate) struct Tally {
     log: Option<Vec<Logged>>,
     seen: HashMap<String, Vec<Evidence>>,
     within: Vec<Item>,
+    within_agents: BTreeMap<String, u64>,
+    agents: BTreeMap<String, u64>,
     tools: HashMap<String, String>,
     groups: Vec<Group>,
     thirty: bool,
@@ -107,12 +111,18 @@ impl Tally {
             log: Some(Vec::new()),
             seen: HashMap::new(),
             within: Vec::new(),
+            within_agents: BTreeMap::new(),
+            agents: BTreeMap::new(),
             tools: HashMap::new(),
             groups: Vec::new(),
             thirty: false,
             sessions: 0,
             corrections: 0,
         }
+    }
+
+    pub(crate) fn by_agent(&self) -> BTreeMap<String, u64> {
+        self.agents.clone()
     }
 
     pub(crate) fn thirty_done(&self) -> bool {
@@ -151,12 +161,14 @@ impl Tally {
             }
             earlier.push(evidence.clone());
             self.corrections += 1;
+            *self.agents.entry(tool.to_owned()).or_default() += 1;
             if self.thirty || evidence.at < self.since {
                 continue;
             }
             if let Some(event) = self.group(&evidence, &terms, tool) {
                 events.push(event);
             }
+            *self.within_agents.entry(tool.to_owned()).or_default() += 1;
             self.within.push((evidence, terms));
         }
         events
@@ -256,6 +268,10 @@ impl Tally {
             })
             .collect();
         self.groups.clear();
-        Event::ThirtyDays(ThirtyDays { corrections, top })
+        Event::ThirtyDays(ThirtyDays {
+            corrections,
+            by_agent: self.within_agents.clone(),
+            top,
+        })
     }
 }

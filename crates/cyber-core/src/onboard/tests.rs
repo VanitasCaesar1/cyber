@@ -288,6 +288,15 @@ fn a_skip_records_the_step_reached_and_writes_nothing_else() {
 }
 
 #[test]
+fn a_skip_on_a_finished_first_run_leaves_it_finished() {
+    let env = Env::new();
+    fs::create_dir_all(&env.home).unwrap();
+    finish(&env.home).unwrap();
+    skip(&env.home, Step::Detect).unwrap();
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+}
+
+#[test]
 fn a_skip_after_a_read_started_deletes_the_scratch_parts_and_still_writes_no_index() {
     let env = Env::new();
     env.corrected("", "s1", 2, "no, use pnpm here, never npm");
@@ -675,6 +684,31 @@ fn the_thirty_day_result_comes_before_the_end_and_before_the_older_sessions() {
     assert_eq!(done.sessions, 9);
     assert_eq!(done.corrections, 9);
     assert!(!done.committed);
+}
+
+#[test]
+fn corrections_are_counted_per_agent_in_the_running_count_and_the_thirty_day_result() {
+    let env = Env::new();
+    repeated_history(&env);
+    let listing = env.listing();
+    let (events, _) = env.run(&listing);
+    let counts: Vec<&Count> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Count(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let agents = |n: u64| std::collections::BTreeMap::from([("claude-code".to_owned(), n)]);
+    assert_eq!(counts[0].by_agent, agents(1));
+    let last = counts.last().unwrap();
+    assert_eq!(last.by_agent, agents(last.corrections));
+    let thirty = thirty_results(&events);
+    assert_eq!(thirty[0].by_agent, agents(thirty[0].corrections as u64));
+    let line = serde_json::to_value(&events[events.len() - 1]).unwrap();
+    assert_eq!(line["event"], "end");
+    let count = serde_json::to_value(counts[0]).unwrap();
+    assert_eq!(count["by_agent"]["claude-code"], 1);
 }
 
 #[test]

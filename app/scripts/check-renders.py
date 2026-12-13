@@ -65,8 +65,16 @@ def main():
         names = json.dumps(tree.get("accessibility", {}))
         # An open sheet is modal: the tree holds the sheet alone, behind it nothing is reachable.
         if png.name.startswith("welcome"):
-            index = png.name.startswith(("welcome-counting", "welcome-ranked"))
-            needs = ('"Setup steps"', '"Skip drafting"' if index else '"Skip setup"')
+            leaves = {
+                "welcome-counting": "Skip drafting",
+                "welcome-ranked": "Skip drafting",
+                "welcome-draft": "Stop drafting",
+                "welcome-keep": "Review hooks",
+                "welcome-deliver": "Skip hooks",
+                "welcome-schedule": "Skip schedule",
+            }
+            leave = next((v for k, v in leaves.items() if png.name.startswith(k)), "Skip setup")
+            needs = ('"Setup steps"', f'"{leave}"')
         elif png.name.startswith("search"):
             needs = ('"Search"',)
         elif png.name.startswith("home-checks"):

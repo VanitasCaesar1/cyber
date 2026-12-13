@@ -297,6 +297,28 @@ fn general(t: &Tokens, s: &State) -> El {
             vec![login_row(t, s)],
             None,
         ))
+        .child(group(
+            t,
+            "settings/general/welcome",
+            "Welcome",
+            vec![welcome_row(t, s)],
+            None,
+        ))
+}
+
+fn welcome_row(t: &Tokens, s: &State) -> SettingsRow {
+    let again = Button::new(
+        t,
+        "settings/welcome/again",
+        "Run Welcome again",
+        Tier::Secondary,
+    )
+    .enabled(!s.welcome_open() && !s.welcome_asking())
+    .build()
+    .on_press(|s: &mut State| s.welcome_again());
+    SettingsRow::new("settings/welcome", "Setup")
+        .secondary("Go through Welcome again, from Hello.")
+        .control(again, button_width("Run Welcome again", Size::Regular))
 }
 
 fn login_row(t: &Tokens, s: &State) -> SettingsRow {
@@ -392,20 +414,36 @@ fn agent_row(t: &Tokens, i: usize, a: &AgentSummary) -> TableRow {
             Cell::plain(a.last_words()),
         ],
     );
+    if !a.include.is_empty() {
+        let entries = a.include.clone();
+        let include = Button::new(
+            t,
+            format!("settings/agent/{i}/include"),
+            "Include",
+            Tier::Secondary,
+        )
+        .compact()
+        .writes()
+        .build()
+        .on_press(move |s: &mut State| {
+            s.include_folder(&entries);
+        });
+        return r.trailing(include, button_width("Include", Size::Compact));
+    }
     if !a.fixable {
         return r;
     }
     let fix = Button::new(
         t,
         format!("settings/agent/{i}/fix"),
-        "Set up hooks",
+        a.verb,
         Tier::Secondary,
     )
     .compact()
     .writes()
     .build()
     .on_press(|s: &mut State, tx: &mut Tx| s.run_action(ActionKind::SetUpHooks, tx));
-    r.trailing(fix, button_width("Set up hooks", Size::Compact))
+    r.trailing(fix, button_width(a.verb, Size::Compact))
 }
 
 pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {

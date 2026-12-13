@@ -29,8 +29,38 @@ case "$1 $2" in
     fi
     ;;
   "onboard skip") echo '{"event":"end"}' ;;
-  "onboard keep") echo '{"event":"end"}' ;;
-  "onboard draft") echo '{"event":"estimate","calls":2,"command":["claude","-p"],"model":{"found":true,"looked_for":["claude"]}}'; echo '{"event":"end"}' ;;
+  "onboard keep")
+    case "$3" in
+      --list) cat "$dir/queue.json"; echo '{"event":"end"}' ;;
+      --leave) echo '{"event":"end"}' ;;
+      *) echo '{"event":"decided","waiting":0}'; echo '{"event":"end"}' ;;
+    esac
+    ;;
+  "onboard draft")
+    calls=$(cat "$dir/calls")
+    if [ "$3" = "--estimate" ]; then
+      echo "{\"event\":\"estimate\",\"calls\":$calls,\"command\":[\"claude\",\"-p\",\"--setting-sources\"],\"groups\":[{\"id\":0,\"quote\":\"use pnpm, not npm\",\"sessions\":3},{\"id\":1,\"quote\":\"keep the diff small\",\"sessions\":2}],\"model\":{\"found\":true,\"looked_for\":[\"claude\"]}}"
+      echo '{"event":"end"}'
+    elif [ "$4" != "$(cat "$dir/accepts")" ]; then
+      echo "{\"event\":\"error\",\"message\":\"the estimate is $(cat "$dir/accepts") model calls, not $4\"}"
+      exit 1
+    else
+      echo '{"event":"drafted","group":0,"title":"Use pnpm","rule":"Use pnpm, never npm.","scope":"machine"}'
+      if [ -f "$dir/slow" ]; then
+        if read line; then echo "$line" >> "$dir/stdin.log"; fi
+        echo '{"event":"end","confirmed":0,"rejected":0,"no_rule":0,"waiting":1,"calls":1,"failed":false,"stopped":true}'
+      else
+        echo '{"event":"verdict","group":0,"lesson":"01A","confirmed":true,"reason":"twice"}'
+        echo '{"event":"end","confirmed":1,"rejected":0,"no_rule":0,"waiting":0,"calls":2,"failed":false,"stopped":false}'
+      fi
+    fi
+    ;;
+  "onboard preview") cat "$dir/preview.json"; echo '{"event":"end"}' ;;
+  "onboard deliver")
+    if [ "$3" = "--plan" ]; then cat "$dir/plan.json"; echo '{"event":"end"}'; else cat "$dir/delivered.json"; echo '{"event":"end"}'; fi
+    ;;
+  "onboard schedule") echo '{"event":"scheduled","at":null,"jobs":[]}'; echo '{"event":"end"}' ;;
+  "config remove") echo '{"event":"end"}' ;;
 esac
 "#;
 
@@ -47,6 +77,10 @@ impl World {
 
     fn status(&self, line: &str) {
         fs::write(self.fake().join("status.json"), format!("{line}\n")).unwrap();
+    }
+
+    fn put(&self, name: &str, text: &str) {
+        fs::write(self.fake().join(name), text).unwrap();
     }
 
     fn args(&self) -> Vec<String> {
@@ -101,6 +135,38 @@ fn world() -> World {
         "looked_in": []
     });
     fs::write(home.join("fake/detect.json"), format!("{detect}\n")).unwrap();
+    fs::write(home.join("fake/calls"), "2").unwrap();
+    fs::write(home.join("fake/accepts"), "2").unwrap();
+    let queue = serde_json::json!({
+        "event": "queue",
+        "waiting": [
+            {"id": "R1", "title": "Use pnpm", "rule": "Use pnpm, never npm.", "scope": "machine", "sessions": 3, "reviewer": "the same correction twice",
+             "evidence": [{"quote": "use pnpm, not npm", "at": "2026-12-08T10:00:00Z", "profile": "default", "project": null, "session": "s1", "ordinal": 2, "action": "a"}]},
+            {"id": "R2", "title": "Small diffs", "rule": "Keep the diff small.", "scope": "machine", "sessions": 2, "reviewer": null, "evidence": []},
+            {"id": "R3", "title": "No mocks", "rule": "Do not mock the database.", "scope": "machine", "sessions": 2, "reviewer": null, "evidence": []}
+        ]
+    });
+    fs::write(home.join("fake/queue.json"), format!("{queue}\n")).unwrap();
+    fs::write(
+        home.join("fake/preview.json"),
+        "{\"event\":\"preview\",\"rules\":[],\"text\":\"\"}\n",
+    )
+    .unwrap();
+    let plan = serde_json::json!({
+        "event": "plan",
+        "agents": [
+            {"agent": "claude-code", "default": true, "sessions": 6, "removes": [],
+             "files": [{"change": "write", "file": "/sample/claude-a/settings.json", "profile": "default"}]},
+            {"agent": "codex", "default": false, "sessions": 3, "removes": [],
+             "files": [{"change": "replace", "file": "/sample/codex/hooks.json", "profile": null}]}
+        ]
+    });
+    fs::write(home.join("fake/plan.json"), format!("{plan}\n")).unwrap();
+    fs::write(
+        home.join("fake/delivered.json"),
+        "{\"event\":\"delivered\",\"chosen\":[\"claude-code\"],\"declined\":[],\"removed\":[],\"replaced\":[],\"unchanged\":[],\"written\":[\"/sample/claude-a/settings.json\"]}\n",
+    )
+    .unwrap();
     World {
         _tmp: tmp,
         user,
@@ -349,4 +415,404 @@ fn escape_goes_back_one_step_and_not_from_hello_or_index() {
     key(&mut rt, Key::Escape);
     settle(&mut rt);
     assert_eq!(step(&rt.state), Some(Step::Hello));
+}
+
+const AT_INDEX: &str = r#"{"event":"status","state":"in_progress","step":"index","resume_at":"index","set_up":true,"declined":[]}"#;
+const AT_KEEP: &str = r#"{"event":"status","state":"in_progress","step":"keep","resume_at":"keep","set_up":true,"declined":[]}"#;
+const AT_DELIVER: &str = r#"{"event":"status","state":"in_progress","step":"deliver","resume_at":"deliver","set_up":true,"declined":[]}"#;
+const AT_SCHEDULE: &str = r#"{"event":"status","state":"in_progress","step":"schedule","resume_at":"schedule","set_up":true,"declined":[]}"#;
+
+fn ran(w: &World, line: &str) -> bool {
+    w.args().iter().any(|a| a == line)
+}
+
+fn at_estimate(w: &World, rt: &mut Runtime<State>) {
+    open_at(w, rt, AT_INDEX);
+    wait_for(
+        rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+}
+
+#[test]
+fn the_estimates_command_and_calls_fill_the_consent_note_and_draft_rules_sends_them() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    assert!(
+        !rt.state.welcome_primary(),
+        "draft rules is off until the estimate is in"
+    );
+    assert!(!ran(&w, "onboard draft --calls 2"));
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("about 2 calls"), "{tree}");
+    assert!(tree.contains("claude -p"));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+    wait_for(
+        &mut rt,
+        "the drafting to end",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.drafting.end.is_some()),
+    );
+    assert!(ran(&w, "onboard draft --calls 2"));
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Use pnpm") && tree.contains("Confirmed"),
+        "{tree}"
+    );
+}
+
+#[test]
+fn a_refused_draft_shows_its_error_and_try_again_asks_for_the_estimate_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    w.put("accepts", "3");
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    wait_for(
+        &mut rt,
+        "the refusal",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.drafting.failed.is_some()),
+    );
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("the estimate is 3 model calls, not 2"),
+        "{tree}"
+    );
+    assert!(rt.find("welcome/draft/retry").is_some());
+    assert!(
+        !rt.state.welcome_primary(),
+        "review drafts waits for a good run"
+    );
+    w.put("calls", "3");
+    assert!(rt.state.welcome_try_again());
+    wait_for(
+        &mut rt,
+        "the second draft",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.drafting.end.is_some()),
+    );
+    assert!(ran(&w, "onboard draft --calls 3"), "{:?}", w.args());
+}
+
+#[test]
+fn stop_drafting_sends_stop_and_goes_to_keep() {
+    let w = world();
+    w.put("slow", "");
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    wait_for(
+        &mut rt,
+        "the first draft",
+        |s| matches!(&s.welcome, Slot::Open(w) if !w.drafting.drafts.is_empty()),
+    );
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "keep", |s| step(s) == Some(Step::Keep));
+    settle(&mut rt);
+    assert_eq!(
+        w.stdin().last().map(String::as_str),
+        Some(r#"{"stop":true}"#)
+    );
+    wait_for(
+        &mut rt,
+        "the queue",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.waiting.is_some()),
+    );
+    assert!(ran(&w, "onboard keep --list"));
+    assert!(ran(&w, "onboard preview"));
+}
+
+fn at_keep(w: &World, rt: &mut Runtime<State>) {
+    open_at(w, rt, AT_KEEP);
+    wait_for(
+        rt,
+        "the queue",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.waiting.is_some()),
+    );
+    frame(rt);
+}
+
+fn decided(rt: &mut Runtime<State>, n: usize) {
+    wait_for(rt, "the decision", |s| {
+        matches!(&s.welcome, Slot::Open(w) if w.keep.deciding.is_none()
+            && w.keep.kept + w.keep.dismissed == n)
+    });
+}
+
+#[test]
+fn keep_shows_one_draft_with_its_place_and_keep_edit_and_dismiss_run_their_commands() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Rule 1 of 3") && tree.contains("Use pnpm, never npm."),
+        "{tree}"
+    );
+    assert!(
+        rt.find("welcome/keep/R1/evidence").is_some(),
+        "its evidence shows"
+    );
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    frame(&mut rt);
+    assert!(
+        names(&rt).contains("- Use pnpm, never npm."),
+        "the start block grows in the same frame"
+    );
+    decided(&mut rt, 1);
+    assert!(ran(&w, "onboard keep R1 --keep"));
+    frame(&mut rt);
+    assert!(names(&rt).contains("Rule 2 of 3"));
+
+    assert!(rt.state.welcome_edit());
+    frame(&mut rt);
+    assert!(rt.find("welcome/edit/title").is_some());
+    if let Some(t) = rt.state.welcome_edit_title() {
+        t.text = "Tiny diffs".to_owned();
+    }
+    if let Some(r) = rt.state.welcome_edit_rule() {
+        r.text = "Keep every diff tiny.".to_owned();
+    }
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Edit));
+    decided(&mut rt, 2);
+    assert!(
+        ran(
+            &w,
+            "onboard keep R2 --edit Tiny diffs Keep every diff tiny."
+        ),
+        "{:?}",
+        w.args()
+    );
+
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Dismiss));
+    decided(&mut rt, 3);
+    assert!(ran(&w, "onboard keep R3 --dismiss"));
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("All decided"), "{tree}");
+    assert!(tree.contains("2 kept, 1 dismissed"));
+}
+
+#[test]
+fn escape_closes_the_edit_sheet_before_anything_else_and_return_does_not_press_under_it() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.state.welcome_edit());
+    frame(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Keep));
+    key(&mut rt, Key::Escape);
+    frame(&mut rt);
+    assert!(rt.find("welcome/edit/title").is_none());
+    assert_eq!(step(&rt.state), Some(Step::Keep));
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(
+        step(&rt.state),
+        Some(Step::Keep),
+        "esc never goes back past draft"
+    );
+}
+
+#[test]
+fn review_hooks_leaves_undecided_drafts_pending_and_opens_deliver() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    key(&mut rt, Key::Enter);
+    wait_for(&mut rt, "deliver", |s| step(s) == Some(Step::Deliver));
+    assert!(ran(&w, "onboard keep --leave"));
+    assert!(!ran(&w, "onboard keep R1 --dismiss"));
+    wait_for(
+        &mut rt,
+        "the plan",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.plan, cyber_app::welcome::PlanState::Ready(_))),
+    );
+    assert!(ran(&w, "onboard deliver --plan"));
+}
+
+fn at_deliver(w: &World, rt: &mut Runtime<State>) {
+    open_at(w, rt, AT_DELIVER);
+    wait_for(
+        rt,
+        "the plan",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.plan, cyber_app::welcome::PlanState::Ready(_))),
+    );
+    settle(rt);
+    frame(rt);
+}
+
+#[test]
+fn deliver_ticks_the_default_agent_and_install_hooks_names_it() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    let ticks = match &rt.state.welcome {
+        Slot::Open(w) => w.agent_ticks.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(ticks, [true, false]);
+    let tree = names(&rt);
+    assert!(tree.contains("/sample/claude-a/settings.json"), "{tree}");
+    assert!(rt.state.welcome_toggle_agent(1));
+    assert!(rt.state.welcome_toggle_agent(0));
+    assert!(rt.state.welcome_toggle_agent(0));
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    assert!(
+        ran(&w, "onboard deliver --agent claude-code --agent codex"),
+        "{:?}",
+        w.args()
+    );
+}
+
+#[test]
+fn skip_hooks_installs_none_and_removals_are_shown_before_going_on() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    assert!(ran(&w, "onboard deliver --none"));
+
+    let w = world();
+    w.put(
+        "delivered.json",
+        "{\"event\":\"delivered\",\"chosen\":[\"claude-code\"],\"declined\":[],\"removed\":[\"/sample/left-out/settings.json\"],\"replaced\":[],\"unchanged\":[],\"written\":[\"/sample/claude-a/settings.json\"]}\n",
+    );
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    assert!(rt.state.welcome_primary());
+    wait_for(
+        &mut rt,
+        "the result",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.delivered.is_some() && !w.delivering),
+    );
+    settle(&mut rt);
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    assert!(names(&rt).contains("/sample/left-out/settings.json"));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+}
+
+#[test]
+fn return_presses_nothing_on_deliver_or_schedule() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    assert!(
+        !w.args()
+            .iter()
+            .any(|a| a.starts_with("onboard deliver --agent"))
+    );
+
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+    assert!(!w.args().iter().any(|a| a.starts_with("onboard schedule")));
+}
+
+#[test]
+fn run_nightly_schedules_at_the_time_and_skip_schedule_skips_and_both_open_home() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert!(names(&rt).contains("At 03:30, while this Mac is awake."));
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    assert!(ran(&w, "onboard schedule --at 03:30"));
+
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    if let Some(t) = rt.state.welcome_night() {
+        t.text = "02:15".to_owned();
+    }
+    frame(&mut rt);
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    assert!(ran(&w, "onboard schedule --at 02:15"));
+
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    if let Some(t) = rt.state.welcome_night() {
+        t.text = "25:99".to_owned();
+    }
+    frame(&mut rt);
+    assert!(
+        !rt.state.welcome_primary(),
+        "a time that is not a time is refused"
+    );
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    assert!(ran(&w, "onboard schedule --skip"));
+    assert!(
+        !w.args()
+            .iter()
+            .any(|a| a.starts_with("onboard schedule --at"))
+    );
+}
+
+#[test]
+fn run_welcome_again_opens_hello_and_include_removes_the_folder_through_the_cli() {
+    let w = world();
+    let mut rt = runtime(&w);
+    rt.state.welcome_again();
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+    assert!(names(&rt).contains("Setup steps"));
+
+    let w = world();
+    let mut rt = runtime(&w);
+    assert!(
+        rt.state
+            .include_folder(&["~/.claude-work/projects".to_owned()])
+    );
+    wait_for(&mut rt, "the removal", |_| {
+        w.args().iter().any(|a| a.starts_with("config remove"))
+    });
+    assert!(ran(
+        &w,
+        "config remove exclude_roots ~/.claude-work/projects --yes"
+    ));
+}
+
+#[test]
+fn hello_shows_an_example_of_what_cyber_finds_and_never_a_loading_skeleton() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    settle(&mut rt);
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("An example of what Cyber finds"), "{tree}");
+    assert!(rt.find("welcome/hello/example").is_some());
 }

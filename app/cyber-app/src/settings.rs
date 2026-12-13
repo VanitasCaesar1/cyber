@@ -19,6 +19,7 @@ pub struct AgentRow {
     pub tone: Tone,
     pub last_at: Option<OffsetDateTime>,
     pub fix: Option<Fix>,
+    pub include: Vec<String>,
 }
 
 impl AgentRow {
@@ -35,6 +36,8 @@ pub struct AgentSummary {
     pub tone: Tone,
     pub last_at: Option<OffsetDateTime>,
     pub fixable: bool,
+    pub verb: &'static str,
+    pub include: Vec<String>,
 }
 
 impl AgentSummary {
@@ -97,6 +100,24 @@ pub fn summarize(rows: &[AgentRow]) -> Vec<AgentSummary> {
                 tone: worst.tone,
                 last_at: list.iter().filter_map(|r| r.last_at).max(),
                 fixable: list.iter().any(|r| r.fix.is_some()),
+                verb: if list
+                    .iter()
+                    .filter(|r| r.fix.is_some())
+                    .all(|r| r.state == "No hook" || r.state == "Rules only")
+                {
+                    "Install"
+                } else {
+                    "Repair"
+                },
+                include: list.iter().flat_map(|r| r.include.iter().cloned()).fold(
+                    Vec::new(),
+                    |mut all, e| {
+                        if !all.contains(&e) {
+                            all.push(e);
+                        }
+                        all
+                    },
+                ),
             }
         })
         .collect()
@@ -180,6 +201,7 @@ pub fn agent_row(
         tone,
         last_at: last_covered,
         fix,
+        include: Vec::new(),
     })
 }
 
@@ -225,8 +247,27 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
 pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime) -> SettingsData {
     let home = &cfg.home;
     let config_path = home.join("config.toml");
+    let mut agents = agent_rows(cov, dirs.user_home.as_deref());
+    for row in cov
+        .rows
+        .iter()
+        .filter(|r| r.state == Some(RowState::Excluded))
+    {
+        let shown = row
+            .dir
+            .as_deref()
+            .map(|d| hooks::shorten(d, dirs.user_home.as_deref()));
+        let entries = covering(cfg, dirs, row.agent, row.dir.as_deref());
+        if let Some(a) = agents.iter_mut().find(|a| {
+            a.agent == agent_name(row.agent.as_str())
+                && a.profile.as_deref() == row.profile.as_deref()
+                && a.folder == shown
+        }) {
+            a.include = entries;
+        }
+    }
     SettingsData {
-        agents: agent_rows(cov, dirs.user_home.as_deref()),
+        agents,
         sources: source_rows(&memory::discover(dirs), cfg),
         auto_keep: cfg.remember.auto_keep,
         model_command: cfg.model_command.join(" "),
@@ -242,6 +283,18 @@ pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime)
         free: free_bytes(home),
         instincts: crate::instincts::load(home, cfg, dirs, now),
     }
+}
+
+fn covering(cfg: &Config, dirs: &AgentDirs, agent: RowAgent, dir: Option<&Path>) -> Vec<String> {
+    cfg.exclude_roots
+        .iter()
+        .filter(|entry| {
+            let mut one = cfg.clone();
+            one.exclude_roots = vec![(*entry).clone()];
+            hooks::is_excluded(&one, dirs, agent, dir)
+        })
+        .cloned()
+        .collect()
 }
 
 pub fn short_date(t: OffsetDateTime) -> String {
