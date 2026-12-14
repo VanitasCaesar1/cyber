@@ -35,7 +35,7 @@ pub enum Command {
     #[command(about = "Schedule the night pass at a time, or schedule nothing")]
     Schedule(face::ScheduleArgs),
     #[command(about = "The start block a new session would get now, as one JSON line")]
-    Preview,
+    Preview(face::PreviewArgs),
     #[command(
         about = "Copy this cyber into a folder, record it for hooks and doctor, and print where; the app runs it to place its bundled engine"
     )]

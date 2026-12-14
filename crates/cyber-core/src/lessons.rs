@@ -693,6 +693,36 @@ pub struct Rule {
     pub applied_rule: Option<String>,
 }
 
+pub(crate) fn rule_of(l: &Lesson, machine: bool) -> Rule {
+    Rule {
+        id: l.id,
+        text: detect::one_line(&l.rule, 400),
+        machine,
+        sessions: l.seen.sessions,
+        terms: if l.terms.is_empty() {
+            detect::key_terms(&l.rule)
+        } else {
+            l.terms.clone()
+        },
+        route: l.route.clone(),
+        applied_rule: l.applied.as_ref().map(|a| a.rule.clone()),
+    }
+}
+
+pub fn waiting_or_kept_rule(home: &Path, id: Ulid) -> Option<Rule> {
+    let l = get(home, id).ok()?;
+    let live = match l.status {
+        Status::Kept => l.links.superseded_by.is_none(),
+        Status::Pending => l.links.source.is_none(),
+        _ => false,
+    };
+    if !live || l.rule.trim().is_empty() || matches!(l.links.scope, Some(Scope::Unknown(_))) {
+        return None;
+    }
+    let machine = l.links.scope == Some(Scope::Machine) || l.target.is_none();
+    Some(rule_of(&l, machine))
+}
+
 pub fn kept_rules(home: &Path, ws: Option<&Workspace>) -> Vec<Rule> {
     RulesView::build(&list(home).unwrap_or_default()).rules(ws)
 }

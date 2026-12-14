@@ -29,7 +29,7 @@ pub use keep::{decide, leave, queue, skip_drafting, Decided, Decision, Waiting};
 pub use listing::{detect, protected, Agent, Folder, Listing};
 pub use model_check::{model_check, model_check_on, Model};
 pub use nightly::{schedule, Nightly, Scheduled, Scheduler};
-pub use preview::{preview, preview_of, StartBlock};
+pub use preview::{preview, preview_of, preview_rules, StartBlock};
 pub use read::{Handle, Outcome, Reader};
 pub use scratch::{abandon, cleanup, commit, Cleanup, Committed};
 pub use state::{
