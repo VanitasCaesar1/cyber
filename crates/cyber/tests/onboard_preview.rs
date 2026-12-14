@@ -99,6 +99,14 @@ impl Setup {
     }
 
     fn keep(&self, id: &str, rule: &str, day: u32) {
+        self.write(id, rule, day, "kept");
+    }
+
+    fn wait(&self, id: &str, rule: &str, day: u32) {
+        self.write(id, rule, day, "pending");
+    }
+
+    fn write(&self, id: &str, rule: &str, day: u32, status: &str) {
         let record = json!({
             "protocol": "CYBER_V1",
             "id": id,
@@ -110,7 +118,7 @@ impl Setup {
             "evidence": [],
             "seen": {"sessions": 3, "profiles": [], "first": "2026-11-01T00:00:00Z",
                 "last": format!("2026-11-{day:02}T00:00:00Z")},
-            "status": "kept",
+            "status": status,
             "created": "2026-11-01T00:00:00Z",
             "updated": "2026-11-02T00:00:00Z",
             "scope": "machine",
@@ -118,6 +126,26 @@ impl Setup {
         let dir = self.cyber_home().join("lessons");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(format!("{id}.json")), record.to_string()).unwrap();
+    }
+
+    fn onboard(&self, args: &[&str]) -> (Output, Vec<serde_json::Value>) {
+        let mut full = vec!["onboard"];
+        full.extend_from_slice(args);
+        let out = self.run(&self.base.join("elsewhere"), &full, None);
+        let lines = text(&out.stdout)
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        (out, lines)
+    }
+
+    fn run_in_ws(&self) -> (Output, Vec<serde_json::Value>) {
+        let out = self.run(&self.ws, &["onboard", "preview"], None);
+        let lines = text(&out.stdout)
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        (out, lines)
     }
 
     fn start(&self, cwd: &Path, session: &str) -> String {
@@ -183,4 +211,113 @@ fn with_no_rule_kept_the_preview_adds_nothing_the_session_would_not() {
     assert!(!preview.text.contains("rules (kept"));
     let real = s.start(&s.ws, "w2");
     assert_eq!(unstamped(&real), unstamped(&preview.text));
+}
+
+fn event<'a>(lines: &'a [serde_json::Value], name: &str) -> &'a serde_json::Value {
+    lines
+        .iter()
+        .find(|l| l["event"] == name)
+        .unwrap_or_else(|| panic!("no {name} line in {lines:?}"))
+}
+
+fn ids(spec: &[(&str, &str)]) -> String {
+    spec.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(",")
+}
+
+#[test]
+fn preview_rules_is_the_block_preview_of_gives_for_the_same_set() {
+    let s = Setup::new();
+    let out = s.run(
+        &s.ws,
+        &["config", "set", "rules_budget_bytes", "1500", "--yes"],
+        None,
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    s.keep(RULES[0].0, RULES[0].1, 5);
+    s.wait(RULES[1].0, RULES[1].1, 6);
+    let (out, lines) = s.onboard(&["preview", "--rules", &ids(&RULES)]);
+    assert!(out.status.success(), "{lines:?}");
+    let got = event(&lines, "preview");
+    let cfg = s.config();
+    let rules: Vec<_> = RULES
+        .iter()
+        .map(|(id, _)| {
+            cyber_core::lessons::waiting_or_kept_rule(&cfg.home, id.parse().unwrap()).unwrap()
+        })
+        .collect();
+    let expected = onboard::preview_of(&cfg, None, &rules).unwrap();
+    assert_eq!(got["text"], expected.text);
+    assert_eq!(got["rules"], json!(expected.rules));
+    assert_eq!(got["bytes"], expected.text.len());
+    assert_eq!(got["budget"], 1500);
+    assert_eq!(cfg.remember.rules_budget(), 1500);
+    let text = got["text"].as_str().unwrap();
+    assert!(
+        text.contains(RULES[0].1) && text.contains(RULES[1].1),
+        "{text}"
+    );
+    assert_eq!(event(&lines, "end")["rules"], 2);
+}
+
+#[test]
+fn preview_rules_counts_bytes_not_characters_and_uses_the_default_budget() {
+    let s = Setup::new();
+    s.wait(RULES[0].0, "Use pnpm, never npm — always.", 5);
+    let (_, lines) = s.onboard(&["preview", "--rules", RULES[0].0]);
+    let got = event(&lines, "preview");
+    let text = got["text"].as_str().unwrap();
+    assert!(text.contains('—'));
+    assert_eq!(got["bytes"], text.len());
+    assert!(text.len() > text.chars().count());
+    assert_eq!(got["budget"], cyber_core::config::RULES_BUDGET_BYTES);
+}
+
+#[test]
+fn preview_rules_takes_only_the_rules_named() {
+    let s = Setup::new();
+    s.keep(RULES[0].0, RULES[0].1, 5);
+    s.keep(RULES[1].0, RULES[1].1, 6);
+    let (_, lines) = s.onboard(&["preview", "--rules", RULES[1].0]);
+    let got = event(&lines, "preview");
+    let text = got["text"].as_str().unwrap();
+    assert!(
+        text.contains(RULES[1].1) && !text.contains(RULES[0].1),
+        "{text}"
+    );
+    assert_eq!(got["rules"], json!([RULES[1].0]));
+}
+
+#[test]
+fn preview_rules_names_an_unknown_id_and_exits_one() {
+    let s = Setup::new();
+    s.keep(RULES[0].0, RULES[0].1, 5);
+    let unknown = "01JF0000000000000000000099";
+    let (out, lines) = s.onboard(&["preview", "--rules", &format!("{},{unknown}", RULES[0].0)]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["event"], "error");
+    assert!(
+        lines[0]["message"].as_str().unwrap().contains(unknown),
+        "{lines:?}"
+    );
+    let (out, lines) = s.onboard(&["preview", "--rules", "nope"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(lines[0]["message"].as_str().unwrap().contains("nope"));
+}
+
+#[test]
+fn preview_without_rules_is_unchanged() {
+    let s = Setup::new();
+    s.keep(RULES[0].0, RULES[0].1, 5);
+    s.wait(RULES[1].0, RULES[1].1, 6);
+    let cfg = s.config();
+    let ws = Workspace::load(&cfg).unwrap();
+    let (out, lines) = s.run_in_ws();
+    assert!(out.status.success());
+    let got = event(&lines, "preview");
+    let expected = onboard::preview(&cfg, Some(&ws)).unwrap();
+    assert_eq!(got["text"], expected.text);
+    assert_eq!(got["rules"], json!(expected.rules));
+    assert!(got.get("bytes").is_none() && got.get("budget").is_none());
+    assert!(!got["text"].as_str().unwrap().contains(RULES[1].1));
 }

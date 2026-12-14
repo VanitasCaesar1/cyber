@@ -3,7 +3,7 @@ use ulid::Ulid;
 
 use crate::config::{Config, Workspace};
 use crate::context::{self, PartSelection};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::lessons::{self, Rule};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -15,6 +15,22 @@ pub struct StartBlock {
 pub fn preview(cfg: &Config, ws: Option<&Workspace>) -> Result<StartBlock> {
     let rules = lessons::rules_view(&cfg.home, false).rules(ws);
     preview_of(cfg, ws, &rules)
+}
+
+pub fn preview_rules(cfg: &Config, ids: &[Ulid]) -> Result<StartBlock> {
+    let mut rules: Vec<Rule> = Vec::new();
+    for id in ids {
+        if rules.iter().any(|r| r.id == *id) {
+            continue;
+        }
+        let rule = lessons::waiting_or_kept_rule(&cfg.home, *id).ok_or_else(|| {
+            Error::Record(format!(
+                "no waiting or kept rule {id}; keep --list lists the rules waiting and cyber lessons the rules kept"
+            ))
+        })?;
+        rules.push(rule);
+    }
+    preview_of(cfg, None, &rules)
 }
 
 pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Result<StartBlock> {

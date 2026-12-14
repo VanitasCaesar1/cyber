@@ -67,6 +67,15 @@ pub struct KeepArgs {
 }
 
 #[derive(clap::Args)]
+pub struct PreviewArgs {
+    #[arg(
+        help = "Print the block a session outside any workspace would get with exactly these waiting or kept rules, with its bytes and the rules budget"
+    )]
+    #[arg(long, value_delimiter = ',', value_name = "ID,ID")]
+    rules: Option<Vec<String>>,
+}
+
+#[derive(clap::Args)]
 #[command(group(clap::ArgGroup::new("what").required(true).args(["agent", "none", "plan"])))]
 pub struct DeliverArgs {
     #[arg(help = "Install this agent's hooks (repeatable): claude-code, codex, cursor, gemini")]
@@ -170,7 +179,7 @@ pub fn run(ctx: &Ctx, command: Command) -> ExitCode {
         Command::Keep(args) => keep(ctx, &args),
         Command::Deliver(args) => deliver(ctx, &args),
         Command::Schedule(args) => schedule(ctx, &args),
-        Command::Preview => preview(ctx),
+        Command::Preview(args) => preview(ctx, &args),
         Command::Install(args) => install(ctx, &args),
         Command::Skip => skip(ctx),
     };
@@ -491,8 +500,25 @@ fn schedule(ctx: &Ctx, args: &ScheduleArgs) -> Result<Done> {
     Ok(Done::new().put("at", scheduled.at))
 }
 
-fn preview(ctx: &Ctx) -> Result<Done> {
+fn preview(ctx: &Ctx, args: &PreviewArgs) -> Result<Done> {
     let cfg = ctx.config()?;
+    if let Some(ids) = &args.rules {
+        let ids = ids
+            .iter()
+            .map(|text| crate::cmd::parse_id(text, "rule", "keep --list lists the rules waiting"))
+            .collect::<Result<Vec<_>>>()?;
+        let block = onboard::preview_rules(&cfg, &ids)?;
+        emit(
+            "preview",
+            json!({
+                "text": block.text,
+                "rules": block.rules,
+                "bytes": block.text.len(),
+                "budget": cfg.remember.rules_budget(),
+            }),
+        );
+        return Ok(Done::new().put("rules", block.rules.len()));
+    }
     let ws = ctx.workspace(&cfg)?;
     let block = onboard::preview(&cfg, ws.as_ref())?;
     emit("preview", serde_json::to_value(&block)?);

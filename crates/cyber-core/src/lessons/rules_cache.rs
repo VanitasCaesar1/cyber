@@ -67,19 +67,7 @@ impl RulesView {
                 _ => None,
             };
             let at = l.kept.as_ref().map_or(l.updated, |k| k.at);
-            let rule = Rule {
-                id: l.id,
-                text: detect::one_line(&l.rule, 400),
-                machine,
-                sessions: l.seen.sessions,
-                terms: if l.terms.is_empty() {
-                    detect::key_terms(&l.rule)
-                } else {
-                    l.terms.clone()
-                },
-                route: l.route.clone(),
-                applied_rule: l.applied.as_ref().map(|a| a.rule.clone()),
-            };
+            let rule = rule_of(l, machine);
             kept.push((CachedRule { rule, in_note }, at));
         }
         kept.sort_by(|a, b| {
