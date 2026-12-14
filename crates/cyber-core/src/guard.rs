@@ -1350,6 +1350,53 @@ pub fn count_call(home: &Path, session: Option<&str>, state: CallState) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimKey<'a> {
+    Call(&'a str),
+    Payload(&'a [u8]),
+}
+
+pub fn claims_dir(home: &Path) -> PathBuf {
+    dir(home).join("claims")
+}
+
+pub fn claim_call(home: &Path, session: &str, key: ClaimKey) -> bool {
+    let folder = claims_dir(home).join(crate::adapters::dsh::id_part(session));
+    let name = match key {
+        ClaimKey::Call(id) => crate::adapters::dsh::id_part(id),
+        ClaimKey::Payload(bytes) => crate::util::hex(&crate::util::sha256(bytes)),
+    };
+    if fs::create_dir_all(&folder).is_err() {
+        return true;
+    }
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(folder.join(name))
+    {
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::AlreadyExists,
+    }
+}
+
+pub fn record_answer(
+    home: &Path,
+    agent: &str,
+    session: Option<&str>,
+    claim: Option<ClaimKey>,
+    logged: Option<(&Call, &Decision)>,
+) {
+    if let (Some(key), Some(session)) = (claim, session.filter(|s| !s.is_empty())) {
+        if !claim_call(home, session, key) {
+            return;
+        }
+    }
+    if let Some((call, decision)) = logged {
+        log(home, agent, call, decision);
+    }
+    count_call(home, session, CallState::Answered);
+}
+
 pub fn log_failure(
     home: &Path,
     agent: &str,
@@ -1438,6 +1485,7 @@ pub fn activity(home: &Path) -> Activity {
 }
 
 pub fn prune_counts(home: &Path) {
+    prune_claims(home, std::time::SystemTime::now());
     let cutoff = day_of(time::OffsetDateTime::now_utc() - time::Duration::days(14));
     if let Ok(entries) = fs::read_dir(dir(home).join("calls")) {
         for e in entries.flatten() {
@@ -1450,6 +1498,23 @@ pub fn prune_counts(home: &Path) {
             } else {
                 let _ = fs::remove_file(e.path());
             }
+        }
+    }
+}
+
+pub fn prune_claims(home: &Path, now: std::time::SystemTime) {
+    let Ok(entries) = fs::read_dir(claims_dir(home)) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|a| a > crate::hook_log::CLAIM_KEEP);
+        if old {
+            let _ = fs::remove_dir_all(e.path());
         }
     }
 }
