@@ -103,7 +103,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             if t.action.as_deref() == Some("unrequire") {
                 println!(
                     "{}",
-                    &format!(
+                    format_args!(
                         "    cyber xray unrequire '{}'",
                         visible(&t.note.display().to_string())
                     )

@@ -289,7 +289,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 )?;
                 println!(
                     "{}",
-                    &format!(
+                    format_args!(
                         "{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
                         visible(&kept.proposal.note.display().to_string()),
                         kept.receipt.id,
@@ -314,7 +314,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 OffsetDateTime::now_utc(),
             )?;
             match &kept.note {
-                Some(path) => println!("{}", &format!("{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
+                Some(path) => println!("{}", format_args!("{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
                     visible(&path.display().to_string()),
                     kept.receipt,
                     kept.receipt)),
@@ -1039,7 +1039,7 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
     if s.left > 0 {
         println!(
             "{}",
-            &format!(
+            format_args!(
                 "{} corrections are left: run `cyber lessons backfill --yes` again to go on",
                 s.left
             )
