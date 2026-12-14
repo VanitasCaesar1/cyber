@@ -14,7 +14,8 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, PREVIEW_INK, Preview};
 use crate::ui::{console, ty};
 use crate::welcome::{
-    CAPSULE, How, Moving, PlanState, Probe, ReadState, Step, Welcome, counting_sentence, first_line,
+    CAPSULE, Check, How, Moving, PlanState, Probe, ReadState, Step, Welcome, counting_sentence,
+    first_line,
 };
 
 const SIDE_BY_SIDE: f32 = 640.0;
@@ -170,7 +171,36 @@ fn words(w: &Welcome) -> Words {
             leave: Some("Skip setup"),
             because: None,
         },
-        Step::Install => Words {
+        Step::Install => install_words(w),
+        Step::Detect => detect_words(w),
+        Step::Index => index_words(w),
+        Step::Draft => draft_words(w),
+        Step::Keep => keep_words(w),
+        Step::Deliver => deliver_words(w),
+        Step::Schedule => schedule_words(w),
+    }
+}
+
+fn install_words(w: &Welcome) -> Words {
+    match &w.check {
+        Check::TooOld => Words {
+            headline: "Cyber needs an update.".to_owned(),
+            sentence: "The cyber on this Mac is older than this app can use. Run the update line shown, then press Check again.".to_owned(),
+            primary: "Update engine",
+            leave: Some("Skip setup"),
+            because: None,
+        },
+        Check::Broken(why) => Words {
+            headline: "Cyber didn't start.".to_owned(),
+            sentence: match first_line(why) {
+                line if line.is_empty() => "It stopped before it answered.".to_owned(),
+                line => line,
+            },
+            primary: "Try again",
+            leave: Some("Skip setup"),
+            because: None,
+        },
+        Check::Fine => Words {
             headline: if w.engine.is_some() {
                 "Cyber is installed.".to_owned()
             } else {
@@ -188,12 +218,6 @@ fn words(w: &Welcome) -> Words {
                 .is_none()
                 .then(|| "Cyber isn't installed where the app looks.".to_owned()),
         },
-        Step::Detect => detect_words(w),
-        Step::Index => index_words(w),
-        Step::Draft => draft_words(w),
-        Step::Keep => keep_words(w),
-        Step::Deliver => deliver_words(w),
-        Step::Schedule => schedule_words(w),
     }
 }
 
@@ -696,14 +720,17 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
         if w.estimate_pending() {
             b = b.because("Cyber is working out the calls.");
         }
-        b.writes()
-            .build()
+        if !w.engine_unusable() {
+            b = b.writes();
+        }
+        b.build()
             .w(space::WELCOME_LEAVE_W)
             .on_press(|s: &mut State| {
                 s.welcome_leave();
             })
     });
-    let mut primary = screen_primary(t, "welcome/primary", words.primary).running(w.busy());
+    let mut primary =
+        screen_primary(t, "welcome/primary", words.primary).running(w.busy() || w.checking);
     if let Some(why) = &words.because {
         primary = primary.because(why.clone());
     }
@@ -879,6 +906,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
     let user = s.dirs.user_home.as_deref();
     let mut out = col().w_full().gap(space::S);
     match &w.engine {
+        None if matches!(w.check, Check::Broken(_)) => {}
         None => {
             return state::block(
                 t,
@@ -904,16 +932,18 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                         .grow(1.0)
                         .a11y_hidden(),
                 ))
-                .child(fact(
-                    t,
-                    "welcome/engine/version",
-                    "Version",
-                    text(e.version.clone().unwrap_or_else(|| "Checking".to_owned()))
-                        .font(ty::BODY_NUMBER)
-                        .color(t.text)
-                        .a11y_hidden(),
-                ));
-            if !w.path_on_shell && path.starts_with("~/.local/bin") {
+                .children((w.check == Check::Fine || e.version.is_some()).then(|| {
+                    fact(
+                        t,
+                        "welcome/engine/version",
+                        "Version",
+                        text(e.version.clone().unwrap_or_else(|| "Checking".to_owned()))
+                            .font(ty::BODY_NUMBER)
+                            .color(t.text)
+                            .a11y_hidden(),
+                    )
+                }));
+            if w.check == Check::Fine && !w.path_on_shell && path.starts_with("~/.local/bin") {
                 let line = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
                 let copy = line.clone();
                 out = out.child(fact(
@@ -942,7 +972,79 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             }
         }
     }
-    out
+    match &w.check {
+        Check::Fine => out,
+        Check::TooOld => out
+            .child(
+                col()
+                    .key("welcome/engine/update")
+                    .w_full()
+                    .gap(space::XS)
+                    .child(text("Update".to_owned()).font(ty::BODY).color(t.muted))
+                    .child(command_line(
+                        t,
+                        "welcome/engine/update-line",
+                        w.update_line(),
+                    )),
+            )
+            .child(update_note(t, w))
+            .child(
+                row().child(
+                    Button::new(t, "welcome/engine/check", "Check again", Tier::Secondary)
+                        .running(w.checking)
+                        .enabled(!w.checking)
+                        .build()
+                        .on_press(|s: &mut State| {
+                            s.welcome_check_again();
+                        }),
+                ),
+            ),
+        Check::Broken(why) => out.children(broken_details(t, w, why)),
+    }
+}
+
+fn update_note(t: &Tokens, w: &Welcome) -> El {
+    let words = if w.checking {
+        "Checking the engine."
+    } else if w.copied {
+        "Copied. Run it in a terminal, then press Check again."
+    } else {
+        "Run it in a terminal, then press Check again."
+    };
+    text(words.to_owned())
+        .key("welcome/engine/update-note")
+        .font(ty::BODY)
+        .color(t.muted)
+        .wrap()
+}
+
+fn broken_details(t: &Tokens, w: &Welcome, why: &str) -> Option<El> {
+    let rest: Vec<&str> = why.lines().skip(1).collect();
+    if rest.iter().all(|l| l.trim().is_empty()) {
+        return None;
+    }
+    let mut details = col().key("welcome/details").w_full().gap(space::S).child(
+        row().child(
+            Button::new(t, "welcome/details/open", "Details", Tier::Quiet)
+                .compact()
+                .flush()
+                .disclosure(w.details_open)
+                .build()
+                .on_press(|s: &mut State| {
+                    s.welcome_details();
+                }),
+        ),
+    );
+    if w.details_open {
+        details = details.child(
+            text(rest.join("\n"))
+                .key("welcome/engine/said")
+                .font(ty::MONO)
+                .color(t.muted)
+                .wrap(),
+        );
+    }
+    Some(details)
 }
 
 fn tick_box(t: &Tokens, on: bool) -> El {
@@ -1912,7 +2014,7 @@ fn command_line(t: &Tokens, key: &str, command: &str) -> El {
                 .color(t.text)
                 .grow(1.0)
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .child(
             Button::new(t, format!("{key}/copy"), "Copy", Tier::Quiet)

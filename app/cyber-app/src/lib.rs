@@ -184,6 +184,7 @@ pub struct State {
     pub feed: run::Feed,
     pub skip_after_read: Option<u64>,
     pub skip_quiet: bool,
+    pub engine_old: Option<Option<String>>,
 }
 
 impl Default for State {
@@ -252,6 +253,7 @@ impl Default for State {
             feed: run::Feed::default(),
             skip_after_read: None,
             skip_quiet: false,
+            engine_old: None,
         }
     }
 }
@@ -400,6 +402,7 @@ impl State {
                 self.set_up_hooks();
             }
             ActionKind::SetUpCyber => self.reopen_welcome(),
+            ActionKind::UpdateEngine => self.show_engine_update(),
         }
     }
 
@@ -409,6 +412,7 @@ impl State {
             (Err(e), Loadable::Ready(old) | Loadable::Stale(old, _)) => Loadable::Stale(old, e),
             (Err(e), _) => Loadable::Failed(e),
         };
+        self.note_engine_old();
         self.sync_fields();
     }
 
@@ -1111,6 +1115,8 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-hello", scenes::welcome_hello),
             ("welcome-arriving", scenes::welcome_arriving),
             ("welcome-install", scenes::welcome_install),
+            ("welcome-engine-old", scenes::welcome_engine_old),
+            ("welcome-engine-broken", scenes::welcome_engine_broken),
             ("welcome-detect", scenes::welcome_detect),
             ("welcome-detect-none", scenes::welcome_detect_none),
             ("welcome-counting", scenes::welcome_counting),

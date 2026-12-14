@@ -14,12 +14,25 @@ pub enum Phase {
     Done,
 }
 
+pub const ONBOARD_CONTRACT: u32 = 2;
+
+pub const INSTALL_LINE: &str =
+    "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
+pub const BREW_LINE: &str = "brew upgrade cyber";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Face {
+    pub version: Option<String>,
+    pub contract: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub phase: Phase,
     pub step: Option<String>,
     pub resume_at: Option<String>,
     pub set_up: bool,
+    pub engine: Option<Face>,
 }
 
 impl Status {
@@ -36,12 +49,31 @@ impl Status {
             _ => return None,
         };
         let text = |key: &str| v[key].as_str().map(str::to_owned);
+        let engine = v["engine"].is_object().then(|| Face {
+            version: v["engine"]["version"].as_str().map(str::to_owned),
+            contract: v["engine"]["contract"]
+                .as_u64()
+                .map_or(1, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+        });
         Some(Status {
             phase,
             step: text("step"),
             resume_at: text("resume_at"),
             set_up: v["set_up"].as_bool().unwrap_or(false),
+            engine,
         })
+    }
+
+    pub fn contract(&self) -> u32 {
+        self.engine.as_ref().map_or(1, |e| e.contract)
+    }
+
+    pub fn too_old(&self) -> bool {
+        self.contract() < ONBOARD_CONTRACT
+    }
+
+    pub fn engine_version(&self) -> Option<String> {
+        self.engine.as_ref().and_then(|e| e.version.clone())
     }
 
     pub fn opens_on_launch(&self) -> bool {
@@ -50,6 +82,75 @@ impl Status {
             Phase::InProgress => true,
             Phase::Skipped | Phase::Done => false,
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Ready(Status),
+    TooOld { version: Option<String> },
+    Broken(String),
+}
+
+pub const USAGE_EXIT: i32 = 2;
+
+pub fn judge(
+    status: Option<Status>,
+    error: Option<String>,
+    code: Option<i32>,
+    stderr: &str,
+) -> Answer {
+    if code == Some(0)
+        && let Some(status) = status
+    {
+        return if status.too_old() {
+            Answer::TooOld {
+                version: status.engine_version(),
+            }
+        } else {
+            Answer::Ready(status)
+        };
+    }
+    if code == Some(USAGE_EXIT) && error.is_none() && status.is_none() {
+        return Answer::TooOld { version: None };
+    }
+    let said = error
+        .filter(|why| !why.trim().is_empty())
+        .or_else(|| Some(stderr.trim().to_owned()).filter(|why| !why.is_empty()));
+    Answer::Broken(said.unwrap_or_else(|| match code {
+        Some(0) => "Cyber answered, but not in a form the app can read.".to_owned(),
+        Some(n) => format!("Cyber stopped with exit code {n} and said nothing."),
+        None => "Cyber stopped before it answered.".to_owned(),
+    }))
+}
+
+pub fn bare_version(line: &str) -> String {
+    let line = line.trim();
+    line.strip_prefix("cyber ").unwrap_or(line).to_owned()
+}
+
+pub fn update_line(engine: &std::path::Path) -> &'static str {
+    let brewed = engine.parent().is_some_and(|dir| {
+        crate::run::HOMEBREW_BINS
+            .iter()
+            .any(|b| dir == std::path::Path::new(b))
+    });
+    if brewed { BREW_LINE } else { INSTALL_LINE }
+}
+
+pub fn home_status(home: &std::path::Path) -> Status {
+    let phase = match cyber_core::onboard::status(home) {
+        Ok(cyber_core::onboard::Status::NotStarted) | Err(_) => Phase::NotStarted,
+        Ok(cyber_core::onboard::Status::InProgress(_)) => Phase::InProgress,
+        Ok(cyber_core::onboard::Status::Skipped(_)) => Phase::Skipped,
+        Ok(cyber_core::onboard::Status::Done) => Phase::Done,
+    };
+    Status {
+        phase,
+        step: None,
+        resume_at: None,
+        set_up: home.join("config.toml").exists(),
+        engine: None,
     }
 }
 
@@ -768,6 +869,197 @@ mod tests {
         assert!(!of("done", true));
         assert!(Status::parse("{\"event\":\"end\"}").is_none());
         assert!(Status::parse("not json").is_none());
+    }
+
+    fn status_with(engine: &str) -> String {
+        format!(
+            r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false{engine}}}"#
+        )
+    }
+
+    #[test]
+    fn status_reads_the_engine_and_its_contract() {
+        let with = Status::parse(&status_with(
+            r#","engine":{"version":"1.1.0","contract":2}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            with.engine,
+            Some(Face {
+                version: Some("1.1.0".to_owned()),
+                contract: 2
+            })
+        );
+        assert_eq!(with.contract(), 2);
+        assert!(!with.too_old());
+        assert_eq!(with.engine_version().as_deref(), Some("1.1.0"));
+    }
+
+    #[test]
+    fn a_status_with_no_engine_is_contract_one_and_too_old() {
+        let bare = Status::parse(&status_with("")).unwrap();
+        assert_eq!(bare.engine, None);
+        assert_eq!(bare.contract(), 1);
+        assert!(bare.too_old());
+        assert_eq!(bare.engine_version(), None);
+    }
+
+    #[test]
+    fn the_contract_number_decides_too_old_equal_and_newer() {
+        let of = |n: &str| {
+            Status::parse(&status_with(&format!(
+                r#","engine":{{"version":"9.9.9","contract":{n}}}"#
+            )))
+            .unwrap()
+        };
+        assert!(of("1").too_old());
+        assert!(!of("2").too_old());
+        assert!(!of("3").too_old());
+        assert_eq!(of("3").contract(), 3);
+        assert_eq!(of("99999999999").contract(), u32::MAX);
+        assert_eq!(ONBOARD_CONTRACT, 2);
+    }
+
+    #[test]
+    fn an_engine_without_a_readable_contract_counts_as_contract_one() {
+        for engine in [
+            r#","engine":{"version":"1.1.0"}"#,
+            r#","engine":{"version":"1.1.0","contract":"two"}"#,
+            r#","engine":{}"#,
+        ] {
+            let s = Status::parse(&status_with(engine)).unwrap();
+            assert!(s.engine.is_some(), "{engine}");
+            assert!(s.too_old(), "{engine}");
+        }
+        let odd = Status::parse(&status_with(r#","engine":"1.1.0""#)).unwrap();
+        assert_eq!(odd.engine, None);
+    }
+
+    fn ready() -> Option<Status> {
+        Status::parse(&status_with(
+            r#","engine":{"version":"1.1.0","contract":2}"#,
+        ))
+    }
+
+    #[test]
+    fn a_usage_error_with_no_output_is_an_engine_with_no_onboard() {
+        assert_eq!(
+            judge(
+                None,
+                None,
+                Some(2),
+                "error: unrecognized subcommand 'onboard'"
+            ),
+            Answer::TooOld { version: None }
+        );
+        assert_eq!(
+            judge(None, None, Some(2), ""),
+            Answer::TooOld { version: None }
+        );
+    }
+
+    #[test]
+    fn a_status_line_below_the_contract_is_too_old_and_keeps_its_version() {
+        let old = Status::parse(&status_with(
+            r#","engine":{"version":"1.0.1","contract":1}"#,
+        ));
+        assert_eq!(
+            judge(old, None, Some(0), ""),
+            Answer::TooOld {
+                version: Some("1.0.1".to_owned())
+            }
+        );
+        let bare = Status::parse(&status_with(""));
+        assert_eq!(
+            judge(bare, None, Some(0), ""),
+            Answer::TooOld { version: None }
+        );
+    }
+
+    #[test]
+    fn a_status_at_or_above_the_contract_is_ready() {
+        assert!(matches!(
+            judge(ready(), None, Some(0), ""),
+            Answer::Ready(_)
+        ));
+        let newer = Status::parse(&status_with(
+            r#","engine":{"version":"2.0.0","contract":3}"#,
+        ));
+        assert!(matches!(judge(newer, None, Some(0), ""), Answer::Ready(_)));
+    }
+
+    #[test]
+    fn any_other_failure_is_broken_and_says_what_it_can() {
+        let broken = |status, error: Option<&str>, code, stderr: &str| match judge(
+            status,
+            error.map(str::to_owned),
+            code,
+            stderr,
+        ) {
+            Answer::Broken(why) => why,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            broken(None, Some("the record is unreadable"), Some(1), "noise"),
+            "the record is unreadable"
+        );
+        assert_eq!(
+            broken(None, Some("a usage problem"), Some(2), ""),
+            "a usage problem"
+        );
+        assert_eq!(
+            broken(None, None, Some(101), "panicked\nat x"),
+            "panicked\nat x"
+        );
+        assert_eq!(
+            broken(None, None, Some(1), "  \n"),
+            "Cyber stopped with exit code 1 and said nothing."
+        );
+        assert_eq!(
+            broken(None, None, None, ""),
+            "Cyber stopped before it answered."
+        );
+        assert_eq!(
+            broken(None, None, Some(0), ""),
+            "Cyber answered, but not in a form the app can read."
+        );
+        assert!(broken(ready(), None, Some(1), "").contains("exit code 1"));
+    }
+
+    #[test]
+    fn the_update_line_is_brew_for_a_homebrew_path_and_the_script_otherwise() {
+        use std::path::Path;
+        assert_eq!(update_line(Path::new("/opt/homebrew/bin/cyber")), BREW_LINE);
+        assert_eq!(update_line(Path::new("/usr/local/bin/cyber")), BREW_LINE);
+        assert_eq!(
+            update_line(Path::new("/Users/a/.local/bin/cyber")),
+            INSTALL_LINE
+        );
+        assert_eq!(
+            update_line(Path::new("/Users/a/.cargo/bin/cyber")),
+            INSTALL_LINE
+        );
+        assert!(INSTALL_LINE.ends_with("/install.sh | sh"));
+        assert_eq!(BREW_LINE, "brew upgrade cyber");
+    }
+
+    #[test]
+    fn a_bare_version_drops_the_name_the_version_flag_prints() {
+        assert_eq!(bare_version("cyber 1.0.0\n"), "1.0.0");
+        assert_eq!(bare_version("1.0.0"), "1.0.0");
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn the_home_status_follows_the_record_and_config_toml() {
+        let home = tempfile::tempdir().unwrap();
+        let fresh = home_status(home.path());
+        assert_eq!(fresh.phase, Phase::NotStarted);
+        assert!(fresh.opens_on_launch());
+        std::fs::write(home.path().join("config.toml"), "").unwrap();
+        let set_up = home_status(home.path());
+        assert!(set_up.set_up);
+        assert!(!set_up.opens_on_launch());
     }
 
     #[test]
