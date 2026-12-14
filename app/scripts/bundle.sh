@@ -27,8 +27,8 @@
 #   - CYBER_SIGN_IDENTITY set (a Developer ID Application identity already in
 #     a keychain the caller unlocked): signed with it, hardened runtime and a
 #     secure timestamp. The name drops -unsigned.
-# Notarising is not done here, in CI or by this script: it stays a manual step
-# after CI, where the maintainer notarises the signed zip and staples it
+# Notarising is not done here: app/scripts/notarise.sh does it, in the release's
+# app job and on the maintainer's Mac, on the zip this writes
 # (docs/designs/app-download.md, "Signing order").
 # Nothing here reads a certificate or a password; the caller's keychain does.
 

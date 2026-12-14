@@ -3,7 +3,7 @@ name: release
 # On a pushed v* tag: the four release binaries, built by the same
 # scripts/release.sh as a local release, and Cyber.app, built by
 # app/scripts/bundle.sh, attached to the tag's release with their checksums and
-# the filled Homebrew formula.
+# the filled Homebrew formula, and, for a notarised app, the filled cask.
 #
 # The app's job also runs by hand on any branch (Actions > release > Run
 # workflow, or `gh workflow run release.yml --ref <branch>`): it builds and
@@ -38,10 +38,16 @@ jobs:
 
   # Cyber.app, Apple silicon, in a zip, with the engine inside at
   # Contents/Helpers/cyber (bundle.sh builds it for aarch64-apple-darwin and signs
-  # it before the app). With a Developer ID certificate in the repository's
-  # secrets both are signed with it; without one (today) both are signed ad hoc
-  # and the zip's name ends in -unsigned. Neither is notarised: that stays a
-  # manual step after this job (docs/designs/app-download.md).
+  # it before the app). The zip's name says which of three cases shipped:
+  #   - no Developer ID certificate in the repository's secrets: both programs
+  #     are signed ad hoc and the name ends in -unsigned;
+  #   - a certificate and no App Store Connect API key: signed with the
+  #     Developer ID, not notarised, and the name ends in -not-notarised;
+  #   - a certificate and the key: signed, notarised and stapled, with the plain
+  #     name Cyber-<version>-aarch64-apple-darwin.zip. Only this one gets a
+  #     Homebrew cask (scripts/release.sh).
+  # app/scripts/notarise.sh does the notarising, the same script the maintainer
+  # runs by hand (docs/designs/app-download.md, "Signing order").
   app:
     runs-on: macos-latest
     timeout-minutes: 60
@@ -147,9 +153,76 @@ jobs:
           codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
           # The engine is inside, runs, speaks the app's contract, and the signature covers it.
           app/scripts/check-bundle.sh "$zips"
+      # Notarises and staples when the zip is signed with a Developer ID and the
+      # App Store Connect API key is in the secrets; otherwise skips with a
+      # notice, and a signed zip is renamed -not-notarised. The key is written to
+      # a file in the runner's temp folder for notarytool and deleted when the
+      # step ends; it is never printed.
+      - name: Notarise and staple, when there is a key
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          CYBER_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          CYBER_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          DIST: ${{ runner.temp }}/dist
+        run: |
+          set -eu
+          zip=$(ls "$DIST"/Cyber-*.zip)
+          case $zip in
+            *-unsigned.zip)
+              echo "::notice::Cyber.app is not signed with a Developer ID, so it is not notarised"
+              exit 0
+              ;;
+          esac
+          if [ -z "$NOTARY_KEY_P8_BASE64" ] || [ -z "$CYBER_NOTARY_KEY_ID" ] || [ -z "$CYBER_NOTARY_ISSUER" ]; then
+            echo "::notice::No App Store Connect API key in the secrets: Cyber.app is signed but not notarised"
+            renamed=${zip%.zip}-not-notarised.zip
+            mv "$zip" "$renamed"
+            rm -f "$zip.sha256"
+            (cd "$DIST" && shasum -a 256 "$(basename "$renamed")" > "$(basename "$renamed").sha256")
+            exit 0
+          fi
+          key=$RUNNER_TEMP/notary-key.p8
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf %s "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$key")
+          CYBER_NOTARY_KEY=$key app/scripts/notarise.sh "$zip" "$DIST"
+      - name: Check the final zip
+        env:
+          DIST: ${{ runner.temp }}/dist
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          zips=$(ls "$DIST"/Cyber-*.zip)
+          [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
+          (cd "$DIST" && shasum -a 256 -c "$(basename "$zips").sha256")
+          out=$(mktemp -d)
+          ditto -x -k "$zips" "$out"
+          [ "$(ls "$out")" = Cyber.app ] || { echo "the zip does not hold exactly Cyber.app" >&2; exit 1; }
+          app=$out/Cyber.app
+          # The name must say what the bundle is.
+          case $zips in
+            *-unsigned.zip)
+              codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc' || { echo "named -unsigned but not ad hoc" >&2; exit 1; }
+              ;;
+            *-not-notarised.zip)
+              codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application' || { echo "named -not-notarised but not signed with a Developer ID" >&2; exit 1; }
+              if xcrun stapler validate "$app" >/dev/null 2>&1; then echo "named -not-notarised but it holds a ticket" >&2; exit 1; fi
+              ;;
+            *)
+              codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application' || { echo "no Developer ID signature" >&2; exit 1; }
+              xcrun stapler validate "$app"
+              spctl -a -t exec -vv "$app" 2>&1 | tee "$out/spctl.txt"
+              grep -q 'source=Notarized Developer ID' "$out/spctl.txt" || { echo "spctl does not report Notarized Developer ID" >&2; exit 1; }
+              ;;
+          esac
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION" ] ||
+            { echo "Info.plist does not say version $VERSION" >&2; exit 1; }
+          app/scripts/check-bundle.sh "$zips"
+          echo "$zips"
       - name: Remove the signing keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/cyber-signing.keychain-db" 2>/dev/null || true
+        run: |
+          security delete-keychain "$RUNNER_TEMP/cyber-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary-key.p8"
       - uses: actions/upload-artifact@v4
         with:
           name: dist-app
@@ -204,6 +277,14 @@ jobs:
             notes="$notes
 
           The Cyber-*-unsigned.zip file is Cyber, the desktop app, for Apple silicon. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
+          elif ls "$DIST"/Cyber-*-not-notarised.zip >/dev/null 2>&1; then
+            notes="$notes
+
+          The Cyber-*-not-notarised.zip file is Cyber, the desktop app, for Apple silicon. It is signed with a Developer ID but not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first. There is no Homebrew cask for this release."
+          elif ls "$DIST"/Cyber-*.zip >/dev/null 2>&1; then
+            notes="$notes
+
+          Cyber-*-aarch64-apple-darwin.zip is Cyber, the desktop app, for Apple silicon, signed with a Developer ID, notarised and stapled: unzip it and open Cyber.app. Check the zip against its .sha256 first. cyber.cask.rb is its Homebrew cask."
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$DIST"/* --clobber

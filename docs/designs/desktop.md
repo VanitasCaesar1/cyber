@@ -987,7 +987,7 @@ Settled by the maintainer on 2026-12-06:
 3.  **No Linux app in 1.0.** The CLI covers Linux; an app build there is reconsidered after 1.0 if people ask for it.
 4.  **Activity stays its own section,** reached from the capsule and from Home's "This week" tile, and backed by the digest. (Superseded for 1.0 by decision 17: Activity comes in 1.x, with the digest.)
 5.  **No Account screen in 1.0.** Sign-in comes with the hub in 1.x.
-6.  **The app releases through today's `app` job in `release.yml` and `app-release-check.yml`,** modified to sign with a Developer ID, notarise and staple. The pull-request check builds unsigned and needs no signing secret. `app.yml`, today's app workflow, is replaced by the new app's checks and the `app-screens` job. (Signing and notarising are 1.x, by decision 17; the 1.0 app is built from the repository and ad-hoc signed.)
+6.  **The app releases through today's `app` job in `release.yml` and `app-release-check.yml`,** modified to sign with a Developer ID, notarise and staple. The pull-request check builds unsigned and needs no signing secret. `app.yml`, today's app workflow, is replaced by the new app's checks and the `app-screens` job. (Signing and notarising are 1.x, by decision 17; the 1.0 app is built from the repository and ad-hoc signed. They are built in 1.1: the `app` job signs, notarises and staples through `app/scripts/notarise.sh` when the repository holds the Developer ID certificate and an App Store Connect API key, names the zip for what it is (`-unsigned`, `-not-notarised` or plain), and `scripts/release.sh` writes the Homebrew cask, `cyber.cask.rb`, only for the plain, notarised zip.)
 
 Settled with this revision, after review:
 

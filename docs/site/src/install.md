@@ -94,7 +94,26 @@ OpenCode and dsh have plugins that ask Cyber for the start block at each session
 
 ## The desktop app
 
-Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` (holding `Cyber.app`) with a `.sha256`, for macOS on Apple silicon only. It is signed ad hoc and not notarised, so macOS stops it: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. It needs the CLI installed as above, and `install.sh` does not fetch or update it.
+Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, a zip holding `Cyber.app` with a `.sha256`, for macOS on Apple silicon only. The zip's name says what it is:
+
+| Name | Signed | Notarised | Opens |
+| --- | --- | --- | --- |
+| `Cyber-<version>-aarch64-apple-darwin.zip` | Developer ID | yes, and stapled | Unzip and open. |
+| `Cyber-<version>-aarch64-apple-darwin-not-notarised.zip` | Developer ID | no | macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. |
+| `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` | ad hoc | no | The same Open Anyway step. |
+
+A release says in its notes which one it holds. Check the zip against its `.sha256` before you open it. `install.sh` does not fetch or update the app.
+
+### The app with Homebrew
+
+From the first release that ships a notarised app (a release with the plain-named zip above), the app is also a Homebrew cask, for Apple silicon on macOS 11 or later:
+
+```sh
+brew install --cask vanitascaesar1/tap/cyber
+brew upgrade --cask cyber
+```
+
+The cask downloads the release's notarised zip, checks its SHA-256 and moves `Cyber.app` into `/Applications`. A release whose zip is not notarised has no cask. Because the tap has a formula called `cyber` too, `brew install cyber` installs the command-line tool; the app needs `--cask`.
 
 ## macOS notes
 
