@@ -169,6 +169,35 @@ fn whole(path: PathBuf, text: String, old: Option<Vec<u8>>) -> Step {
     }
 }
 
+pub fn expected_hashes(
+    paths: &Paths,
+    agents: &[ManagedAgent],
+    bin: &Path,
+    guard_timeout_ms: u64,
+) -> Vec<(PathBuf, String)> {
+    let bin_text = bin.to_string_lossy().into_owned();
+    let mut out = Vec::new();
+    if agents.contains(&ManagedAgent::ClaudeCode) {
+        let tree = claude_plugin_tree(&bin_text, guard_timeout_ms);
+        for (path, text) in [
+            (&paths.marketplace, tree.marketplace),
+            (&paths.plugin_json, tree.plugin_json),
+            (&paths.plugin_hooks, tree.hooks_json),
+            (&paths.drop_in, claude_drop_in(&bin_text, guard_timeout_ms)),
+        ] {
+            out.push((path.clone(), hash_bytes(text.as_bytes())));
+        }
+    }
+    if agents.contains(&ManagedAgent::Codex) {
+        out.push((
+            paths.codex_hooks.clone(),
+            codex_hash_of_entries(&codex_entries(&bin_text, guard_timeout_ms)),
+        ));
+        out.push((paths.codex_pin.clone(), hash_bytes(codex_pin().as_bytes())));
+    }
+    out
+}
+
 pub fn plan(
     paths: &Paths,
     env: Env,

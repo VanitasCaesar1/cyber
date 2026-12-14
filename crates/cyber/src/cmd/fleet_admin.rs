@@ -6,6 +6,7 @@ use anyhow::{anyhow, bail, Result};
 use cyber_core::accept::{self, Action, PersonConfirmed};
 use cyber_core::config;
 use cyber_core::fleet::local_apply::{self, Caller, Request};
+use cyber_core::fleet::managed;
 use cyber_core::fleet::marks::{self, FleetAnswer};
 use cyber_core::fleet::pending::{self, PendingRule};
 use cyber_core::fleet::status::{self, CopyStatus};
@@ -15,6 +16,7 @@ use cyber_core::index::Index;
 use serde_json::json;
 use time::OffsetDateTime;
 
+use super::fleet_hooks;
 use super::visible;
 
 const SHORT_HASH: usize = 12;
@@ -201,6 +203,10 @@ pub fn apply_remove() -> Result<ExitCode> {
     } else {
         println!("There is no local copy to remove. fleet/node.toml and the hooks stay.");
     }
+    let map = &managed::Paths::system().node_map;
+    if let Some(note) = fleet_hooks::root_step_note(map, local_apply::current_uid()) {
+        println!("{note}");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -208,6 +214,13 @@ pub fn apply(file: &Path, attended: Option<bool>, replace: bool) -> Result<ExitC
     let home = config::home();
     let mut who = caller(replace);
     local_apply::early_refusal(&who).map_err(|why| anyhow!("{why}"))?;
+    if let Some(why) = local_apply::attended_refusal(
+        &managed::Paths::system().node_map,
+        local_apply::current_uid(),
+        attended,
+    ) {
+        bail!("{why}");
+    }
     let records = local_apply::read_bundle(file)?;
     let node = Node::read(&home)?;
     who.interactive_history = node.is_none() && local_apply::has_interactive_sessions(&home);
@@ -440,6 +453,9 @@ pub fn status(json: bool) -> Result<ExitCode> {
                 );
             }
         }
+    }
+    for line in fleet_hooks::summary_lines() {
+        println!("{}", visible(&line));
     }
     Ok(ExitCode::SUCCESS)
 }

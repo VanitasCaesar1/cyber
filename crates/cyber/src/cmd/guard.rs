@@ -674,6 +674,22 @@ fn status() -> Result<ExitCode> {
         };
         println!("{}: {state}", path.display());
     }
+    let managed = cyber_core::fleet::managed::Paths::system();
+    for agent in [GuardAgent::ClaudeCode, GuardAgent::Codex] {
+        if let Ok(Some(entry)) = hooks::managed_guard_entry(&managed, agent) {
+            let file = hooks::managed_guard_file(&managed, agent).unwrap_or_default();
+            let failure = match (agent, entry.on_failure.as_deref()) {
+                (GuardAgent::ClaudeCode, Some(v)) => format!("; onFailure {}", visible(v)),
+                (GuardAgent::ClaudeCode, None) => "; onFailure not set".to_owned(),
+                _ => String::new(),
+            };
+            println!(
+                "{}: installed (managed): {}{failure}",
+                file.display(),
+                visible(&entry.command)
+            );
+        }
+    }
     println!("dsh and OpenCode: the plugin's guard: true option");
     println!(
         "rules in force: {}; fail = {}, timeout {} ms",

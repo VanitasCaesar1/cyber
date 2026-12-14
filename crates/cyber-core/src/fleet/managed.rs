@@ -22,7 +22,7 @@ pub use files::{
     is_managed_ours, ClaudePluginTree, CodexEntries, MARKETPLACE_NAME, PLUGIN_NAME, PLUGIN_ROOT,
 };
 pub use map::{Created, MappedUser, NodeMap};
-pub use plan::{plan, Change, ManagedPlan, UserArg};
+pub use plan::{expected_hashes, plan, Change, ManagedPlan, UserArg};
 pub use policy::{
     policy, AgentPolicy, PlistReader, PlutilReader, PolicyUser, PolicyWhy, PLUTIL, PLUTIL_TIMEOUT,
 };

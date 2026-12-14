@@ -225,6 +225,18 @@ cyber fleet flush --out unguarded.jsonl
 
 What the count does not see is in [Limits and known gaps](limits.md#the-unguarded-count).
 
+### cyber fleet hooks
+
+```text
+sudo cyber fleet hooks install --user <name>... [--home <name>=<path>] [--agent claude-code|codex ...] [--guard-timeout <ms>] [--check]
+sudo cyber fleet hooks uninstall --user <name>...
+cyber fleet hooks status [--user <name>] [--json]
+```
+
+The root step that keeps Cyber's hooks and guard running for unattended agents, whatever the agent's own settings say. `install` writes Claude Code's managed drop-in and plugin folder, Cyber's entries in Codex's `/etc/codex/hooks.json` and the node map, from the uid and home folder in the password database. It refuses, with exit 2 and the path, when it is not run as root, the user is unknown, the binary or a folder is writable by others or is a symlink, or a file it would own already holds bytes Cyber did not write. `--check` writes nothing, prints each file's diff and exits 1 if anything would change. `uninstall` takes the users out of the node map and, with none left, removes each file it wrote whose hash still matches and names any it left.
+
+`status` prints, per agent, `installed`, `allowed`, `why` (`none`, `hooks_disabled`, `hidden_by_mdm`, `plugin_blocked`), and for Codex `unpinned` and `user_off`. It also names a `node.toml` that says attended for a mapped user, a root step that must run again after an upgrade, a mapped user with passwordless `sudo`, and, when run as root, users with an agent folder who are not mapped. It exits 1 if any agent is not installed and allowed. `cyber fleet status` and `cyber doctor` show a summary when a node map exists and print nothing more on a machine without one.
+
 ## cyber incidents
 
 ```text

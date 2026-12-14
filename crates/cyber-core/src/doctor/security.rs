@@ -212,6 +212,7 @@ pub fn guard_check(
     cfg: &crate::config::Config,
     ws: Option<&Workspace>,
     dirs: &crate::hooks::AgentDirs,
+    managed: &crate::fleet::managed::Paths,
 ) -> Check {
     use crate::hooks::GuardAgent;
     let compiled = match crate::guard::current(cfg, ws) {
@@ -250,15 +251,48 @@ pub fn guard_check(
             }
         }
     }
+    let mut managed_files = Vec::new();
+    for agent in [GuardAgent::ClaudeCode, GuardAgent::Codex] {
+        let Some(file) = hooks::managed_guard_file(managed, agent) else {
+            continue;
+        };
+        if let Ok(Some(entry)) = hooks::managed_guard_entry(managed, agent) {
+            let program = hooks::command_program(&entry.command).unwrap_or_default();
+            if !Path::new(&program).is_file() {
+                missing.push(format!(
+                    "{} runs {program}, which does not exist",
+                    file.display()
+                ));
+            }
+            managed_files.push(format!(
+                "{} (managed, {})",
+                file.display(),
+                match (agent, entry.fail_closed) {
+                    (GuardAgent::ClaudeCode, true) => "onFailure block",
+                    (GuardAgent::ClaudeCode, false) => "onFailure not set",
+                    _ => "Codex has no failure setting",
+                }
+            ));
+        }
+    }
     let activity = crate::guard::activity(&cfg.home);
-    let mut parts = vec![if installed.is_empty() {
+    let mut parts = vec![if installed.is_empty() && managed_files.is_empty() {
         "not installed in any agent (cyber guard install)".to_owned()
-    } else {
+    } else if installed.is_empty() {
         format!(
+            "installed by the managed hooks: {}",
+            managed_files.join(", ")
+        )
+    } else {
+        let mut text = format!(
             "installed in {} of {} agent settings files",
             installed.len(),
             targets.len()
-        )
+        );
+        if !managed_files.is_empty() {
+            text.push_str(&format!(" and {}", managed_files.join(", ")));
+        }
+        text
     }];
     parts.push(format!(
         "rules: {}; fail = {}",

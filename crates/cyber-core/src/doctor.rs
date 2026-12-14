@@ -202,7 +202,12 @@ fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check
         Ok(pending) => out.push(security::accept_check(&pending)),
         Err(err) => out.push(row("accept", Status::Problem, err.to_string())),
     }
-    out.push(security::guard_check(cfg, ws, &env.dirs));
+    out.push(security::guard_check(
+        cfg,
+        ws,
+        &env.dirs,
+        &crate::fleet::managed::Paths::system(),
+    ));
     out.extend(security::installed_guard_check(&cfg.home, &env.dirs));
     out.push(security::permissions_check(&cfg.home));
     out.push(security::hooks_check(ws, &hook_files, &env.mcp_files));
