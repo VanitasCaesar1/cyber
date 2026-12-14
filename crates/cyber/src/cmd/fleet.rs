@@ -162,7 +162,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         writeln!(out, "No session today.")?;
         if let Some(day) = last_active_day(&config, offset) {
             writeln!(
-                out, "{}", &format!("The last day with one was {day}:  cyber show day {day}  (or just cyber, for its overview)"))?;
+                out, "{}", format_args!("The last day with one was {day}:  cyber show day {day}  (or just cyber, for its overview)"))?;
         }
     }
     for r in &fleet.rows {

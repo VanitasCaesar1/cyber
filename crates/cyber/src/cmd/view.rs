@@ -295,7 +295,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 for r in &p.pending {
                     println!(
                         "{}",
-                        &format!(
+                        format_args!(
                             "  waiting: {}  (cyber lessons keep {})",
                             visible(&r.rule),
                             r.id
@@ -484,7 +484,7 @@ fn print_morning(m: &morning::Morning) {
             if let Some(n) = &r.note_label {
                 println!(
                     "{}",
-                    &format!("      into {}  (cyber lessons keep {})", visible(n), r.id)
+                    format_args!("      into {}  (cyber lessons keep {})", visible(n), r.id)
                 );
             }
         }
