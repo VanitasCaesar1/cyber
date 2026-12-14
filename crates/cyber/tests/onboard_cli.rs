@@ -317,7 +317,7 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 6);
+    assert_eq!(line["engine"]["contract"], 7);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -688,6 +688,92 @@ fn keep_edit_records_the_person_s_words_and_moves_on_to_deliver() {
     let text = preview.event("preview").unwrap()["text"].as_str().unwrap();
     assert!(text.contains("Always use pnpm."), "{text}");
     assert_eq!(preview.last()["rules"], 1);
+}
+
+impl Rig {
+    fn remember_in(&self, lesson: &str, source: &str, file: &str, line: u32, on: bool) {
+        let record = |path: PathBuf| -> Value {
+            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let group = record(self.cyber_home().join(format!("lessons/{lesson}.json")))["group"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let path = self.cyber_home().join("groups.json");
+        let mut store = record(path.clone());
+        let found = store["groups"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|g| g["id"] == group.as_str())
+            .unwrap();
+        found["members"].as_array_mut().unwrap().push(json!({
+            "at": "2026-11-01T00:00:00Z",
+            "quote": "Use pnpm in every repository, never npm.",
+            "source": "memory",
+            "memory": {"source": source, "file": file, "line": line},
+            "matched": "new",
+        }));
+        fs::write(path, store.to_string()).unwrap();
+        if on {
+            let config = self.cyber_home().join("config.toml");
+            let text = fs::read_to_string(&config).unwrap();
+            fs::write(config, format!("memory_sources = [\"{source}\"]\n{text}")).unwrap();
+        }
+    }
+}
+
+#[test]
+fn keep_list_marks_nothing_already_in_with_memory_sources_off() {
+    let rig = Rig::new();
+    let id = rig.drafted();
+    let queue = rig.json(&["onboard", "keep", "--list"]);
+    assert_eq!(
+        queue.event("queue").unwrap()["waiting"][0]["already_in"],
+        json!([])
+    );
+
+    rig.remember_in(&id, "claude-code:default/CLAUDE.md", "CLAUDE.md", 7, false);
+    let queue = rig.json(&["onboard", "keep", "--list"]);
+    assert_eq!(
+        queue.event("queue").unwrap()["waiting"][0]["already_in"],
+        json!([])
+    );
+}
+
+#[test]
+fn keep_list_names_the_user_level_file_a_draft_is_already_in() {
+    let rig = Rig::new();
+    let id = rig.drafted();
+    rig.remember_in(&id, "claude-code:default/CLAUDE.md", "CLAUDE.md", 7, true);
+    let queue = rig.json(&["onboard", "keep", "--list"]);
+    assert_eq!(queue.code, Some(0), "{}", queue.stdout);
+    assert_eq!(
+        queue.event("queue").unwrap()["waiting"][0]["already_in"],
+        json!([{"file": "CLAUDE.md", "line": 7}])
+    );
+    assert_eq!(queue.last()["waiting"], 1);
+}
+
+#[test]
+fn keep_list_never_names_a_project_file() {
+    let rig = Rig::new();
+    let id = rig.drafted();
+    let project = rig.base.join("work/example");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(
+        project.join("CLAUDE.md"),
+        "- Use pnpm in every repository, never npm.\n",
+    )
+    .unwrap();
+    let source = format!("project:{}/CLAUDE.md", project.display());
+    rig.remember_in(&id, &source, "CLAUDE.md", 1, true);
+    let queue = rig.json(&["onboard", "keep", "--list"]);
+    assert_eq!(queue.code, Some(0), "{}", queue.stdout);
+    assert_eq!(
+        queue.event("queue").unwrap()["waiting"][0]["already_in"],
+        json!([])
+    );
 }
 
 #[test]

@@ -6,8 +6,14 @@ use ulid::Ulid;
 
 use super::state::{self, Status as Onboarding, Step};
 use crate::config::{Config, Workspace};
-use crate::error::Result;
-use crate::lessons::{self, Evidence, Kind, Scope};
+use crate::error::{Error, Result};
+use crate::lessons::{self, groups, memory, Evidence, Kind, Scope};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AlreadyIn {
+    pub file: String,
+    pub line: u32,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Waiting {
@@ -18,6 +24,7 @@ pub struct Waiting {
     pub sessions: usize,
     pub evidence: Vec<Evidence>,
     pub reviewer: Option<String>,
+    pub already_in: Vec<AlreadyIn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,18 +50,50 @@ pub fn queue(home: &std::path::Path) -> Result<Vec<Waiting>> {
         .filter(|l| l.kind == Kind::Correction && l.links.source.is_none())
         .collect();
     waiting.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
+    let store = groups::Store::load(home).unwrap_or_default();
+    let cfg = match Config::load_quiet_in(home) {
+        Ok(cfg) => Some(cfg),
+        Err(Error::NotSetUp(_)) => None,
+        Err(e) => return Err(e),
+    };
     Ok(waiting
         .into_iter()
-        .map(|l| Waiting {
-            id: l.id,
-            title: l.title,
-            rule: l.rule,
-            scope: l.links.scope,
-            sessions: l.seen.sessions,
-            evidence: l.evidence,
-            reviewer: l.review.map(|r| r.notes),
+        .map(|l| {
+            let already_in = match (&cfg, l.links.group.and_then(|g| store.get(g))) {
+                (Some(cfg), Some(group)) => already_in(cfg, group),
+                _ => Vec::new(),
+            };
+            Waiting {
+                id: l.id,
+                title: l.title,
+                rule: l.rule,
+                scope: l.links.scope,
+                sessions: l.seen.sessions,
+                evidence: l.evidence,
+                reviewer: l.review.map(|r| r.notes),
+                already_in,
+            }
         })
         .collect())
+}
+
+fn already_in(cfg: &Config, group: &groups::Group) -> Vec<AlreadyIn> {
+    let mut out: Vec<AlreadyIn> = Vec::new();
+    for found in group.members.iter().filter_map(|m| m.memory.as_ref()) {
+        if !memory::is_instruction_source(&found.source)
+            || memory::state(cfg, &found.source) != memory::State::On
+        {
+            continue;
+        }
+        let entry = AlreadyIn {
+            file: found.file.clone(),
+            line: found.line,
+        };
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    }
+    out
 }
 
 pub fn decide(
