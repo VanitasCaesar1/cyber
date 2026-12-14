@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime};
 
+use cyber_core::changes;
 use cyber_core::chips::{self, Miss};
 use cyber_core::config::{self, Config, Workspace};
 use cyber_core::context::topic::{self, Topic};
@@ -19,6 +20,7 @@ use cyber_core::hooks::{self, AgentDirs, GuardAgent, RowAgent};
 use cyber_core::records::Tool;
 use cyber_core::scope::{self, Resolved, Where};
 use cyber_core::scorecard::{self, Arm};
+use cyber_core::session_meta;
 use cyber_core::{adapters, guard, lessons, sessions};
 use serde_json::Value;
 
@@ -161,6 +163,7 @@ struct Draft {
     create_logs: bool,
     sweep: bool,
     claimed: bool,
+    held: usize,
     chip_out: Option<Printed>,
     chip_state: Option<chips::State>,
     unlogged: bool,
@@ -195,6 +198,7 @@ pub fn run(args: Args) -> ExitCode {
         create_logs: true,
         sweep: false,
         claimed: false,
+        held: 0,
         chip_out: None,
         chip_state: None,
         unlogged: false,
@@ -839,7 +843,7 @@ impl Run<'_> {
                     let text = machine_rules(self.cfg, &guard, d);
                     return Ok(start_output(printer, d, &text, chip.as_ref()));
                 }
-                self.start_record(Tool::ClaudeCode, true, printer, chip.as_ref(), &guard, d)
+                self.start_record(Tool::ClaudeCode, false, printer, chip.as_ref(), &guard, d)
             }
             Command::Prompt { .. } => self.prompt(None, folder, Printer::Raw, d),
             Command::SessionEnd { .. } => self.end(None, folder, d),
@@ -995,7 +999,14 @@ impl Run<'_> {
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if place.served() {
-                    return self.start_record(agent.tool(), top, printer, chip.as_ref(), &guard, d);
+                    return self.start_record(
+                        agent.tool(),
+                        false,
+                        printer,
+                        chip.as_ref(),
+                        &guard,
+                        d,
+                    );
                 }
                 if !top {
                     return Ok(Ending::Empty);
@@ -1021,19 +1032,28 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
+        let summary = match self.daily_summary(agent, &folder, prompt, printer, d)? {
+            Daily::Stop(end) => return Ok(end),
+            Daily::None => None,
+            Daily::Text(text) => Some(text),
+        };
+        d.held = summary.as_ref().map_or(0, |s| s.len() + 2);
         let chip = match self.chip_step(prompt, &folder, agent, false, d)? {
             ChipStep::Stop(end) => return Ok(end),
             ChipStep::None => None,
             ChipStep::Chip(chip) => Some(chip),
         };
         let Some(chip) = chip else {
-            return Ok(
-                match self.prompt_notes(agent, folder, prompt, printer, None, d)? {
-                    Notes::Text(text) => printer.print(d, &text),
-                    Notes::Stop(end) => end,
-                    Notes::None => Ending::Empty,
-                },
-            );
+            let notes = self.prompt_notes(agent, folder, prompt, printer, None, d)?;
+            return Ok(match (notes, summary) {
+                (Notes::Stop(end), _) => end,
+                (Notes::Text(text), Some(summary)) => {
+                    printer.print(d, &format!("{summary}{}{text}", gap(&summary)))
+                }
+                (Notes::Text(text), None) => printer.print(d, &text),
+                (Notes::None, Some(summary)) => printer.print(d, &summary),
+                (Notes::None, None) => Ending::Empty,
+            });
         };
         let printer = printer.with_chip("UserPromptSubmit");
         d.chip_out = Some(Printed {
@@ -1041,11 +1061,76 @@ impl Run<'_> {
             bytes: chip.text.len(),
         });
         let notes = self.prompt_notes(agent, folder, prompt, printer, Some(&chip), d)?;
-        let text = match notes {
-            Notes::Text(notes) => chip.before(&notes),
-            Notes::Stop(_) | Notes::None => chip.text.clone(),
+        let after = match (notes, summary) {
+            (Notes::Text(notes), Some(summary)) => {
+                format!("{summary}{}{notes}", gap(&summary))
+            }
+            (Notes::Text(notes), None) => notes,
+            (Notes::Stop(_) | Notes::None, Some(summary)) => summary,
+            (Notes::Stop(_) | Notes::None, None) => String::new(),
         };
+        let text = chip.before(&after);
         Ok(printer.print_notice(d, &text, chip.notice.as_deref()))
+    }
+
+    fn daily_summary(
+        &self,
+        agent: Option<Hooked>,
+        folder: &Path,
+        prompt: &str,
+        printer: Printer,
+        d: &mut Draft,
+    ) -> Result<Daily, HookError> {
+        let home = &self.cfg.home;
+        let now = time::OffsetDateTime::now_utc();
+        let day = summary_day(now);
+        if hook_log::claimed_once(home, &day) {
+            return Ok(Daily::None);
+        }
+        let (tool, entrypoint) = match agent {
+            None => (
+                "claude-code",
+                std::env::var(CLAUDE_ENTRYPOINT_ENV)
+                    .ok()
+                    .filter(|v| !v.is_empty()),
+            ),
+            Some(Hooked::Codex) => ("codex", None),
+            Some(Hooked::Gemini) => ("gemini", None),
+        };
+        let transcript = text(self.input, "transcript_path").map(PathBuf::from);
+        if session_meta::automated_at_hook(
+            tool,
+            entrypoint.as_deref(),
+            transcript.as_deref(),
+            Some(folder),
+        ) {
+            return Ok(Daily::None);
+        }
+        let view = lessons::rules_view(home, true);
+        let health = changes::read_health(home);
+        let last = changes::last_summary(home);
+        let Some(summary) = changes::summary(home, &view, health.as_ref(), last, now) else {
+            return Ok(Daily::None);
+        };
+        if let Some(end) = self.prompt_claim(prompt, d)? {
+            return Ok(Daily::Stop(end));
+        }
+        match hook_log::claim_once(home, &day, SystemTime::now()) {
+            Ok(Claim::New) => {}
+            Ok(Claim::Taken) | Err(_) => return Ok(Daily::None),
+        }
+        let _ = changes::summarised(home, now);
+        let budget = Workspace::load(self.cfg)
+            .map_or(cyber_core::DEFAULT_CONTEXT_BUDGET, |ws| ws.budget_bytes);
+        let budget = printer.limit().map_or(budget, |l| budget.min(l));
+        let mut compiled = Compiled::default();
+        if !compiled.add_ask(&summary.text, budget) {
+            return Ok(Daily::None);
+        }
+        if !summary.asked.is_empty() {
+            lessons::mark_asked(home, &summary.asked, now);
+        }
+        Ok(Daily::Text(compiled.text()))
     }
 
     fn prompt_notes(
@@ -1078,7 +1163,7 @@ impl Run<'_> {
             return Ok(Notes::None);
         }
         if session.task_seen {
-            let budget = ChipOut::room(chip, printer, ws.budget_bytes);
+            let budget = ChipOut::room(chip, printer, ws.budget_bytes).saturating_sub(d.held);
             let Some(t) = topic::next(self.cfg, &ws, &id, prompt, budget, &guard.as_guard())?
             else {
                 return Ok(Notes::None);
@@ -1097,7 +1182,8 @@ impl Run<'_> {
             printer,
             ws.budget_bytes
                 .saturating_sub(session.context_bytes_at_start),
-        );
+        )
+        .saturating_sub(d.held);
         let repo = place.repo();
         let compiled = context::compile(
             &ws,
@@ -1504,6 +1590,22 @@ enum ChipStep {
     Chip(ChipOut),
 }
 
+enum Daily {
+    None,
+    Text(String),
+    Stop(Ending),
+}
+
+fn summary_day(now: time::OffsetDateTime) -> String {
+    let local = now.to_offset(cyber_core::usage::local_offset_at(now));
+    format!(
+        "summary-{:04}-{:02}-{:02}",
+        local.year(),
+        u8::from(local.month()),
+        local.day()
+    )
+}
+
 enum Notes {
     None,
     Text(String),
@@ -1639,6 +1741,7 @@ mod tests {
             create_logs: true,
             sweep: false,
             claimed: false,
+            held: 0,
             chip_out: None,
             chip_state: None,
             unlogged: false,

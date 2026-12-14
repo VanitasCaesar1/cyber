@@ -529,6 +529,26 @@ pub fn claim(home: &Path, session: &str, of: ClaimOf, now: SystemTime) -> io::Re
     Ok(Claim::New)
 }
 
+pub fn claim_once(home: &Path, name: &str, now: SystemTime) -> io::Result<Claim> {
+    let dir = claims_dir(home);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(crate::adapters::dsh::id_part(name));
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(mut f) => {
+            f.write_all(unix_ms(now).to_string().as_bytes())?;
+            Ok(Claim::New)
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Claim::Taken),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn claimed_once(home: &Path, name: &str) -> bool {
+    claims_dir(home)
+        .join(crate::adapters::dsh::id_part(name))
+        .exists()
+}
+
 pub(crate) fn age(now: SystemTime, t: SystemTime) -> Option<Duration> {
     now.duration_since(t).ok()
 }

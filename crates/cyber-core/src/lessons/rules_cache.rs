@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 const RACY: Duration = Duration::from_secs(3);
 
@@ -25,6 +25,9 @@ struct InNote {
 struct CachedRule {
     rule: Rule,
     in_note: Option<InNote>,
+    kept_at: Option<OffsetDateTime>,
+    keeper: Option<Keeper>,
+    origin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +39,8 @@ struct Candidate {
     replaces: Vec<String>,
     #[serde(default)]
     guard: bool,
+    #[serde(default)]
+    origin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +73,14 @@ impl RulesView {
             };
             let at = l.kept.as_ref().map_or(l.updated, |k| k.at);
             let rule = rule_of(l, machine);
-            kept.push((CachedRule { rule, in_note }, at));
+            let cached = CachedRule {
+                rule,
+                in_note,
+                kept_at: l.kept.as_ref().map(|k| k.at),
+                keeper: l.kept.as_ref().and_then(|k| k.by),
+                origin: l.origin().map(str::to_owned),
+            };
+            kept.push((cached, at));
         }
         kept.sort_by(|a, b| {
             b.0.rule
@@ -96,6 +108,7 @@ impl RulesView {
                     .collect(),
                 guard: l.route == Some(Route::Guard)
                     && l.proposal.as_ref().is_some_and(|p| p.guard.is_some()),
+                origin: l.origin().map(str::to_owned),
             })
             .collect();
         RulesView {
@@ -126,6 +139,14 @@ impl RulesView {
             .collect()
     }
 
+    pub fn kept_since(&self, t: OffsetDateTime) -> Vec<(Keeper, Option<String>)> {
+        self.kept
+            .iter()
+            .filter(|k| k.kept_at.is_some_and(|at| at >= t))
+            .map(|k| (k.keeper.unwrap_or(Keeper::Person), k.origin.clone()))
+            .collect()
+    }
+
     pub fn ask(&self, home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
         let asked = load_asked(home);
         let mut offer: Vec<&Candidate> = self
@@ -140,7 +161,11 @@ impl RulesView {
         if offer.is_empty() {
             return None;
         }
-        ask_order(&mut offer, |c| c.sessions);
+        ask_order(
+            &mut offer,
+            |c| c.sessions,
+            |c| c.origin.as_deref() == Some(ORIGIN_REMEMBER),
+        );
         offer.truncate(ASK_MAX);
         let n = offer.len();
         let mut text = format!(
@@ -177,8 +202,12 @@ impl RulesView {
     }
 }
 
-pub(crate) fn ask_order<T>(waiting: &mut [T], sessions: impl Fn(&T) -> usize) {
-    waiting.sort_by_key(|w| std::cmp::Reverse(sessions(w)));
+pub(crate) fn ask_order<T>(
+    waiting: &mut [T],
+    sessions: impl Fn(&T) -> usize,
+    remembered: impl Fn(&T) -> bool,
+) {
+    waiting.sort_by_key(|w| (!remembered(w), std::cmp::Reverse(sessions(w))));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

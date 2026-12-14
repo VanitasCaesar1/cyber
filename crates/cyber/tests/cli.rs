@@ -1623,7 +1623,7 @@ fn pending_rule(cyber: &Cyber, id: &str, rule: &str, sessions: usize) {
 }
 
 #[test]
-fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
+fn the_first_typed_prompt_of_the_day_asks_once_and_an_agent_records_only_that_answer() {
     let cyber = Cyber::init();
     fs::write(
         cyber.workspace.join("notes/Agent rules.md"),
@@ -1648,7 +1648,31 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
             serde_json::json!({"session_id": id, "hook_event_name": "SessionStart"}).to_string();
         stdout(&cyber.run(&["hook", "session-start"], Some(&input)))
     };
-    let first = start("k1");
+    assert!(!start("k0").contains("cyber drafted"));
+    let next_day = || {
+        let claims = cyber.home.path().join("hook-state/claims");
+        for entry in fs::read_dir(claims).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("summary-"))
+            {
+                fs::remove_file(path).unwrap();
+            }
+        }
+    };
+    let typed = |id: &str| {
+        let input = serde_json::json!({
+            "session_id": id,
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "fix the retry",
+            "cwd": "/tmp",
+        })
+        .to_string();
+        stdout(&cyber.run(&["hook", "prompt"], Some(&input)))
+    };
+    let first = typed("k1");
     assert!(
         first.contains("cyber drafted 3 rules from the person's corrections."),
         "{first}"
@@ -1662,12 +1686,15 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
         "{first}"
     );
     assert!(!first.contains("400 lines"));
-    let second = start("k2");
+    assert!(!typed("k1b").contains("cyber drafted"));
+    next_day();
+    let second = typed("k2");
     assert!(
         second.contains("cyber drafted 1 rule from") && second.contains(d),
         "{second}"
     );
-    assert!(!start("k3").contains("cyber drafted"));
+    next_day();
+    assert!(!typed("k3").contains("cyber drafted"));
 
     let claude = [("CLAUDECODE", "1")];
     let out = cyber.run_env(&["lessons", "keep", a], None, &claude);

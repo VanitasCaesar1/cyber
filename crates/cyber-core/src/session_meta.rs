@@ -372,6 +372,22 @@ pub fn sub_agent_meta(path: &Path) -> SubAgentMeta {
     out
 }
 
+pub fn automated_at_hook(
+    tool: &str,
+    entrypoint: Option<&str>,
+    transcript: Option<&Path>,
+    cwd: Option<&Path>,
+) -> bool {
+    if cwd.is_some_and(is_temporary) {
+        return true;
+    }
+    match tool {
+        "claude-code" => entrypoint.is_some_and(|e| e.starts_with("sdk-")),
+        "codex" | "gemini" => transcript.is_some_and(|path| origin("", tool, path).automated),
+        _ => false,
+    }
+}
+
 fn is_temporary(cwd: &Path) -> bool {
     [Path::new("/var/folders"), Path::new("/private/var/folders")]
         .iter()
@@ -1024,5 +1040,46 @@ mod tests {
         fs::create_dir_all(claude.parent().unwrap()).unwrap();
         fs::write(&claude, "{\"type\":\"user\",\"entrypoint\":\"exec\",\"cwd\":\"/work/x\",\"sessionId\":\"c1\"}\n").unwrap();
         assert!(!origin("c1", "claude-code", &claude).automated);
+    }
+
+    #[test]
+    fn automated_at_hook_reads_the_entrypoint_the_transcript_and_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let codex = |name: &str, source: &str| {
+            let path = dir.path().join(name);
+            fs::write(&path, format!("{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"/work/x\",\"source\":\"{source}\"}}}}\n")).unwrap();
+            path
+        };
+        let work = Some(Path::new("/work/x"));
+        assert!(automated_at_hook(
+            "claude-code",
+            Some("sdk-cli"),
+            None,
+            work
+        ));
+        assert!(automated_at_hook("claude-code", Some("sdk-ts"), None, work));
+        assert!(!automated_at_hook("claude-code", Some("cli"), None, work));
+        assert!(!automated_at_hook("claude-code", None, None, work));
+        assert!(automated_at_hook(
+            "claude-code",
+            Some("cli"),
+            None,
+            Some(Path::new("/private/var/folders/x/T/job"))
+        ));
+        assert!(automated_at_hook(
+            "codex",
+            None,
+            Some(&codex("exec.jsonl", "exec")),
+            work
+        ));
+        assert!(!automated_at_hook(
+            "codex",
+            None,
+            Some(&codex("cli.jsonl", "cli")),
+            work
+        ));
+        assert!(!automated_at_hook("codex", None, None, work));
+        assert!(!automated_at_hook("gemini", None, None, work));
+        assert!(!automated_at_hook("opencode", Some("sdk-cli"), None, work));
     }
 }

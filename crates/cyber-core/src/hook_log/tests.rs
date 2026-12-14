@@ -299,6 +299,35 @@ fn a_prompt_claim_is_per_text_and_hides_the_text() {
 }
 
 #[test]
+fn claim_once_takes_a_name_once_with_no_window_and_the_sweep_removes_it() {
+    let home = tempfile::tempdir().unwrap();
+    let now = sys(at("2026-12-14T09:00:00Z"));
+    assert_eq!(
+        claim_once(home.path(), "summary-2026-12-14", now).unwrap(),
+        Claim::New
+    );
+    let later = now + Duration::from_secs(3600);
+    assert_eq!(
+        claim_once(home.path(), "summary-2026-12-14", later).unwrap(),
+        Claim::Taken
+    );
+    assert_eq!(
+        claim_once(home.path(), "summary-2026-12-15", later).unwrap(),
+        Claim::New
+    );
+    let path = claims_dir(home.path()).join("summary-2026-12-14");
+    assert_eq!(fs::read_to_string(&path).unwrap(), unix_ms(now).to_string());
+    let day_on = now + CLAIM_KEEP + Duration::from_secs(60);
+    set_age(&path, day_on, CLAIM_KEEP + Duration::from_secs(30));
+    sweep(home.path(), day_on);
+    assert!(!path.exists());
+    assert_eq!(
+        claim_once(home.path(), "summary-2026-12-14", day_on).unwrap(),
+        Claim::New
+    );
+}
+
+#[test]
 fn a_session_id_with_a_path_stays_under_claims() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path();

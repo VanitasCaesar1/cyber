@@ -380,3 +380,50 @@ fn the_ask_names_a_guard_route_and_how_the_person_adds_it() {
     assert!(text.contains(&want), "{text}");
     assert_eq!(text.matches("route: guard").count(), 1, "{text}");
 }
+
+#[test]
+fn the_ask_ranks_a_remember_rule_first_and_kept_since_reports_keeper_and_origin() {
+    let s = Setup::new();
+    let home = s.home.path();
+    let now = OffsetDateTime::now_utc();
+    let busy = |title: &str, sessions: u64, extra: Value| {
+        let mut extra = extra;
+        extra["seen"] = json!({"sessions": sessions, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"});
+        lesson("pending", title, &format!("{title}."), extra)
+    };
+    let many = busy("Many", 9, json!({}));
+    let few = busy("Few", 1, json!({"origin": "remember"}));
+    let blank = busy("Blank", 5, json!({"origin": "  "}));
+    let kept = |title: &str, hours: i64, by: Value, extra: Value| {
+        let mut extra = extra;
+        extra["kept"] = json!({
+            "receipt": Ulid::generate().to_string(),
+            "at": (now - time::Duration::hours(hours)).format(&time::format_description::well_known::Rfc3339).unwrap(),
+            "edited": false,
+            "by": by,
+        });
+        lesson("kept", title, &format!("{title}."), extra)
+    };
+    let recent = kept("Recent", 2, json!("agent"), json!({"origin": "remember"}));
+    let older = kept("Older", 30, json!("person"), json!({}));
+    let auto = kept("Auto", 3, json!("auto"), json!({}));
+    for l in [&many, &few, &blank, &recent, &older, &auto] {
+        l.save(home).unwrap();
+    }
+    age(home);
+    let view = view_with(home, "b", true);
+    assert_eq!(view, RulesView::build(&list(home).unwrap()));
+    let (text, offered) = view.ask(home, now).unwrap();
+    assert_eq!(offered, vec![few.id, many.id, blank.id], "{text}");
+    let mut since = view.kept_since(now - time::Duration::hours(24));
+    since.sort_by_key(|(keeper, _)| *keeper as u8);
+    assert_eq!(
+        since,
+        vec![
+            (Keeper::Agent, Some("remember".to_owned())),
+            (Keeper::Auto, None),
+        ]
+    );
+    assert_eq!(view.kept_since(now - time::Duration::hours(48)).len(), 3);
+    assert!(view.kept_since(now).is_empty());
+}

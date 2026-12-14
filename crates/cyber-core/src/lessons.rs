@@ -364,7 +364,21 @@ pub struct Lesson {
     pub other: BTreeMap<String, serde_json::Value>,
 }
 
+pub const ORIGIN_REMEMBER: &str = "remember";
+
 impl Lesson {
+    pub fn origin(&self) -> Option<&str> {
+        self.other
+            .get("origin")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn from_remember(&self) -> bool {
+        self.origin() == Some(ORIGIN_REMEMBER)
+    }
+
     pub fn save(&self, home: &Path) -> Result<()> {
         let dir = dir(home);
         fs::create_dir_all(&dir).map_err(|e| Error::io_at(&dir, e))?;
