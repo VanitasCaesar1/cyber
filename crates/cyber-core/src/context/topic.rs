@@ -83,6 +83,15 @@ pub fn sweep(home: &Path, now: std::time::SystemTime) {
         if !e.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
+        let limit = if e
+            .path()
+            .extension()
+            .is_some_and(|x| x == crate::prompts::EXTENSION)
+        {
+            crate::prompts::KEEP
+        } else {
+            limit
+        };
         let old = e
             .metadata()
             .and_then(|m| m.modified())

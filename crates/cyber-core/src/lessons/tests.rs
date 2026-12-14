@@ -60,6 +60,68 @@ fn a_persons_text_leaves_out_injected_and_relayed_turns() {
 }
 
 #[test]
+fn a_typed_prompt_drops_what_the_person_did_not_type() {
+    assert_eq!(
+        detect::typed_prompt("use tabs here\n[Attached image \"shot.png\" is saved at: /x/y.png]")
+            .as_deref(),
+        Some("use tabs here")
+    );
+    assert_eq!(
+        detect::typed_prompt("[File: notes.md] remember to run the linter").as_deref(),
+        Some("remember to run the linter")
+    );
+    let cited = "[Assistant quote](t3-citation://v1/a/b?text=I+will+use+spaces.&start=1&comment=use+tabs+from+now+on)";
+    assert_eq!(
+        detect::typed_prompt(cited).as_deref(),
+        Some("use tabs from now on")
+    );
+    assert_eq!(
+        detect::typed_prompt(
+            "Act as the implementation sub-agent for this task.\nfix the retry loop"
+        )
+        .as_deref(),
+        Some("fix the retry loop")
+    );
+    for dropped in [
+        "Stop hook feedback: keep going",
+        "Delegated task node: build it",
+        "Advisor: stop editing the lockfile",
+        "<system-reminder>no</system-reminder>",
+        "",
+        "   ",
+        "[Attached image \"a.png\" is saved at: /x/a.png]",
+    ] {
+        assert_eq!(detect::typed_prompt(dropped), None, "{dropped}");
+    }
+}
+
+#[test]
+fn a_typed_prompt_keeps_what_the_corrections_detector_drops() {
+    for kept in [
+        "Please **don't** push to `main` again",
+        "always run `cargo fmt` before a commit",
+        "the user prefers tabs, so remember that",
+        &format!("remember this: {}", "word ".repeat(300)),
+    ] {
+        assert!(detect::typed_prompt(kept).is_some(), "{kept}");
+        assert_eq!(person_text(kept), None, "{kept}");
+    }
+}
+
+#[test]
+fn a_typed_prompt_is_cut_at_4000_characters() {
+    let long = "é".repeat(4_500);
+    let cut = detect::typed_prompt(&long).unwrap();
+    assert_eq!(cut.chars().count(), detect::MAX_TYPED_CHARS);
+    let exact = "a".repeat(detect::MAX_TYPED_CHARS);
+    assert_eq!(
+        detect::typed_prompt(&exact).as_deref(),
+        Some(exact.as_str())
+    );
+    assert_eq!(detect::typed_text(&long).unwrap().chars().count(), 4_500);
+}
+
+#[test]
 fn words_an_agent_passes_on_under_a_role_are_not_the_person() {
     for relayed in [
         "Advisor: stop editing the lockfile",

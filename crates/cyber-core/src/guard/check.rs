@@ -827,7 +827,7 @@ fn managed_file(path: &Path) -> Option<&'static str> {
     (rel.starts_with(root) || files.iter().any(|f| rel == f)).then_some("a managed fleet file")
 }
 
-const PROTECTED_FOLDERS: [(&str, &str); 7] = [
+const PROTECTED_FOLDERS: [(&str, &str); 9] = [
     ("fleet", "$CYBER_HOME/fleet/"),
     ("guard", "$CYBER_HOME/guard/"),
     ("lessons", "$CYBER_HOME/lessons/"),
@@ -835,11 +835,14 @@ const PROTECTED_FOLDERS: [(&str, &str); 7] = [
     ("chips-undo", "$CYBER_HOME/chips-undo/"),
     ("skills-undo", "$CYBER_HOME/skills-undo/"),
     ("installed", "$CYBER_HOME/installed/"),
+    ("hook-state", "$CYBER_HOME/hook-state/"),
+    ("state", "$CYBER_HOME/state/"),
 ];
 
-const PROTECTED_FILES: [(&str, &str); 2] = [
+const PROTECTED_FILES: [(&str, &str); 3] = [
     ("config.toml", "$CYBER_HOME/config.toml"),
     ("groups.json", "$CYBER_HOME/groups.json"),
+    ("lessons-asked.json", "$CYBER_HOME/lessons-asked.json"),
 ];
 
 fn protected(homes: &[PathBuf], path: &Path) -> Option<&'static str> {
