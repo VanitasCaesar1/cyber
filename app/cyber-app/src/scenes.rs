@@ -798,17 +798,123 @@ fn sample_waiting() -> Vec<crate::onboard::Waiting> {
     crate::onboard::queue(&line.to_string()).expect("the sample queue parses")
 }
 
+const SAMPLE_BUDGET: u64 = 2_000;
+
+fn sample_block(rules: &[&str]) -> String {
+    let mut text = "rules (kept from your corrections; follow them):\n".to_owned();
+    for rule in rules {
+        text.push_str(&format!("- {rule}\n"));
+    }
+    text
+}
+
+fn sized(w: &mut crate::welcome::Welcome, kept: &[&str], with: Option<&str>) {
+    let bytes = sample_block(kept).len() as u64;
+    w.keep.size.kept = Some(if kept.is_empty() { 0 } else { bytes });
+    w.keep.size.budget = Some(SAMPLE_BUDGET);
+    w.keep.size.with_current = with.map(|rule| {
+        let mut all = kept.to_vec();
+        all.push(rule);
+        sample_block(&all).len() as u64
+    });
+    w.start_block = (!kept.is_empty()).then(|| sample_block(kept));
+}
+
+fn decided_kept(waiting: &[crate::onboard::Waiting], ids: &[&str]) -> Vec<crate::welcome::Decided> {
+    ids.iter()
+        .map(|id| {
+            let r = waiting.iter().find(|r| r.id == *id).expect("a sample rule");
+            crate::welcome::Decided {
+                id: r.id.clone(),
+                title: r.title.clone(),
+                rule: r.rule.clone(),
+                verdict: crate::welcome::Verdict::Kept,
+            }
+        })
+        .collect()
+}
+
 pub fn welcome_keep(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Keep);
     let waiting = sample_waiting();
     w.keep.total = waiting.len();
     w.keep.kept = 1;
+    w.keep.decided = decided_kept(&waiting, &["R1"]);
+    let next = waiting[1].rule.clone();
     w.keep.waiting = Some(waiting.into_iter().skip(1).collect());
-    w.start_block = Some(
-        "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n"
-            .to_owned(),
+    sized(
+        &mut w,
+        &["Use pnpm, never npm, in every repository."],
+        Some(&next),
     );
     open_welcome(s, w);
+}
+
+pub fn welcome_keep_rest(s: &mut State) {
+    use crate::welcome::{KeepRest, Rest};
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let waiting = sample_waiting();
+    w.keep.total = waiting.len();
+    let first = waiting[0].rule.clone();
+    w.keep.rest = Some(KeepRest {
+        titles: waiting
+            .iter()
+            .map(|r| (r.id.clone(), r.title.clone()))
+            .collect(),
+        phase: Rest::Asking,
+    });
+    w.keep.waiting = Some(waiting);
+    sized(&mut w, &[], Some(&first));
+    open_welcome(s, w);
+}
+
+pub fn welcome_keep_stopped(s: &mut State) {
+    use crate::welcome::{KeepRest, Rest};
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let waiting = sample_waiting();
+    w.keep.total = waiting.len();
+    w.keep.kept = 2;
+    w.keep.decided = decided_kept(&waiting, &["R1", "R2"]);
+    w.keep.rest = Some(KeepRest {
+        titles: waiting
+            .iter()
+            .map(|r| (r.id.clone(), r.title.clone()))
+            .collect(),
+        phase: Rest::Stopped("the note is being written by another Cyber.".to_owned()),
+    });
+    let last = waiting[2].rule.clone();
+    w.keep.waiting = Some(waiting.into_iter().skip(2).collect());
+    sized(
+        &mut w,
+        &[
+            "Use pnpm, never npm, in every repository.",
+            "Keep every diff small and say what you left out.",
+        ],
+        Some(&last),
+    );
+    open_welcome(s, w);
+}
+
+fn sample_entries(rules_only: bool) -> String {
+    let bin = "/Users/sample/.local/bin/cyber hook";
+    let entry = |event: &str, tail: &str| serde_json::json!({event: [{"hooks": [{"type": "command", "command": format!("{bin} {tail}")}]}]});
+    let mut hooks = serde_json::Map::new();
+    let parts: &[(&str, &str)] = if rules_only {
+        &[("SessionStart", "session-start --rules-only")]
+    } else {
+        &[
+            ("SessionEnd", "session-end"),
+            ("SessionStart", "session-start"),
+            ("UserPromptSubmit", "prompt"),
+        ]
+    };
+    for (event, tail) in parts {
+        if let Some(entries) = entry(event, tail).as_object() {
+            hooks.extend(entries.clone());
+        }
+    }
+    serde_json::to_string_pretty(&serde_json::json!({ "hooks": hooks }))
+        .expect("the sample entries print")
 }
 
 fn sample_plan() -> Vec<crate::onboard::AgentPlan> {
@@ -817,11 +923,14 @@ fn sample_plan() -> Vec<crate::onboard::AgentPlan> {
         "agents": [
             {"agent": "claude-code", "default": true, "sessions": 640, "removes": [],
              "files": [
-                {"change": "write", "file": "/Users/sample/.claude/settings.json", "profile": "default"},
-                {"change": "replace", "file": "/Users/sample/.claude-work/settings.json", "profile": "work"}
+                {"change": "write", "file": "/Users/sample/.claude/settings.json", "profile": "default",
+                 "lines": sample_entries(false), "removes": null},
+                {"change": "replace", "file": "/Users/sample/.claude-work/settings.json", "profile": "work",
+                 "lines": sample_entries(false), "removes": sample_entries(true)}
              ]},
             {"agent": "codex", "default": false, "sessions": 224, "removes": [],
-             "files": [{"change": "write", "file": "/Users/sample/.codex/hooks.json", "profile": null}]}
+             "files": [{"change": "write", "file": "/Users/sample/.codex/hooks.json", "profile": null,
+                        "lines": sample_entries(false), "removes": null}]}
         ]
     });
     crate::onboard::plan(&line.to_string()).expect("the sample plan parses")

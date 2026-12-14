@@ -597,6 +597,33 @@ fn the_whole_welcome_walk_against_the_real_engine_writes_only_inside_the_scratch
         !s.claude.join("settings.json").exists(),
         "hooks were written before Install hooks was pressed"
     );
+    let claude_file = agents
+        .iter()
+        .find(|a| a.agent == "claude-code")
+        .and_then(|a| {
+            a.files
+                .iter()
+                .find(|f| Path::new(&f.path) == s.claude.join("settings.json"))
+        })
+        .expect("the plan lists Claude Code's settings file")
+        .clone();
+    let planned: Value = serde_json::from_str(
+        claude_file
+            .lines
+            .as_deref()
+            .expect("a new file carries its entries"),
+    )
+    .unwrap();
+    assert!(
+        claude_file.added() >= 1 && claude_file.taken() == 0,
+        "{claude_file:?}"
+    );
+    let entries_key = agents
+        .iter()
+        .position(|a| a.agent == "claude-code")
+        .map(|i| format!("welcome/hooks/{i}/file/0/adds"))
+        .unwrap();
+    assert!(rt.find(&entries_key).is_some(), "{}", names(&rt));
 
     press(&mut rt, "welcome/primary");
     at(&mut rt, Step::Schedule);
@@ -618,6 +645,10 @@ fn the_whole_welcome_walk_against_the_real_engine_writes_only_inside_the_scratch
     let settings = fs::read_to_string(s.claude.join("settings.json")).unwrap();
     let parsed: Value = serde_json::from_str(&settings).unwrap();
     assert!(parsed["hooks"].is_object(), "{settings}");
+    assert_eq!(
+        planned["hooks"], parsed["hooks"],
+        "the entries shown are what was written"
+    );
     assert!(
         settings.contains(&*s.installed().to_string_lossy()),
         "the hooks name the bundle or another path, not the placed copy:\n{settings}"
@@ -762,4 +793,52 @@ fn a_quit_mid_flow_resumes_where_onboard_status_says() {
         |st| matches!(&st.welcome, Slot::Open(w) if matches!(w.plan, cyber_app::welcome::PlanState::Ready(_))),
     );
     assert!(!s.claude.join("settings.json").exists());
+}
+
+#[test]
+fn keep_reads_the_real_block_size_and_the_other_n_keeps_the_rest_in_turn() {
+    let Some(engine) = real_engine() else {
+        return;
+    };
+    let s = Scratch::new(&engine);
+    let mut rt = to_keep(&s);
+    let all = waiting(&rt);
+    assert!(all.len() >= 2, "{all:?}");
+    wait_for(&mut rt, "the block size", |st| {
+        st.welcome_shown()
+            .is_some_and(|w| w.keep.size.budget.is_some() && w.keep.size.with_current.is_some())
+    });
+    let budget = rt.state.welcome_shown().unwrap().keep.size.budget.unwrap();
+    let cap = s.event(&["preview", "--rules", &all[0].id], "preview");
+    assert_eq!(cap["budget"], budget);
+    assert_eq!(
+        rt.state.welcome_shown().unwrap().keep.size.with_current,
+        cap["bytes"].as_u64()
+    );
+
+    frame(&mut rt);
+    press(&mut rt, "welcome/keep/rest");
+    assert!(
+        rt.find("welcome/keep/rest-line").is_some(),
+        "{}",
+        names(&rt)
+    );
+    press(&mut rt, "welcome/keep/rest/go");
+    wait_for(&mut rt, "every draft kept", |st| {
+        st.welcome_shown().is_some_and(|w| {
+            w.keep.rest.is_none()
+                && w.keep.deciding.is_none()
+                && w.keep.waiting.as_ref().is_some_and(Vec::is_empty)
+        })
+    });
+    assert_eq!(rt.state.welcome_shown().unwrap().keep.kept, all.len());
+    let ids: Vec<String> = all.iter().map(|w| w.id.clone()).collect();
+    let block = s.event(&["preview", "--rules", &ids.join(",")], "preview");
+    wait_for(&mut rt, "the size after the last keep", |st| {
+        st.welcome_shown()
+            .is_some_and(|w| w.keep.size.kept == block["bytes"].as_u64())
+    });
+    assert!(block["bytes"].as_u64().unwrap() > 0, "{block}");
+    let queue = s.event(&["keep", "--list"], "queue");
+    assert_eq!(queue["waiting"], json!([]), "{queue}");
 }

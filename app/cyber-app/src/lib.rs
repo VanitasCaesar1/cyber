@@ -1223,6 +1223,8 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-ranked", scenes::welcome_ranked),
             ("welcome-draft", scenes::welcome_draft),
             ("welcome-keep", scenes::welcome_keep),
+            ("welcome-keep-rest", scenes::welcome_keep_rest),
+            ("welcome-keep-stopped", scenes::welcome_keep_stopped),
             ("welcome-keep-done", scenes::welcome_keep_done),
             ("welcome-deliver", scenes::welcome_deliver),
             ("welcome-deliver-done", scenes::welcome_deliver_done),

@@ -14,7 +14,7 @@ pub enum Phase {
     Done,
 }
 
-pub const ONBOARD_CONTRACT: u32 = 2;
+pub const ONBOARD_CONTRACT: u32 = 5;
 
 pub const INSTALL_LINE: &str =
     "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
@@ -703,6 +703,25 @@ pub fn preview(line: &str) -> Option<String> {
         .flatten()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sized {
+    pub text: String,
+    pub bytes: u64,
+    pub budget: u64,
+}
+
+pub fn sized(line: &str) -> Option<Sized> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["event"] != "preview" {
+        return None;
+    }
+    Some(Sized {
+        text: v["text"].as_str()?.to_owned(),
+        bytes: v["bytes"].as_u64()?,
+        budget: v["budget"].as_u64()?,
+    })
+}
+
 pub fn decided(line: &str) -> Option<usize> {
     let v: Value = serde_json::from_str(line).ok()?;
     (v["event"] == "decided").then(|| v["waiting"].as_u64().unwrap_or(0) as usize)
@@ -712,6 +731,33 @@ pub fn decided(line: &str) -> Option<usize> {
 pub struct HookFile {
     pub path: String,
     pub change: String,
+    pub lines: Option<String>,
+    pub removes: Option<String>,
+}
+
+impl HookFile {
+    pub fn added(&self) -> usize {
+        entry_count(self.lines.as_deref())
+    }
+
+    pub fn taken(&self) -> usize {
+        entry_count(self.removes.as_deref())
+    }
+}
+
+pub fn entry_count(text: Option<&str>) -> usize {
+    let Some(v) = text.and_then(|t| serde_json::from_str::<Value>(t).ok()) else {
+        return 0;
+    };
+    v["hooks"]
+        .as_object()
+        .map(|events| {
+            events
+                .values()
+                .map(|e| e.as_array().map_or(0, Vec::len))
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -722,6 +768,12 @@ pub struct AgentPlan {
     pub default: bool,
     pub files: Vec<HookFile>,
     pub removes: Vec<String>,
+}
+
+impl AgentPlan {
+    pub fn entries(&self) -> usize {
+        self.files.iter().map(|f| f.added() + f.taken()).sum()
+    }
 }
 
 pub fn plan(line: &str) -> Option<Vec<AgentPlan>> {
@@ -746,6 +798,8 @@ pub fn plan(line: &str) -> Option<Vec<AgentPlan>> {
                             .map(|f| HookFile {
                                 path: text(f, "file"),
                                 change: text(f, "change"),
+                                lines: f["lines"].as_str().map(str::to_owned),
+                                removes: f["removes"].as_str().map(str::to_owned),
                             })
                             .collect()
                     })
@@ -888,18 +942,18 @@ mod tests {
 
     #[test]
     fn status_reads_the_engine_and_its_contract() {
-        let with = Status::parse(&status_with(
-            r#","engine":{"version":"1.1.0","contract":2}"#,
-        ))
+        let with = Status::parse(&status_with(&format!(
+            r#","engine":{{"version":"1.1.0","contract":{ONBOARD_CONTRACT}}}"#
+        )))
         .unwrap();
         assert_eq!(
             with.engine,
             Some(Face {
                 version: Some("1.1.0".to_owned()),
-                contract: 2
+                contract: ONBOARD_CONTRACT
             })
         );
-        assert_eq!(with.contract(), 2);
+        assert_eq!(with.contract(), ONBOARD_CONTRACT);
         assert!(!with.too_old());
         assert_eq!(with.engine_version().as_deref(), Some("1.1.0"));
     }
@@ -922,11 +976,13 @@ mod tests {
             .unwrap()
         };
         assert!(of("1").too_old());
-        assert!(!of("2").too_old());
-        assert!(!of("3").too_old());
-        assert_eq!(of("3").contract(), 3);
+        assert!(of("2").too_old());
+        assert!(of("4").too_old());
+        assert!(!of("5").too_old());
+        assert!(!of("6").too_old());
+        assert_eq!(of("6").contract(), 6);
         assert_eq!(of("99999999999").contract(), u32::MAX);
-        assert_eq!(ONBOARD_CONTRACT, 2);
+        assert_eq!(ONBOARD_CONTRACT, 5);
     }
 
     #[test]
@@ -945,9 +1001,9 @@ mod tests {
     }
 
     fn ready() -> Option<Status> {
-        Status::parse(&status_with(
-            r#","engine":{"version":"1.1.0","contract":2}"#,
-        ))
+        Status::parse(&status_with(&format!(
+            r#","engine":{{"version":"1.1.0","contract":{ONBOARD_CONTRACT}}}"#
+        )))
     }
 
     #[test]
@@ -992,7 +1048,7 @@ mod tests {
             Answer::Ready(_)
         ));
         let newer = Status::parse(&status_with(
-            r#","engine":{"version":"2.0.0","contract":3}"#,
+            r#","engine":{"version":"2.0.0","contract":9}"#,
         ));
         assert!(matches!(judge(newer, None, Some(0), ""), Answer::Ready(_)));
     }
@@ -1240,5 +1296,45 @@ mod tests {
         assert_eq!(plural(1, "agent", "agents"), "1 agent");
         assert_eq!(plural(3, "agent", "agents"), "3 agents");
         assert_eq!(list(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
+    }
+
+    #[test]
+    fn a_preview_of_rules_carries_its_bytes_and_the_cap_and_a_plain_one_does_not() {
+        let line = r#"{"event":"preview","budget":2000,"bytes":94,"rules":["01A"],"text":"rules:\n- x\n"}"#;
+        assert_eq!(
+            sized(line),
+            Some(Sized {
+                text: "rules:\n- x\n".to_owned(),
+                bytes: 94,
+                budget: 2000
+            })
+        );
+        assert_eq!(sized(r#"{"event":"preview","rules":[],"text":"x"}"#), None);
+        assert_eq!(sized(r#"{"event":"error","message":"no rule"}"#), None);
+        assert_eq!(sized("not json"), None);
+    }
+
+    #[test]
+    fn a_hook_files_entries_are_counted_from_its_json_text_and_none_is_zero() {
+        let two =
+            r#"{"hooks":{"SessionStart":[{"hooks":[]}],"SessionEnd":[{"hooks":[]},{"hooks":[]}]}}"#;
+        assert_eq!(entry_count(Some(two)), 3);
+        assert_eq!(entry_count(Some("{}")), 0);
+        assert_eq!(entry_count(Some("not json")), 0);
+        assert_eq!(entry_count(None), 0);
+    }
+
+    #[test]
+    fn a_plan_reads_each_files_lines_and_removes_and_null_is_none() {
+        let line = r#"{"event":"plan","agents":[{"agent":"claude-code","default":true,"sessions":6,"removes":[],"files":[
+            {"change":"replace","file":"/a/settings.json","profile":"work","lines":"{\"hooks\":{\"SessionStart\":[{}]}}","removes":"{\"hooks\":{\"SessionStart\":[{},{}]}}"},
+            {"change":"unchanged","file":"/b/settings.json","profile":null,"lines":null,"removes":null}]}]}"#;
+        let agents = plan(line).unwrap();
+        let files = &agents[0].files;
+        assert_eq!((files[0].added(), files[0].taken()), (1, 2));
+        assert_eq!(files[1].lines, None);
+        assert_eq!(files[1].removes, None);
+        assert_eq!((files[1].added(), files[1].taken()), (0, 0));
+        assert_eq!(agents[0].entries(), 3);
     }
 }
