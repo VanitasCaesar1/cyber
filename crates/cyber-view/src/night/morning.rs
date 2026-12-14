@@ -67,7 +67,7 @@ impl Undecided {
     }
 }
 
-pub const PENDING_NOTE: &str = "These stay on this machine until you decide.";
+pub const PENDING_NOTE: &str = "These stay on this machine until you decide. Run cyber fleet mark <id> --fleet to send one to the fleet, or --this-machine to keep it here.";
 
 pub fn pending_for(home: &Path, now: OffsetDateTime) -> Vec<PendingRule> {
     if !cyber_core::fleet::marks::is_primary(home) {

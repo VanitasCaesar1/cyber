@@ -5,6 +5,7 @@ pub mod managed;
 pub mod marks;
 pub mod pending;
 pub mod records;
+pub mod status;
 pub mod unguarded;
 
 #[cfg(test)]

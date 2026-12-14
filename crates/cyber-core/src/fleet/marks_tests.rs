@@ -884,3 +884,43 @@ fn bundling_twice_with_nothing_changed_gives_the_same_records() {
     assert_eq!(strip_time(lines(&two)), strip_time(lines(&three)));
     assert_eq!(lines(&three).len(), 3);
 }
+
+#[test]
+fn an_id_resolves_from_a_short_form_a_prefix_or_the_whole_key_and_unknown_ones_name_the_lists() {
+    let home = home();
+    add_rule(home.path(), force_push());
+    add_rule(home.path(), pattern_rule());
+    let key = key_of(home.path(), "No force pushes.");
+    let short = marks::short_id(&key);
+    assert!(short.len() < key.len());
+    assert_eq!(marks::resolve(home.path(), &short).unwrap(), key);
+    assert_eq!(marks::resolve(home.path(), &key).unwrap(), key);
+    let bare = short.strip_prefix(marks::RULE_PREFIX).unwrap();
+    assert_eq!(marks::resolve(home.path(), bare).unwrap(), key);
+    assert_eq!(
+        marks::resolve(home.path(), &format!(" {short}\n")).unwrap(),
+        key
+    );
+
+    for unknown in [
+        "rule:ffffffffffff",
+        "nope",
+        "abc",
+        "lesson:01J000000000000000000000A1",
+    ] {
+        let why = refusal_of(marks::resolve(home.path(), unknown));
+        assert!(
+            why.contains("cyber fleet rules pending") && why.contains("cyber lessons"),
+            "{why}"
+        );
+    }
+    let why = refusal_of(marks::resolve(home.path(), "allow:abcdef"));
+    assert!(why.contains("[allow]"), "{why}");
+}
+
+fn refusal_of(result: crate::error::Result<String>) -> String {
+    match result {
+        Err(Error::Refused(why)) => why,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}

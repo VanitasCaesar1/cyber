@@ -227,7 +227,7 @@ fn held(source: CopySource, mode: Mode, was_empty: bool, kind: LooseningKind) ->
     !(takes_current_set || replaced)
 }
 
-fn copy_hash(set: &Set) -> Sha256 {
+pub fn copy_hash(set: &Set) -> Sha256 {
     let entries: Vec<serde_json::Value> = set.records().map(AnyRecord::to_value).collect();
     let bytes = serde_json::to_vec(&entries).expect("a record is always JSON");
     Sha256::try_from(crate::hash(&bytes)).expect("a hash is a SHA-256")

@@ -175,6 +175,6 @@ fn the_morning_lists_rules_waiting_for_a_fleet_answer_and_is_unchanged_without_m
     assert_eq!(pending[0].words, "waiting 3 days");
     assert_eq!(
         waiting.morning.pending_note.as_deref(),
-        Some("These stay on this machine until you decide.")
+        Some("These stay on this machine until you decide. Run cyber fleet mark <id> --fleet to send one to the fleet, or --this-machine to keep it here.")
     );
 }
