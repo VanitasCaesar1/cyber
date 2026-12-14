@@ -739,8 +739,10 @@ dependencies = [
  "rune",
  "rune-kit",
  "serde_json",
+ "skrifa",
  "tempfile",
  "time",
+ "usvg",
 ]
 
 [[package]]

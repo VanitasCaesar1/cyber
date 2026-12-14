@@ -19,6 +19,7 @@ pub mod prefs;
 pub mod run;
 pub mod scenes;
 pub mod search;
+pub mod self_check;
 pub mod settings;
 pub mod settings_edit;
 pub mod settings_view;
@@ -930,13 +931,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     shell::window(s, cx)
 }
 
-pub const FONTS: &[&[u8]] = &[
-    include_bytes!("../fonts/Geist-Regular.ttf"),
-    include_bytes!("../fonts/Geist-Medium.ttf"),
-    include_bytes!("../fonts/Geist-SemiBold.ttf"),
-    include_bytes!("../fonts/GeistMono-Regular.ttf"),
-    include_bytes!("../fonts/GeistMono-Medium.ttf"),
-];
+macro_rules! fonts {
+    ($($file:literal),* $(,)?) => {
+        pub const FONT_FILES: &[&str] = &[$($file),*];
+        pub const FONTS: &[&[u8]] = &[$(include_bytes!(concat!("../fonts/", $file))),*];
+    };
+}
+
+fonts! {
+    "Geist-Regular.ttf",
+    "Geist-Medium.ttf",
+    "Geist-SemiBold.ttf",
+    "GeistMono-Regular.ttf",
+    "GeistMono-Medium.ttf",
+}
 
 pub const FAMILIES: (&str, &str) = ("Geist", "Geist Mono");
 
@@ -1377,7 +1385,35 @@ fn cut_to_lines(s: &mut State, chip: &str, n: usize) {
 
 static FIRST_APPEARANCE: std::sync::OnceLock<prefs::Appearance> = std::sync::OnceLock::new();
 
+fn self_check_requested() -> bool {
+    let mut args = std::env::args().skip(1);
+    args.next().as_deref() == Some("--self-check") && args.next().is_none()
+}
+
+fn self_check_and_exit() -> ! {
+    let bundle = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.parent()?.to_path_buf()));
+    let result = match bundle {
+        Some(bundle) => self_check::run(&bundle),
+        None => Err("the app's own path cannot be found".to_string()),
+    };
+    match result {
+        Ok(line) => {
+            println!("{line}");
+            std::process::exit(0)
+        }
+        Err(what) => {
+            println!("self-check failed: {what}");
+            std::process::exit(1)
+        }
+    }
+}
+
 pub fn run() {
+    if self_check_requested() {
+        self_check_and_exit();
+    }
     rune::prewarm_gpu();
     rune::set_app_id("dev.cyber.app");
     let mut spec = spec();
