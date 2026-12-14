@@ -50,7 +50,7 @@ Each one is written and reviewed before its code. The [Detailed Implementation P
 | # | Design | What it settles | Release | Status |
 |---|---|---|---|---|
 | 1 | [`coverage.md`](coverage.md) | Every hook run logged, `cyber doctor --coverage`, hooks installed for every profile and agent, resolving each session to its repository. | 1.0 | Approved, built |
-| 2 | `one-memory.md` | One home per person, with repositories as scopes; workspaces as optional notes. | 1.x | Planned |
+| 2 | [`one-memory.md`](one-memory.md) | One home per person, with repositories as scopes; workspaces as optional notes. | 1.1 | In review |
 | 2a | `home-merge.md` | Merging today's separate homes into one, with a dry run, a snapshot and an undo. | 1.x | Planned |
 | 2b | [`rename.md`](rename.md) | The name, everywhere, in one step: the binary, the crates, the home, the formats and the MCP tools, with no compatibility with an older name. | 1.0 | In rewrite |
 | 3 | [`lesson-gates.md`](lesson-gates.md) | Group A: the digest, the in-session keep, one set of verbs. Groups B and C: memory sources as context, and which lessons are kept without a person. | 1.1 (group A) | Group A in review |
