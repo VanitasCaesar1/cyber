@@ -403,6 +403,7 @@ fn draft(ctx: &Ctx, args: &DraftArgs) -> Result<Done> {
             Value::Object(fields) => fields,
             _ => Map::new(),
         };
+        fields.insert("command".to_owned(), json!(plan.estimate().commands.draft));
         fields.insert(
             "model".to_owned(),
             json!({ "found": model.found, "looked_for": model.looked_for }),

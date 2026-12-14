@@ -21,7 +21,7 @@ pub use deliver::{
     deliver, deliverable, hook_plan, AgentHooks, Change, Delivered, HookFile, HookPlan,
 };
 pub use drafting::{
-    Consent, DraftEnd, Drafted, Drafting, Estimate, Event as DraftEvent, Failed,
+    Commands, Consent, DraftEnd, Drafted, Drafting, Estimate, Event as DraftEvent, Failed,
     Group as DraftGroup, Judged, NoRule, Plan, Stage, Stop, MAX_GROUPS,
 };
 pub use events::{Confirmed, Count, End, Event, Repeated, ThirtyDays};
