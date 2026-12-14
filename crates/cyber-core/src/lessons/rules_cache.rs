@@ -140,7 +140,7 @@ impl RulesView {
         if offer.is_empty() {
             return None;
         }
-        offer.sort_by_key(|c| std::cmp::Reverse(c.sessions));
+        ask_order(&mut offer, |c| c.sessions);
         offer.truncate(ASK_MAX);
         let n = offer.len();
         let mut text = format!(
@@ -175,6 +175,10 @@ impl RulesView {
         }
         Some((text, offer.iter().map(|c| c.id).collect()))
     }
+}
+
+pub(crate) fn ask_order<T>(waiting: &mut [T], sessions: impl Fn(&T) -> usize) {
+    waiting.sort_by_key(|w| std::cmp::Reverse(sessions(w)));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,6 +6,7 @@ pub mod accept;
 pub mod adapters;
 pub mod ask;
 pub mod brief;
+pub mod changes;
 pub mod chips;
 pub mod config;
 pub mod context;

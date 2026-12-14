@@ -26,6 +26,7 @@ use crate::notes::{self, Notes};
 use crate::records::{self, ProposalKind, Verdict};
 use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
+pub(crate) use rules_cache::ask_order;
 pub use rules_cache::{rules_view, RulesView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

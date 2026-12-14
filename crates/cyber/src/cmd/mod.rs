@@ -6,6 +6,7 @@ pub mod brief;
 pub mod chip;
 pub mod context;
 pub mod detect;
+pub mod digest;
 pub mod doctor;
 pub mod dream;
 pub mod eval;
