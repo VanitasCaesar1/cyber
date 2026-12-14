@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -17,6 +17,12 @@ use crate::lessons::detect;
 use crate::{rollup, session_meta};
 
 const RECENT_DAYS: i64 = 30;
+
+#[derive(Default)]
+struct Seen {
+    removed: BTreeMap<String, u64>,
+    repositories: BTreeSet<String>,
+}
 
 enum Control {
     Confirm(Vec<PathBuf>),
@@ -133,9 +139,9 @@ impl Reader {
         let mut files = std::mem::take(&mut self.files);
         let mut done = 0u64;
         let mut skipped = 0u64;
-        let mut removed: BTreeMap<String, u64> = BTreeMap::new();
+        let mut seen = Seen::default();
         loop {
-            if self.control(&mut files, &mut skipped, &mut tally, &mut removed, on)? {
+            if self.control(&mut files, &mut skipped, &mut tally, &mut seen, on)? {
                 return Ok(Outcome::Abandoned);
             }
             let Some((part, found)) = files.pop_front() else {
@@ -157,8 +163,9 @@ impl Reader {
             };
             if let Some(id) = sink.file(adapter, found)? {
                 for (kind, n) in sink.index().removed_in(&id)? {
-                    *removed.entry(kind).or_default() += n;
+                    *seen.removed.entry(kind).or_default() += n;
                 }
+                seen.repositories.extend(sink.index().repository_in(&id)?);
                 let tool = adapter.tool();
                 let origin = session_meta::origin(&id, tool.as_str(), &found.path);
                 let eligible =
@@ -183,7 +190,7 @@ impl Reader {
             }
             done += 1;
             if files.is_empty() {
-                removed = self.removed_now()?;
+                seen = self.seen_now()?;
             }
             on(&Event::Count(Count {
                 files_done: done,
@@ -191,7 +198,8 @@ impl Reader {
                 sessions: tally.sessions,
                 corrections: tally.corrections,
                 by_agent: tally.by_agent(),
-                removed: removed.clone(),
+                removed: seen.removed.clone(),
+                repositories: seen.repositories.len() as u64,
                 reached: found.modified,
             }));
         }
@@ -222,7 +230,7 @@ impl Reader {
         files: &mut VecDeque<(usize, Found)>,
         skipped: &mut u64,
         tally: &mut Tally,
-        removed: &mut BTreeMap<String, u64>,
+        seen: &mut Seen,
         on: &mut dyn FnMut(&Event),
     ) -> Result<bool> {
         match self.handle.take() {
@@ -271,21 +279,25 @@ impl Reader {
                 }
                 self.direct = Some((Sink::new(&self.cfg.home, index)?, keep));
                 self.committed = Some(done);
-                *removed = self.removed_now()?;
+                *seen = self.seen_now()?;
                 Ok(false)
             }
         }
     }
 
-    fn removed_now(&self) -> Result<BTreeMap<String, u64>> {
+    fn seen_now(&self) -> Result<Seen> {
         match &self.direct {
-            Some((sink, _)) => sink.index().removed_by_kind(),
+            Some((sink, _)) => Ok(Seen {
+                removed: sink.index().removed_by_kind()?,
+                repositories: sink.index().repositories()?,
+            }),
             None => {
-                let mut all: BTreeMap<String, u64> = BTreeMap::new();
+                let mut all = Seen::default();
                 for sink in self.scratch.iter().flatten() {
                     for (kind, n) in sink.index().removed_by_kind()? {
-                        *all.entry(kind).or_default() += n;
+                        *all.removed.entry(kind).or_default() += n;
                     }
+                    all.repositories.extend(sink.index().repositories()?);
                 }
                 Ok(all)
             }

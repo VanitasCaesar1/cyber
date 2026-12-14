@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,10 @@ INSERT INTO turn_keys SELECT session_id, ordinal, rowid FROM turns;
 PRAGMA user_version=2;";
 
 pub const OPENING_WINDOW: i64 = 12;
+
+const REPOSITORY_KEYS: &str = "SELECT DISTINCT key FROM session_scopes WHERE kind IN ('repository-remote', 'repository-path') AND key IS NOT NULL";
+
+const REPOSITORY_OF: &str = "SELECT key FROM session_scopes WHERE session_id = ?1 AND kind IN ('repository-remote', 'repository-path') AND key IS NOT NULL";
 
 const SCAN_CHUNK: usize = 500;
 
@@ -829,6 +833,24 @@ impl Index {
         )?;
         let rows = stmt.query_map([id], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn repositories(&self) -> Result<BTreeSet<String>> {
+        if !has_session_scopes(&self.conn)? {
+            return Ok(BTreeSet::new());
+        }
+        let mut stmt = self.conn.prepare_cached(REPOSITORY_KEYS)?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn repository_in(&self, id: &str) -> Result<Option<String>> {
+        if !has_session_scopes(&self.conn)? {
+            return Ok(None);
+        }
+        let mut stmt = self.conn.prepare_cached(REPOSITORY_OF)?;
+        let mut rows = stmt.query_map([id], |row| row.get::<_, String>(0))?;
+        Ok(rows.next().transpose()?)
     }
 
     pub fn redactions_since(&self) -> Result<Option<String>> {
@@ -3573,6 +3595,48 @@ PRAGMA user_version=1;";
 
         let index = Index::open(home.path(), true).unwrap();
         assert!(has_table(&index, "session_scopes"));
+    }
+
+    #[test]
+    fn repositories_are_the_distinct_keys_of_repository_scopes() {
+        let (_home, mut index) = open_new();
+        assert!(index.repositories().unwrap().is_empty());
+        let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one")];
+        let keyed = |kind: &str, key: Option<&str>| StoredScope {
+            kind: kind.to_owned(),
+            key: key.map(str::to_owned),
+            folder: Some(PathBuf::from("/w/x")),
+            root: None,
+            resolved_at: at("2026-11-08T03:00:00Z"),
+        };
+        for (id, scope) in [
+            ("a1", keyed("repository-remote", Some("github.com/o/a"))),
+            ("a2", keyed("repository-remote", Some("github.com/o/a"))),
+            ("b1", keyed("repository-path", Some("/w/b"))),
+            ("f1", keyed("folder", Some("/w/f"))),
+            ("u1", keyed("unknown", None)),
+        ] {
+            index
+                .replace_session(
+                    &source(id, Tool::ClaudeCode, &format!("/t/{id}.jsonl"), id),
+                    &turns,
+                )
+                .unwrap();
+            index.put_scope(id, &scope).unwrap();
+        }
+        let all = index.repositories().unwrap();
+        assert_eq!(
+            all.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["/w/b", "github.com/o/a"]
+        );
+        assert_eq!(
+            index.repository_in("a2").unwrap().as_deref(),
+            Some("github.com/o/a")
+        );
+        assert_eq!(index.repository_in("b1").unwrap().as_deref(), Some("/w/b"));
+        assert_eq!(index.repository_in("f1").unwrap(), None);
+        assert_eq!(index.repository_in("u1").unwrap(), None);
+        assert_eq!(index.repository_in("missing").unwrap(), None);
     }
 
     #[test]

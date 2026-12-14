@@ -322,6 +322,7 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     let mut failure: Option<anyhow::Error> = None;
     let mut decided: Option<Choice> = None;
     let mut removed: BTreeMap<String, u64> = BTreeMap::new();
+    let mut repositories = 0u64;
     let mut shown = false;
     let (outcome, picked) = thread::scope(|scope| {
         let chooser = scope.spawn(|| choose(io, &listing, &labels, opts.yes, &handle, &tx));
@@ -335,6 +336,7 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
             }
             Event::Count(count) => {
                 removed.clone_from(&count.removed);
+                repositories = count.repositories;
                 if decided.is_none() {
                     decided = rx.try_recv().ok();
                 }
@@ -384,8 +386,12 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
         corrections: 0,
         committed: true,
     });
+    let across = match repositories {
+        0 => String::new(),
+        n => format!(" across {}", plural(n, "repository", "repositories")),
+    };
     io.say(&format!(
-        "  Read {} and found {} that look like corrections.",
+        "  Read {}{across} and found {} that look like corrections.",
         plural(end.sessions, "session", "sessions"),
         plural(end.corrections, "message", "messages")
     ));

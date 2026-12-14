@@ -9,7 +9,7 @@ use crate::hooks::RowAgent;
 
 pub const FILE_NAME: &str = "onboard-state.json";
 
-pub const CONTRACT: u32 = 7;
+pub const CONTRACT: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
