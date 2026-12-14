@@ -306,7 +306,7 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 3);
+    assert_eq!(line["engine"]["contract"], 4);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -716,6 +716,58 @@ fn deliver_agent_installs_the_hooks_in_the_profiles_detect_kept_only() {
     assert_eq!(rig.state()["step"], "schedule");
 }
 
+fn hook_entries(text: &str) -> Value {
+    serde_json::from_str::<Value>(text).unwrap()["hooks"].clone()
+}
+
+#[test]
+fn deliver_plan_lines_equal_what_deliver_writes_and_removes_lists_what_it_takes_out() {
+    let rig = Rig::new();
+    let user_level =
+        json!({"type": "command", "command": "/old/cyber hook session-start --rules-only"});
+    let work = rig.home().join(".claude-work/settings.json");
+    fs::create_dir_all(work.parent().unwrap()).unwrap();
+    fs::write(
+        &work,
+        json!({"hooks": {"SessionStart": [{"hooks": [user_level.clone()]}]}}).to_string(),
+    )
+    .unwrap();
+    rig.read_all();
+    let before = fs::read(&work).unwrap();
+    let plan = rig.json(&["onboard", "deliver", "--plan"]);
+    assert_eq!(plan.code, Some(0), "{}", plan.stdout);
+    assert_eq!(fs::read(&work).unwrap(), before);
+    assert!(!rig.settings(".claude"));
+    let files = plan.event("plan").unwrap()["agents"][0]["files"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(files.len(), 2);
+    let run = rig.json(&["onboard", "deliver", "--agent", "claude-code"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    for file in &files {
+        let path = PathBuf::from(file["file"].as_str().unwrap());
+        let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            hook_entries(file["lines"].as_str().unwrap()),
+            written["hooks"],
+            "{}",
+            path.display()
+        );
+        if path == work {
+            assert_eq!(file["change"], "replace");
+            assert_eq!(
+                hook_entries(file["removes"].as_str().unwrap()),
+                json!({"SessionStart": [user_level]})
+            );
+            assert!(!fs::read_to_string(&path).unwrap().contains("--rules-only"));
+        } else {
+            assert_eq!(file["change"], "write");
+            assert_eq!(file["removes"], Value::Null);
+        }
+    }
+}
+
 #[test]
 fn deliver_refuses_an_agent_with_no_kept_sessions_and_an_unknown_name() {
     let rig = Rig::new();
@@ -980,6 +1032,12 @@ fn cyber_yes_reaches_the_end_on_a_synthetic_home_without_drafting() {
     assert_eq!(rig.state()["state"], "done");
     assert_eq!(rig.sessions().len(), 3);
     assert!(rig.settings(".claude") && rig.settings(".claude-work"));
+    assert!(
+        run.stdout.contains("      entries cyber writes:\n"),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("hook session-start"), "{}", run.stdout);
     let config = fs::read_to_string(rig.cyber_home().join("config.toml")).unwrap();
     assert!(config.contains("dream_at = \"03:30\""), "{config}");
     if cfg!(target_os = "macos") {

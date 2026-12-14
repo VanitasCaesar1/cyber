@@ -21,6 +21,8 @@ pub struct HookFile {
     pub profile: Option<String>,
     pub file: PathBuf,
     pub change: Change,
+    pub lines: Option<String>,
+    pub removes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -117,12 +119,15 @@ fn files_of(
                     file.display()
                 )));
             }
+            let entries = report.entries.iter().find(|e| &e.file == file);
             files.push(HookFile {
                 profile: (agent == RowAgent::ClaudeCode)
                     .then(|| file.parent().map(hooks::profile_name))
                     .flatten(),
                 file: file.clone(),
                 change,
+                lines: entries.and_then(|e| e.lines.clone()),
+                removes: entries.and_then(|e| e.removes.clone()),
             });
         }
     }
