@@ -270,6 +270,8 @@ pub mod space {
     pub const MARK_LINE: f32 = 18.0;
     pub const TIP_W: f32 = 280.0;
     pub const KEYCAP: f32 = 16.0;
+    pub const CARET_W: f32 = 3.0;
+    pub const CARET_GAP: f32 = 3.0;
     pub const SPINNER: f32 = 14.0;
     pub const COPY_BUTTON: f32 = 24.0;
     pub const SPINNER_COMPACT: f32 = 12.0;
@@ -347,6 +349,12 @@ pub mod motion {
         pub fade: f32,
     }
 
+    pub struct Typing {
+        pub letter_in: f32,
+        pub hold: f32,
+        pub letter_out: f32,
+    }
+
     pub const ARRIVE: Arrive = Arrive {
         gap: 0.080,
         enter: SHEET_IN,
@@ -360,6 +368,12 @@ pub mod motion {
     };
 
     pub const APPEAR: Appear = Appear { fade: SHEET_OUT };
+
+    pub const NAME: Typing = Typing {
+        letter_in: 0.055,
+        hold: 1.6,
+        letter_out: 0.026,
+    };
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use cyber_app::loadout_edit::Person;
 use cyber_app::welcome::{Probe, ReadState, Slot, Step};
+use cyber_app::welcome_name::{FALLBACK, STILL, Typer};
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -392,11 +393,7 @@ fn a_second_press_during_the_step_motion_is_ignored() {
     key(&mut rt, Key::Enter);
     settle(&mut rt);
     assert_eq!(step(&rt.state), Some(Step::Install));
-    assert!(
-        !w.args().iter().any(|a| a == "onboard detect"),
-        "{:?}",
-        w.args()
-    );
+    assert!(count(&w, "onboard detect") <= 1, "{:?}", w.args());
 }
 
 #[test]
@@ -2679,7 +2676,11 @@ fn going_forward_from_agents_and_read_done_states_runs_no_second_read_or_draft()
         "the drafts were not asked for again"
     );
     assert_eq!(count(&w, "onboard read"), 1);
-    assert_eq!(count(&w, "onboard detect"), 1);
+    assert_eq!(
+        count(&w, "onboard detect"),
+        2,
+        "Hello's listing and Agents' own, and none for going back and forward"
+    );
 }
 
 fn with_plist(w: &World) {
@@ -2833,4 +2834,265 @@ fn a_window_resumed_late_goes_back_through_steps_it_finished_earlier_without_ask
     }
     assert_eq!(count(&w, "onboard read"), 0);
     assert_eq!(count(&w, "onboard draft --calls 2"), 0);
+}
+
+fn detect_of(agents: &[(&str, u64)]) -> String {
+    let agents: Vec<Value> = agents
+        .iter()
+        .map(|(tool, sessions)| serde_json::json!({"tool": tool, "sessions": sessions, "dirs": []}))
+        .collect();
+    format!(
+        "{}\n",
+        serde_json::json!({"event": "detect", "agents": agents, "looked_in": []})
+    )
+}
+
+fn hello_listed(rt: &mut Runtime<State>) {
+    wait_for(
+        rt,
+        "Hello's listing to end",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.hello_run.is_none()),
+    );
+}
+
+fn the_name(rt: &mut Runtime<State>, index: usize, secs: f32) {
+    rt.state.window_key = false;
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        w.name = w.name.clone().seek(index, secs);
+    }
+    frame(rt);
+}
+
+fn hello_name(rt: &Runtime<State>) -> Typer {
+    match &rt.state.welcome {
+        Slot::Open(w) => w.name.clone(),
+        _ => panic!("welcome is not open"),
+    }
+}
+
+fn names_of(t: &Typer) -> Vec<&str> {
+    t.names().iter().map(String::as_str).collect()
+}
+
+#[test]
+fn hello_starts_with_claude_code_codex_and_cursor_until_the_listing_answers() {
+    let w = Typer::default();
+    assert_eq!(names_of(&w), FALLBACK);
+    assert_eq!(cyber_app::welcome::Welcome::at(Step::Hello).name, w);
+}
+
+#[test]
+fn hello_names_the_agents_detect_found_most_sessions_first_and_at_most_three() {
+    let w = world();
+    w.put(
+        "detect.json",
+        &detect_of(&[
+            ("codex", 3),
+            ("gemini", 1),
+            ("cursor", 9),
+            ("claude-code", 6),
+        ]),
+    );
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    hello_listed(&mut rt);
+    assert_eq!(
+        names_of(&hello_name(&rt)),
+        FALLBACK,
+        "swaps at a name's end"
+    );
+    the_name(&mut rt, 0, 0.0);
+    if let Slot::Open(o) = &mut rt.state.welcome {
+        o.name.advance(2.6);
+    }
+    let t = hello_name(&rt);
+    assert_eq!(names_of(&t), ["Cursor", "Claude Code", "Codex"]);
+    assert_eq!(t.name(), "Cursor");
+    assert!(w.args().contains(&"onboard detect".to_owned()));
+}
+
+#[test]
+fn hello_keeps_the_fallback_names_when_detect_finds_none_or_fails() {
+    for line in [
+        detect_of(&[]),
+        "{\"event\":\"error\",\"message\":\"no\"}\n".to_owned(),
+    ] {
+        let w = world();
+        w.put("detect.json", &line);
+        let mut rt = runtime(&w);
+        open_at(&w, &mut rt, NOT_STARTED);
+        hello_listed(&mut rt);
+        the_name(&mut rt, 0, 0.0);
+        if let Slot::Open(o) = &mut rt.state.welcome {
+            o.name.advance(30.0);
+        }
+        assert_eq!(names_of(&hello_name(&rt)), FALLBACK);
+        assert_eq!(step(&rt.state), Some(Step::Hello));
+        assert!(
+            rt.state
+                .welcome_shown()
+                .is_some_and(|w| w.error_of.is_none())
+        );
+    }
+}
+
+#[test]
+fn hellos_listing_writes_nothing_starts_no_read_and_runs_under_an_agent_too() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    open_at(&w, &mut rt, NOT_STARTED);
+    hello_listed(&mut rt);
+    let args = w.args();
+    assert!(args.contains(&"onboard detect".to_owned()), "{args:?}");
+    assert!(
+        !args.iter().any(|a| a.starts_with("onboard")
+            && !matches!(a.as_str(), "onboard status" | "onboard detect")),
+        "{args:?}"
+    );
+    let shown = rt.state.welcome_shown().unwrap();
+    assert!(matches!(shown.detect, Probe::Idle));
+    assert_eq!(shown.read, ReadState::Idle);
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+}
+
+#[test]
+fn hello_asks_the_bundled_engine_when_none_is_installed() {
+    let w = world();
+    let mut rt = runtime(&w);
+    let dir = w.user.join("Applications/Cyber.app/Contents/Helpers");
+    fs::create_dir_all(&dir).unwrap();
+    let bundled = dir.join("cyber");
+    fs::write(&bundled, FAKE).unwrap();
+    fs::set_permissions(&bundled, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_file(w.user.join(".local/bin/cyber")).unwrap();
+    rt.state.bundle = Some(bundled);
+    w.status(NOT_STARTED);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    hello_listed(&mut rt);
+    assert!(
+        w.args().contains(&"onboard detect".to_owned()),
+        "{:?}",
+        w.args()
+    );
+}
+
+#[test]
+fn the_name_types_mid_name_and_nothing_else_in_hello_moves_or_changes() {
+    for size in SIZES {
+        let mut rt = scene_at(cyber_app::scenes::welcome_hello, size);
+        let keys = [
+            "welcome/headline",
+            "welcome/headline/then",
+            "welcome/headline/name",
+            "welcome/sentence",
+            "welcome/primary",
+            "welcome/leave",
+            "welcome/evidence-panel",
+            "welcome/hello/example",
+            "welcome/foot",
+        ];
+        let first: Vec<_> = keys.iter().map(|k| rect(&rt, k)).collect();
+        assert!(first.iter().all(Option::is_some), "{first:?}");
+        let tree = names(&rt);
+        for (index, secs) in [(0, 0.0), (0, 0.4), (0, 1.0), (0, 2.3), (1, 0.2), (2, 0.5)] {
+            the_name(&mut rt, index, secs);
+            assert_eq!(
+                keys.iter().map(|k| rect(&rt, k)).collect::<Vec<_>>(),
+                first,
+                "{index} {secs}"
+            );
+            assert_eq!(names(&rt), tree, "{index} {secs}");
+        }
+    }
+}
+
+#[test]
+fn the_accessible_line_is_the_still_one_while_typing_and_with_reduce_motion() {
+    let mut rt = scene_at(cyber_app::scenes::welcome_hello, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some(STILL)
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/headline").as_deref(),
+        Some("Correct an agent once.")
+    );
+    let tree = names(&rt);
+    assert!(!tree.contains("Claud"), "{tree}");
+    rt.set_system_reduced_motion(true);
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some(STILL)
+    );
+}
+
+#[test]
+fn reduce_motion_shows_the_still_line_with_no_caret_and_schedules_no_frames() {
+    let w = world();
+    let mut rt = runtime(&w);
+    rt.set_system_reduced_motion(true);
+    open_at(&w, &mut rt, NOT_STARTED);
+    hello_listed(&mut rt);
+    frame(&mut rt);
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some(STILL)
+    );
+    assert!(rt.find("welcome/headline/caret").is_none());
+    assert!(rt.find("welcome/headline/name").is_none());
+    assert_eq!(rt.state.welcome_wait(true), None);
+    let before = hello_name(&rt);
+    std::thread::sleep(Duration::from_millis(150));
+    frame(&mut rt);
+    assert_eq!(hello_name(&rt), before, "the name never advanced");
+}
+
+#[test]
+fn the_name_cycles_with_a_caret_and_pauses_while_the_window_is_not_key() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    hello_listed(&mut rt);
+    the_name(&mut rt, 0, 0.0);
+    assert!(rt.find("welcome/headline/caret").is_some());
+    assert_eq!(rt.state.welcome_wait(false), None, "no wake while paused");
+    std::thread::sleep(Duration::from_millis(250));
+    frame(&mut rt);
+    assert_eq!(hello_name(&rt).shown(), "", "no letter while not key");
+    rt.state.window_key = true;
+    assert!(rt.state.welcome_wait(false).is_some());
+    frame(&mut rt);
+    assert_eq!(
+        hello_name(&rt).shown(),
+        "",
+        "the time spent not key is not counted"
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    frame(&mut rt);
+    assert!(!hello_name(&rt).shown().is_empty());
+}
+
+#[test]
+fn a_press_on_hello_goes_on_while_the_name_is_typing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    hello_listed(&mut rt);
+    the_name(&mut rt, 0, 0.4);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(rt.find("welcome/headline/caret").is_none());
+
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    the_name(&mut rt, 1, 1.0);
+    click(&mut rt, "welcome/primary");
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
 }

@@ -357,12 +357,16 @@ fn open_welcome(s: &mut State, w: crate::welcome::Welcome) {
 }
 
 pub fn welcome_hello(s: &mut State) {
-    open_welcome(s, welcome_at(crate::welcome::Step::Hello));
+    let mut w = welcome_at(crate::welcome::Step::Hello);
+    w.name = w.name.clone().seek(0, 0.34);
+    s.window_key = false;
+    open_welcome(s, w);
 }
 
 pub fn welcome_arriving(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Hello);
     w.frozen = Some(0.45);
+    s.window_key = false;
     open_welcome(s, w);
 }
 

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use rune::{Key, KeyEvent, LiveRegion, TextEdit, Tx};
 
 use crate::State;
+use crate::data::agent_name;
 use crate::onboard::{
     self, AgentPlan, Change, Delivered, Detected, DraftChange, Drafting, Estimate, Phase, Reading,
     Status, Waiting,
@@ -12,6 +13,7 @@ use crate::run::{Ask, Item, Message};
 use crate::tokens::motion;
 use crate::ui::error::{AppError, ErrorCode};
 use crate::ui::toast::Toast;
+use crate::welcome_name::{MOST, Typer};
 
 pub const CAPSULE: [&str; 7] = [
     "Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly",
@@ -290,6 +292,9 @@ pub struct Welcome {
     pub target: Option<PathBuf>,
     pub installing: Option<u64>,
     pub moved: bool,
+    pub name: Typer,
+    pub hello_run: Option<u64>,
+    name_at: Option<Instant>,
     copy: Option<String>,
 }
 
@@ -357,6 +362,9 @@ impl Welcome {
             target: None,
             installing: None,
             moved: false,
+            name: Typer::default(),
+            hello_run: None,
+            name_at: None,
             copy: None,
         }
     }
@@ -587,6 +595,24 @@ impl Welcome {
         }
     }
 
+    fn advance_name(&mut self, still: bool, key: bool) -> bool {
+        if self.step != Step::Hello || self.moving.is_some() || still || !key {
+            self.name_at = None;
+            return false;
+        }
+        let now = Instant::now();
+        let secs = self
+            .name_at
+            .replace(now)
+            .map_or(0.0, |at| now.duration_since(at).as_secs_f32());
+        self.name.advance(secs)
+    }
+
+    fn name_wait(&self, still: bool, key: bool) -> Option<Duration> {
+        let waits = self.step == Step::Hello && self.moving.is_none() && !still && key;
+        waits.then(|| self.name.wait())
+    }
+
     fn motion_wait(&self) -> Option<Duration> {
         let m = self.moving?;
         let now = Instant::now();
@@ -729,7 +755,8 @@ impl State {
             Step::Keep => self.begin_keep(),
             Step::Deliver => self.begin_deliver(),
             Step::Schedule => self.note_scheduled(),
-            Step::Hello | Step::Install | Step::Draft => {}
+            Step::Hello => self.begin_hello(),
+            Step::Install | Step::Draft => {}
         }
     }
 
@@ -753,6 +780,46 @@ impl State {
         };
         let local = user.join(".local/bin");
         std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d == local))
+    }
+
+    fn begin_hello(&mut self) {
+        let Some(bin) = self.engine_path().or_else(|| self.bundle.clone()) else {
+            return;
+        };
+        let run = self.feed.start(Ask::Detect, bin, self.home.clone());
+        if let Some(w) = self.welcome_mut() {
+            w.hello_run = Some(run);
+        }
+    }
+
+    fn is_hello_run(&self, run: u64) -> bool {
+        self.welcome_shown()
+            .is_some_and(|w| w.hello_run == Some(run))
+    }
+
+    fn hello_detect(&mut self, run: u64, line: Option<&str>) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.hello_run != Some(run) {
+            return false;
+        }
+        let Some(line) = line else {
+            w.hello_run = None;
+            return true;
+        };
+        if let Some(found) = Detected::parse(line) {
+            let mut agents: Vec<&onboard::Agent> = found.agents.iter().collect();
+            agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
+            w.name.offer(
+                agents
+                    .into_iter()
+                    .take(MOST)
+                    .map(|a| agent_name(&a.tool))
+                    .collect(),
+            );
+        }
+        true
     }
 
     fn begin_detect(&mut self) {
@@ -1708,6 +1775,7 @@ impl State {
         let mut changed = self.land_welcome();
         let mut animated = false;
         let reduced = self.reduced();
+        let key = self.window_key;
         if let Some(w) = self.welcome_mut() {
             animated |= std::mem::take(&mut w.appeared);
             if !w.arrived {
@@ -1719,6 +1787,7 @@ impl State {
                 animated |= swapped;
                 changed = true;
             }
+            changed |= w.advance_name(reduced, key);
             if let Some(text) = w.announce.take() {
                 tx.announce(text, LiveRegion::Polite);
             }
@@ -1735,10 +1804,11 @@ impl State {
         (changed, animated)
     }
 
-    fn welcome_wait(&self, reduced: bool) -> Option<Duration> {
+    pub fn welcome_wait(&self, reduced: bool) -> Option<Duration> {
         let w = self.welcome_shown()?;
         let mut waits = Vec::new();
         waits.extend(w.motion_wait());
+        waits.extend(w.name_wait(reduced, self.window_key));
         if let Probe::Pending(since) = w.detect {
             let skeleton = Duration::from_secs_f32(motion::SKELETON_AFTER);
             if since.elapsed() < skeleton {
@@ -1820,6 +1890,12 @@ impl State {
                 false
             }
             (Ask::Status, Item::Ended { code, stderr }) => self.status_ended(code, stderr),
+            (Ask::Detect, Item::Line(line)) if self.is_hello_run(m.run) => {
+                self.hello_detect(m.run, Some(&line))
+            }
+            (Ask::Detect, Item::Ended { .. }) if self.is_hello_run(m.run) => {
+                self.hello_detect(m.run, None)
+            }
             (Ask::Detect, Item::Line(line)) => self.detect_line(&line),
             (Ask::Detect, Item::Ended { code, stderr }) => {
                 let ready = self
