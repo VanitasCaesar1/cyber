@@ -56,7 +56,7 @@ pub enum PartSelection {
     All,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Compiled {
     pub parts: Vec<(Part, String)>,
     pub bytes: usize,

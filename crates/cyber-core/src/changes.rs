@@ -131,6 +131,10 @@ pub fn digest_path(home: &Path) -> PathBuf {
     state_dir(home).join("digest.json")
 }
 
+pub fn summary_path(home: &Path) -> PathBuf {
+    state_dir(home).join("summary.json")
+}
+
 pub fn write_health(home: &Path, health: &Health) -> Result<()> {
     write_state(
         home,
@@ -157,6 +161,104 @@ pub fn seen(home: &Path, now: OffsetDateTime) -> Result<()> {
 pub fn last_seen(home: &Path) -> Option<OffsetDateTime> {
     let seen: Seen = serde_json::from_slice(&fs::read(digest_path(home)).ok()?).ok()?;
     Some(seen.seen_at)
+}
+
+#[derive(Serialize, Deserialize)]
+struct Summarised {
+    #[serde(with = "time::serde::rfc3339")]
+    summarised_at: OffsetDateTime,
+}
+
+pub fn summarised(home: &Path, now: OffsetDateTime) -> Result<()> {
+    let bytes = serde_json::to_vec(&Summarised { summarised_at: now })?;
+    write_state(home, &summary_path(home), &bytes)
+}
+
+pub fn last_summary(home: &Path) -> Option<OffsetDateTime> {
+    let at: Summarised = serde_json::from_slice(&fs::read(summary_path(home)).ok()?).ok()?;
+    Some(at.summarised_at)
+}
+
+pub const SUMMARY_DEFAULT_HOURS: i64 = 24;
+pub const KEPT_LINE_MAX: usize = 400;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub text: String,
+    pub asked: Vec<Ulid>,
+}
+
+pub fn summary(
+    home: &Path,
+    view: &lessons::RulesView,
+    health: Option<&Health>,
+    last: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> Option<Summary> {
+    let since = last.unwrap_or_else(|| now - Duration::hours(SUMMARY_DEFAULT_HOURS));
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(line) = kept_line(&view.kept_since(since)) {
+        lines.push(line);
+    }
+    let mut asked = Vec::new();
+    if let Some((text, ids)) = view.ask(home, now) {
+        lines.push(text);
+        asked = ids;
+    }
+    if let Some(line) = health
+        .filter(|h| h.off(now))
+        .and_then(|h| h.line(now, crate::usage::local_offset_at(now)))
+    {
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    Some(Summary {
+        text: lines.join("\n"),
+        asked,
+    })
+}
+
+fn kept_line(kept: &[(Keeper, Option<String>)]) -> Option<String> {
+    if kept.is_empty() {
+        return None;
+    }
+    let count = |keeper: Keeper, remembered: Option<bool>| {
+        kept.iter()
+            .filter(|(k, o)| {
+                *k == keeper
+                    && remembered
+                        .is_none_or(|r| (o.as_deref() == Some(lessons::ORIGIN_REMEMBER)) == r)
+            })
+            .count()
+    };
+    let by: Vec<String> = [
+        (count(Keeper::Person, None), "by you"),
+        (
+            count(Keeper::Agent, Some(true)),
+            "by an agent from your words",
+        ),
+        (
+            count(Keeper::Agent, Some(false)),
+            "by an agent from your answer",
+        ),
+        (count(Keeper::Auto, None), "automatically"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, who)| format!("{n} {who}"))
+    .collect();
+    let n = kept.len();
+    let mut line = format!(
+        "Cyber since your last summary: {n} rule{} kept ({}). `cyber digest` lists each with its undo.",
+        if n == 1 { "" } else { "s" },
+        by.join(", ")
+    );
+    while line.len() > KEPT_LINE_MAX {
+        line.pop();
+    }
+    Some(line)
 }
 
 fn write_state(home: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
@@ -252,7 +354,7 @@ impl Changes {
             bucket.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
         }
         waiting.sort_by(|a, b| b.seen.last.cmp(&a.seen.last).then_with(|| b.id.cmp(&a.id)));
-        lessons::ask_order(&mut waiting, |l| l.seen.sessions);
+        lessons::ask_order(&mut waiting, |l| l.seen.sessions, |l| l.from_remember());
         changes.waiting = waiting.into_iter().map(waiting_of).collect();
         changes
     }
@@ -312,7 +414,7 @@ fn change_of(l: &Lesson, at: OffsetDateTime, reverse: Option<String>) -> Change 
         rule: l.rule.clone(),
         scope: scope_of(l),
         by: l.kept.as_ref().and_then(|k| k.by),
-        origin: text_field(l, "origin"),
+        origin: l.origin().map(str::to_owned),
         at,
         reverse,
         reason,
@@ -325,7 +427,7 @@ fn waiting_of(l: &Lesson) -> Waiting {
         title: l.title.clone(),
         rule: l.rule.clone(),
         sessions: l.seen.sessions,
-        origin: text_field(l, "origin"),
+        origin: l.origin().map(str::to_owned),
         reason: text_field(l, "wait_reason"),
     }
 }
