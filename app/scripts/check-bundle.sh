@@ -1,7 +1,9 @@
 #!/bin/sh
 # Checks a Cyber.app that bundle.sh built: the engine is where the app looks for
-# it, it runs and speaks the contract the app is built for, and the signature
-# covers the whole bundle.
+# it, it runs and speaks the contract the app is built for or a newer one (an
+# engine pull request raises the contract before the app pull request that
+# reads it; docs/designs/welcome-rebuild.md, C0), and the signature covers the
+# whole bundle.
 #
 #   app/scripts/check-bundle.sh <Cyber.app or the zip bundle.sh wrote>
 #
@@ -56,7 +58,7 @@ for line in sys.stdin:
         break
 ') || die "no status line from the bundled engine: $out"
 [ -n "$got" ] || die "no status line from the bundled engine: $out"
-[ "$got" = "$want" ] || die "the bundled engine speaks contract $got; the app is built for $want"
+[ "$got" -ge "$want" ] 2>/dev/null || die "the bundled engine speaks contract $got; the app is built for $want or newer"
 
 codesign --verify --strict --deep "$app" || die "the signature does not verify"
 echo "ok: $helper is executable, speaks contract $got, and $app verifies"
