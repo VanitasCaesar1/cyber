@@ -1,6 +1,6 @@
 use rune::{
-    Align, AnimExt, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text,
-    text_input,
+    Align, AnimExt, Color, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row,
+    text, text_input,
 };
 
 use crate::State;
@@ -18,6 +18,7 @@ use crate::welcome::{
     CAPSULE, Check, HelloTab, HookRow, How, KeepState, Moving, PlanState, Probe, ReadState, Rest,
     Step, Verdict, Welcome, counting_sentence, first_line,
 };
+use crate::welcome_badge::{self as badge, Engine};
 use crate::welcome_look as look;
 use crate::welcome_name::STILL;
 
@@ -101,7 +102,7 @@ impl Grid {
     }
 }
 
-fn brand(t: &Tokens, wide: bool) -> El {
+fn brand(t: &Tokens, w: Option<&Welcome>, wide: bool) -> El {
     row()
         .key("welcome/brand")
         .gap(space::M)
@@ -117,20 +118,75 @@ fn brand(t: &Tokens, wide: bool) -> El {
                         .color(t.text)
                         .a11y_hidden(),
                 )
-                .children(wide.then(|| {
-                    row()
-                        .key("welcome/version")
-                        .px(look::VERSION_PX)
-                        .py(look::VERSION_PY)
-                        .center()
-                        .border(space::HAIRLINE, t.edge)
-                        .child(
-                            text(env!("CARGO_PKG_VERSION").to_owned())
-                                .font(look::VERSION)
-                                .color(t.muted)
-                                .a11y_hidden(),
-                        )
-                })),
+                .children(wide.then(|| versions(t, &Engine::of(w)))),
+        )
+}
+
+fn versions(t: &Tokens, engine: &Engine) -> El {
+    let value = |key: &'static str, shown: String, ink: Color, holds: bool| {
+        row()
+            .key(key)
+            .min_w(if holds { look::VERSION_VALUE_W } else { 0.0 })
+            .child(
+                text(shown)
+                    .font(look::VERSION)
+                    .color(ink)
+                    .nowrap()
+                    .a11y_hidden(),
+            )
+    };
+    let part = |key: &'static str, name: &'static str, value: El| {
+        row()
+            .key(key)
+            .px(look::VERSION_PX)
+            .py(look::VERSION_PY)
+            .gap(look::VERSION_GAP)
+            .center_y()
+            .child(
+                text(name.to_owned())
+                    .font(look::VERSION)
+                    .color(t.muted)
+                    .a11y_hidden(),
+            )
+            .child(value)
+    };
+    let engine_ink = match engine {
+        Engine::Checking => t.faint,
+        other => other
+            .tone()
+            .map_or(t.text, |tone| state::tone_color(t, tone)),
+    };
+    row()
+        .key("welcome/version")
+        .role("group")
+        .label(badge::label(engine))
+        .center_y()
+        .border(space::HAIRLINE, t.edge)
+        .child(part(
+            "welcome/version/app",
+            "APP",
+            value(
+                "welcome/version/app/value",
+                badge::APP.to_owned(),
+                t.text,
+                true,
+            ),
+        ))
+        .child(
+            part(
+                "welcome/version/engine",
+                "ENGINE",
+                value(
+                    "welcome/version/engine/value",
+                    engine.value(),
+                    engine_ink,
+                    !matches!(
+                        engine,
+                        Engine::Missing | Engine::Unknown | Engine::Old(None)
+                    ),
+                ),
+            )
+            .border_sides([0.0, 0.0, 0.0, space::HAIRLINE], t.edge),
         )
 }
 
@@ -146,10 +202,9 @@ fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32, wide: bool) -> El {
         .child(
             row()
                 .grow(1.0)
-                .min_w(0.0)
                 .center_y()
                 .child(el().w(leading))
-                .child(brand(t, wide)),
+                .child(brand(t, w, wide)),
         )
         .children(w.filter(|w| !w.step.hero()).map(|w| step_bar(t, w)))
         .child(el().grow(1.0))

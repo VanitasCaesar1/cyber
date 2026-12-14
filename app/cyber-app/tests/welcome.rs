@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use cyber_app::loadout_edit::Person;
 use cyber_app::welcome::{Probe, ReadState, Slot, Step};
+use cyber_app::welcome_badge::{self, Engine};
 use cyber_app::welcome_name::{FALLBACK, STILL, Typer};
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
@@ -1662,6 +1663,13 @@ fn the_top_bar_carries_the_mark_the_word_and_the_version_on_every_step() {
         let small = scene_at(build, SIZES[1]);
         assert!(small.find("welcome/brand").is_some(), "{name}");
         assert!(small.find("welcome/version").is_none(), "{name}");
+        let bar = rect(&rt, "welcome/version").unwrap();
+        if let Some(steps) = rect(&rt, "welcome/capsule") {
+            assert!(
+                bar[0] + bar[2] <= steps[0],
+                "{name}: the badge clears the steps"
+            );
+        }
     }
 }
 
@@ -4482,4 +4490,150 @@ fn done_has_the_set_up_line_the_docs_button_and_the_settings_caption() {
     assert!(!rt2.state.welcome_read_docs(), "only on the last step");
     click(&mut rt, "welcome/docs");
     assert!(rt.state.welcome_open(), "the docs open beside Welcome");
+}
+
+fn badge_of(rt: &Runtime<State>) -> Engine {
+    Engine::of(rt.state.welcome_shown())
+}
+
+fn badge_name(rt: &Runtime<State>) -> String {
+    name_of(rt, "welcome/version").unwrap_or_default()
+}
+
+#[test]
+fn the_badge_names_the_app_and_the_engine_it_found() {
+    let rt = scene_at(cyber_app::scenes::welcome_hello, SIZES[0]);
+    assert_eq!(badge_of(&rt), Engine::Version("1.0.0".to_owned()));
+    assert_eq!(badge_of(&rt).value(), "1.0.0");
+    assert_eq!(badge_of(&rt).tone(), None);
+    assert_eq!(
+        badge_name(&rt),
+        format!("Cyber app {}, engine 1.0.0", welcome_badge::APP)
+    );
+    for key in [
+        "welcome/version/app",
+        "welcome/version/app/value",
+        "welcome/version/engine",
+        "welcome/version/engine/value",
+    ] {
+        assert!(rt.find(key).is_some(), "{key}");
+    }
+}
+
+#[test]
+fn the_badge_holds_its_width_while_the_engine_version_is_read() {
+    let checking = scene_at(cyber_app::scenes::welcome_engine_checking, SIZES[0]);
+    assert_eq!(badge_of(&checking), Engine::Checking);
+    assert_eq!(
+        badge_name(&checking),
+        format!("Cyber app {}, engine being checked", welcome_badge::APP)
+    );
+    let found = scene_at(cyber_app::scenes::welcome_hello, SIZES[0]);
+    let (a, b) = (
+        rect(&checking, "welcome/version").unwrap(),
+        rect(&found, "welcome/version").unwrap(),
+    );
+    assert!((a[2] - b[2]).abs() < 0.5, "{} against {}", a[2], b[2]);
+    assert!((a[0] - b[0]).abs() < 0.5);
+}
+
+#[test]
+fn the_badge_says_so_when_there_is_no_engine_and_does_not_borrow_the_bundled_one() {
+    let rt = scene_at(cyber_app::scenes::welcome_install, SIZES[0]);
+    assert_eq!(badge_of(&rt), Engine::Missing);
+    assert_eq!(badge_of(&rt).value(), "NOT INSTALLED");
+    assert_eq!(badge_of(&rt).tone(), None);
+    assert_eq!(
+        badge_name(&rt),
+        format!("Cyber app {}, engine not installed", welcome_badge::APP)
+    );
+    let bundled = rt
+        .state
+        .welcome_shown()
+        .and_then(|w| w.bundled_version.clone());
+    assert_eq!(bundled.as_deref(), Some("cyber 1.1.0"));
+    assert!(!badge_of(&rt).value().contains("1.1.0"));
+}
+
+#[test]
+fn the_badge_shows_an_engine_that_is_too_old_in_the_warning_tone() {
+    for (build, version) in [
+        (
+            cyber_app::scenes::welcome_engine_old as fn(&mut State),
+            "0.9.2",
+        ),
+        (cyber_app::scenes::welcome_install_brew, "1.0.1"),
+    ] {
+        let rt = scene_at(build, SIZES[0]);
+        let engine = badge_of(&rt);
+        assert_eq!(engine, Engine::Old(Some(version.to_owned())));
+        assert_eq!(engine.value(), version);
+        assert_eq!(engine.tone(), Some(cyber_app::data::Tone::Warn));
+        assert_eq!(
+            badge_name(&rt),
+            format!(
+                "Cyber app {}, engine {version}, older than this app can use",
+                welcome_badge::APP
+            )
+        );
+    }
+    assert_eq!(Engine::Old(None).value(), "OLD");
+    assert_eq!(
+        Engine::Old(None).spoken(),
+        "engine older than this app can use"
+    );
+}
+
+#[test]
+fn the_badge_does_not_wait_forever_for_an_engine_that_never_answered_its_version() {
+    let rt = scene_at(cyber_app::scenes::welcome_engine_broken, SIZES[0]);
+    assert_eq!(badge_of(&rt), Engine::Unknown);
+    assert_eq!(badge_of(&rt).value(), "UNKNOWN");
+    assert_eq!(
+        badge_name(&rt),
+        format!("Cyber app {}, engine version unknown", welcome_badge::APP)
+    );
+}
+
+#[test]
+fn the_badge_is_a_checking_chip_while_the_first_answer_is_awaited() {
+    assert_eq!(Engine::of(None), Engine::Checking);
+}
+
+#[test]
+fn the_badge_reads_the_new_engine_after_add_to_terminal() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_install_with_no_engine(&w, &mut rt);
+    assert_eq!(badge_of(&rt), Engine::Missing);
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "Agents", |s| step(s) == Some(Step::Detect));
+    wait_for(&mut rt, "the new engine's version", |s| {
+        Engine::of(s.welcome_shown()) == Engine::Version("1.0.0".to_owned())
+    });
+    assert_eq!(
+        badge_name(&rt),
+        format!("Cyber app {}, engine 1.0.0", welcome_badge::APP)
+    );
+}
+
+#[test]
+fn the_badge_goes_from_the_old_engine_to_the_updated_one() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    with_bundle(&w, &mut rt);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert_eq!(badge_of(&rt), Engine::Old(Some("1.0.1".to_owned())));
+    assert_eq!(badge_of(&rt).tone(), Some(cyber_app::data::Tone::Warn));
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "Welcome to go on", |s| {
+        step(s) == Some(Step::Hello)
+    });
+    wait_for(&mut rt, "the updated engine's version", |s| {
+        Engine::of(s.welcome_shown()) == Engine::Version("1.0.0".to_owned())
+    });
+    assert_eq!(badge_of(&rt).tone(), None);
 }

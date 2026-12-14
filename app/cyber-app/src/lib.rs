@@ -29,6 +29,7 @@ pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
 pub mod welcome;
+pub mod welcome_badge;
 pub mod welcome_look;
 pub mod welcome_name;
 pub mod welcome_view;
@@ -1223,6 +1224,7 @@ pub fn spec() -> AppSpec<State> {
                 "welcome-install-translocated",
                 scenes::welcome_install_translocated,
             ),
+            ("welcome-engine-checking", scenes::welcome_engine_checking),
             ("welcome-engine-old", scenes::welcome_engine_old),
             ("welcome-engine-broken", scenes::welcome_engine_broken),
             ("welcome-detect", scenes::welcome_detect),

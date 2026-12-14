@@ -677,6 +677,16 @@ pub fn welcome_hello_rule(s: &mut State) {
     }
 }
 
+pub fn welcome_engine_checking(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Install);
+    w.engine = Some(crate::welcome::Engine {
+        path: std::path::PathBuf::from("/Users/sample/.local/bin/cyber"),
+        version: None,
+    });
+    w.engine_run = Some(0);
+    open_welcome(s, w);
+}
+
 pub fn welcome_arriving(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Hello);
     w.frozen = Some(0.45);
@@ -725,6 +735,10 @@ pub fn welcome_install_translocated(s: &mut State) {
 
 pub fn welcome_engine_old(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Install);
+    w.engine = Some(crate::welcome::Engine {
+        path: std::path::PathBuf::from("/Users/sample/.local/bin/cyber"),
+        version: Some("cyber 0.9.2".to_owned()),
+    });
     w.check = crate::welcome::Check::TooOld;
     open_welcome(s, w);
 }
