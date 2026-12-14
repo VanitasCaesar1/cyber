@@ -322,12 +322,19 @@ pub struct Message {
 
 type Input = Arc<Mutex<Option<std::process::ChildStdin>>>;
 
+#[derive(Clone, Debug, Default)]
+pub struct ChildEnv {
+    pub set: Vec<(String, String)>,
+    pub unset: Vec<String>,
+}
+
 pub struct Feed {
     tx: Sender<Message>,
     rx: Receiver<Message>,
     waker: Option<Waker>,
     next: u64,
     live: Vec<(u64, Ask, Input)>,
+    env: ChildEnv,
 }
 
 impl Default for Feed {
@@ -339,6 +346,7 @@ impl Default for Feed {
             waker: None,
             next: 1,
             live: Vec::new(),
+            env: ChildEnv::default(),
         }
     }
 }
@@ -349,9 +357,17 @@ fn spawn_feed(
     home: &Path,
     ask: Ask,
     extra: &[String],
+    env: &ChildEnv,
 ) -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
-    Command::new(bin)
+    let mut command = Command::new(bin);
+    for key in &env.unset {
+        command.env_remove(key);
+    }
+    for (key, value) in &env.set {
+        command.env(key, value);
+    }
+    command
         .args(ask.args())
         .args(extra)
         .env("CYBER_HOME", home)
@@ -417,6 +433,10 @@ impl Feed {
         self.waker = Some(waker);
     }
 
+    pub fn set_env(&mut self, env: ChildEnv) {
+        self.env = env;
+    }
+
     pub fn start(&mut self, ask: Ask, bin: PathBuf, home: PathBuf) -> u64 {
         self.start_with(ask, &[], bin, home)
     }
@@ -427,7 +447,7 @@ impl Feed {
         let input: Input = Arc::default();
         self.live.push((run, ask, input.clone()));
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
-        match spawn_feed(&bin, &home, ask, extra) {
+        match spawn_feed(&bin, &home, ask, extra, &self.env) {
             Ok(mut child) => {
                 *input.lock().unwrap_or_else(|p| p.into_inner()) = child.stdin.take();
                 std::thread::spawn(move || pump(child, ask, run, input, tx, waker));

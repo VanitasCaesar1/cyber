@@ -347,6 +347,20 @@ fn skip_setup_runs_skip_and_opens_home() {
 }
 
 #[test]
+fn skip_setup_before_an_engine_is_placed_runs_skip_with_the_bundled_one() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_install_with_no_engine(&w, &mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "skip to run", |_| {
+        w.args().iter().any(|a| a == "onboard skip")
+    });
+    assert!(!rt.state.welcome_open());
+    assert!(installs(&w).is_empty());
+    assert!(!w.user.join(".local/bin/cyber").exists());
+}
+
+#[test]
 fn skip_setup_on_detect_abandons_the_running_read_first() {
     let w = world();
     let mut rt = runtime(&w);

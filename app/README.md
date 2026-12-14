@@ -35,6 +35,17 @@ target/debug/cyber-app --list-scenes
 
 `scripts/render.sh <binary> <dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]` renders every screen in both appearances, Home on each bottom tab and at the window's least size, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir (`CYBER_DEMO_REPOS=1` and `=14` make the homes with one repository and with 14), over those too (it never reads the real `~/.cyber` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
 
+## Walk Welcome against a real engine
+
+`tests/welcome_e2e.rs` walks Welcome from Hello to Home in the app's own process, with a real built `cyber`: the bundled copy is placed by `onboard install --to`, sessions are read, rules drafted by a stub model and kept or dismissed, Claude Code's hook installed and the nightly job set up through a stand-in `launchctl`. It runs inside a temporary folder (its own `CYBER_HOME`, `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`) and checks that every path it uses is under it. It skips, saying so, unless `CYBER_E2E_BIN` names the engine:
+
+```sh
+cargo build -p cyber                       # at the repository root
+CYBER_E2E_BIN="$PWD/../target/debug/cyber" cargo test --locked --test welcome_e2e
+```
+
+CI runs it in the `check` job. `scripts/scratch-run.sh [--fixtures] [<Cyber.app>]` opens an installed app against the same kind of scratch home, so a person can click through Welcome on a signed build without touching their own setup; `--dry-run` only makes the folder and prints it.
+
 ## The Rune pin
 
 `app/Cargo.toml` and `cyber-app/Cargo.toml` pin one revision of Rune's `dev` branch (`140be42`), and `Cargo.lock` records it. Cargo does not inherit `[patch.crates-io]` from a dependency, so Rune's nine patch entries are copied into `app/Cargo.toml` at the same revision. The pin is by revision, not vendored in the tree: Rune's repository is about 280 MB, and a pinned revision of an append-only branch rebuilds the same. `cargo vendor` can make an offline copy on a machine that needs one.

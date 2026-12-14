@@ -972,7 +972,11 @@ impl State {
                 self.skip_after_read = Some(run);
             }
             None => {
-                self.spawn(Ask::Skip);
+                if self.spawn(Ask::Skip).is_none()
+                    && let Some(bundle) = self.bundle.clone()
+                {
+                    self.feed.start(Ask::Skip, bundle, self.home.clone());
+                }
             }
         }
     }
