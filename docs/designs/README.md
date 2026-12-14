@@ -23,6 +23,12 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 *   [The Cyber mark](cyber-mark.md): the chip mark, the app icon, the page icon and where each is drawn.
 *   [The landing page](landing.md): the site's front page, renamed to Cyber and drawn in the app's console look.
 
+## Designs for 1.1
+
+1.1 is one memory and the first ten minutes ([ROADMAP](../../ROADMAP.md)). Its designs, children of [cyber 1.0](cyber-1.0.md):
+
+*   [Lesson gates, group A](lesson-gates.md): a daily summary instead of an ask per session, "remember this" kept from the person's own words after a second model confirms it, and one set of verbs. In review.
+
 ## Designs for 1.2
 
 [The Poteto plan](../plan-1.2.md), first planned for 1.2 and shipped in 1.0.0, gives the order. The release now named 1.2 has [its own plan](../plan-1.2-loadouts.md). The Poteto plan's designs:
