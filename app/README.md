@@ -18,21 +18,21 @@ The workspace pins the toolchain Rune pins (`rust-toolchain.toml`, 1.99.1). The 
 
 ## The release build
 
-`app/scripts/bundle.sh <version>` builds the app in release mode and packs `Cyber.app` (the binary, an `Info.plist`, the icon and the engine, `cyber`, at `Contents/Helpers/cyber`) as `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` with a `.sha256` beside it, into `$CYBER_DIST_DIR`, else `../cyber-dist/<version>` beside the repository. The bundle's `CFBundleIdentifier` is `dev.cyber.app` and its executable `cyber-app`. Both programs are signed ad hoc, which Apple silicon needs to run them, and the zip is not notarised, so a copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway on its first open. Set `CYBER_SIGN_IDENTITY` to a Developer ID Application identity in an unlocked keychain and it signs the engine and then the app with that instead (hardened runtime, secure timestamp) and drops `-unsigned` from the name; nothing in the repository holds a certificate.
+`app/scripts/bundle.sh <version> [target]` builds the app in release mode for `aarch64-apple-darwin` (the default) or `x86_64-apple-darwin` and packs `Cyber.app` (the binary, an `Info.plist`, the icon and the engine, `cyber`, at `Contents/Helpers/cyber`) as `Cyber-<version>-<target>-unsigned.zip` with a `.sha256` beside it, into `$CYBER_DIST_DIR`, else `../cyber-dist/<version>` beside the repository. The bundle's `CFBundleIdentifier` is `dev.cyber.app` and its executable `cyber-app`. Both programs are signed ad hoc, which Apple silicon needs to run them (an Intel build is cross-compiled on an Apple-silicon Mac, and `app/scripts/check-bundle.sh` runs it under Rosetta), and the zip is not notarised, so a copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway on its first open. Set `CYBER_SIGN_IDENTITY` to a Developer ID Application identity in an unlocked keychain and it signs the engine and then the app with that instead (hardened runtime, secure timestamp) and drops `-unsigned` from the name; nothing in the repository holds a certificate.
 
-On a version tag, `release.yml`'s `app` job runs it and attaches the zip and its checksum to the release. The zip's name says which of three cases shipped:
+On a version tag, `release.yml`'s `app` job runs it once per chip, Apple silicon and Intel, both on an Apple-silicon runner, and attaches each zip and its checksum to the release. The rows run independently: if one fails, the other zip and the command-line tarballs are still attached, and the release notes say which app zip is missing. Each zip's name says which of three cases shipped:
 
 | Repository secrets | Zip | Cask |
 | --- | --- | --- |
-| No certificate | `Cyber-<version>-aarch64-apple-darwin-unsigned.zip`, ad hoc | none |
+| No certificate | `Cyber-<version>-<target>-unsigned.zip`, ad hoc | none |
 | The certificate: `MACOS_DEVELOPER_ID_P12` (the `.p12`, base64), `MACOS_DEVELOPER_ID_PASSWORD`, `MACOS_DEVELOPER_ID_IDENTITY` (the identity's name) | `…-not-notarised.zip`, signed with the Developer ID | none |
-| The certificate, and the three secrets for Apple's notary service: `MACOS_NOTARY_KEY_P8` holds the App Store Connect `AuthKey_….p8` in base64, `MACOS_NOTARY_KEY_ID` its id and `MACOS_NOTARY_ISSUER` the team's issuer id | `Cyber-<version>-aarch64-apple-darwin.zip`, signed, notarised and stapled | `cyber.cask.rb`, attached to the release |
+| The certificate, and the three secrets for Apple's notary service: `MACOS_NOTARY_KEY_P8` holds the App Store Connect `AuthKey_….p8` in base64, `MACOS_NOTARY_KEY_ID` its id and `MACOS_NOTARY_ISSUER` the team's issuer id | `Cyber-<version>-<target>.zip`, signed, notarised and stapled | `cyber.cask.rb`, attached to the release when both chips have one |
 
-A missing secret skips its step with a `::notice::`; it never fails the job. After notarising, the job checks the stapled ticket and `spctl` on the zip it will attach. Run the job on any branch without publishing: `gh workflow run release.yml --ref <branch>` (Actions › release › Run workflow); the zip is kept as the run's `dist-app` artifact. The pull request check (`app.yml`) builds unsigned and needs no secret. Apple silicon only in 1.0; there is no Intel build.
+A missing secret skips its step with a `::notice::`; it never fails the job. After notarising, the job checks the stapled ticket and `spctl` on the zip it will attach. Run the job on any branch without publishing: `gh workflow run release.yml --ref <branch>` (Actions › release › Run workflow); each zip is kept as the run's `dist-app-<target>` artifact. The pull request check (`app.yml`) builds both chips unsigned and needs no secret.
 
 ### Notarise on your own Mac
 
-`app/scripts/notarise.sh <zip or Cyber.app> [out-dir]` does the same as the job, for a zip from `bundle.sh` or a downloaded `dist-app` artifact. It signs the engine, then the app, with your Developer ID, submits to Apple with `notarytool --wait`, staples the ticket, checks `stapler validate` and `spctl`, and writes `Cyber-<version>-aarch64-apple-darwin.zip` and its `.sha256` into `out-dir` (default: the input's folder). It refuses to start, naming what is missing, unless all four are set:
+`app/scripts/notarise.sh <zip or Cyber.app> [out-dir]` does the same as the job, for a zip from `bundle.sh` or a downloaded `dist-app-<target>` artifact, once per zip. It signs the engine, then the app, with your Developer ID, submits to Apple with `notarytool --wait`, staples the ticket, checks `stapler validate` and `spctl`, runs `check-bundle.sh` on the notarised zip (the app's `--self-check` and the engine's contract; an Intel zip runs under Rosetta on Apple silicon), and writes `Cyber-<version>-<target>.zip` and its `.sha256` into `out-dir` (default: the input's folder). It refuses to start, naming what is missing, unless all four are set:
 
 ```sh
 CYBER_SIGN_IDENTITY='Developer ID Application: …'   # in an unlocked keychain
@@ -45,7 +45,7 @@ The input is never changed. Nothing here is saved or logged beyond Apple's own l
 
 ### The Homebrew cask
 
-`scripts/release.sh <version> --no-build` fills `packaging/homebrew/cyber.cask.rb.in` into `cyber.cask.rb`, beside the formula, only when the folder holds the plain-named zip, which only the notarised flow writes. The cask is for Apple silicon (`depends_on arch: :arm64`) and macOS 11 and later, the minimum the app's binary is built for. Copy it to the tap's `Casks/cyber.rb`; the tap and the release are the owner's.
+`scripts/release.sh <version> --no-build` fills `packaging/homebrew/cyber.cask.rb.in` into `cyber.cask.rb`, beside the formula, only when the folder holds both plain-named zips, `Cyber-<version>-aarch64-apple-darwin.zip` and `Cyber-<version>-x86_64-apple-darwin.zip`, each with its `.sha256`; only the notarised flow writes those names. With either missing it says which and writes no cask, so a cask never points at one chip only. The cask picks the zip by the Mac's chip (`arch arm:` and `intel:`) and needs macOS 11 or later, the minimum both of the app's binaries are built for. Copy it to the tap's `Casks/cyber.rb`; the tap and the release are the owner's.
 
 ## Check a screen without a person
 

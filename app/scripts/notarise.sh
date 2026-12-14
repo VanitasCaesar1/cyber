@@ -28,7 +28,9 @@
 # submitted with `notarytool submit --wait`, a result other than Accepted prints
 # Apple's log and stops, and the ticket is stapled and checked with
 # `stapler validate` and `spctl`, on the folder and again on the zip as it will
-# be downloaded.
+# be downloaded. Last, check-bundle.sh runs on that zip, so the app's
+# --self-check and the engine's contract are checked on the notarised bundle too
+# (an x86_64 zip on Apple silicon runs under Rosetta).
 set -eu
 
 die() {
@@ -131,6 +133,7 @@ mkdir "$work/again"
 ditto -x -k "$work/$name.zip" "$work/again"
 xcrun stapler validate "$work/again/Cyber.app" || die "the ticket did not survive the zip"
 codesign --verify --strict --deep "$work/again/Cyber.app" || die "the signature did not survive the zip"
+"$(dirname "$0")/check-bundle.sh" "$work/$name.zip" || die "the notarised zip fails check-bundle.sh"
 
 mv -f "$work/$name.zip" "$out/$name.zip"
 (cd "$out" && shasum -a 256 "$name.zip" >"$name.zip.sha256")

@@ -1,9 +1,10 @@
 name: release
 
 # On a pushed v* tag: the four release binaries, built by the same
-# scripts/release.sh as a local release, and Cyber.app, built by
-# app/scripts/bundle.sh, attached to the tag's release with their checksums and
-# the filled Homebrew formula, and, for a notarised app, the filled cask.
+# scripts/release.sh as a local release, and Cyber.app for Apple silicon and for
+# Intel, built by app/scripts/bundle.sh, attached to the tag's release with their
+# checksums and the filled Homebrew formula, and, when both apps are notarised,
+# the filled cask.
 #
 # The app's job also runs by hand on any branch (Actions > release > Run
 # workflow, or `gh workflow run release.yml --ref <branch>`): it builds and
@@ -36,35 +37,47 @@ jobs:
           name: dist-macos
           path: ${{ runner.temp }}/dist/cyber-*
 
-  # Cyber.app, Apple silicon, in a zip, with the engine inside at
-  # Contents/Helpers/cyber (bundle.sh builds it for aarch64-apple-darwin and signs
-  # it before the app). The zip's name says which of three cases shipped:
+  # Cyber.app, once per chip, in a zip, with the engine inside at
+  # Contents/Helpers/cyber (bundle.sh builds both for the row's target and signs
+  # the engine before the app). Both rows run on the Apple-silicon runner: Rust
+  # cross-compiles the Intel row, and Rosetta runs its checks. A row that fails
+  # does not stop the other, the CLI or the release (fail-fast is off, and
+  # publish does not need the rows to succeed). Each zip's name says which of
+  # three cases shipped:
   #   - no Developer ID certificate in the repository's secrets: both programs
   #     are signed ad hoc and the name ends in -unsigned;
   #   - a certificate and no App Store Connect API key: signed with the
   #     Developer ID, not notarised, and the name ends in -not-notarised;
   #   - a certificate and the key: signed, notarised and stapled, with the plain
-  #     name Cyber-<version>-aarch64-apple-darwin.zip. Only this one gets a
-  #     Homebrew cask (scripts/release.sh).
+  #     name Cyber-<version>-<target>.zip. The Homebrew cask is written only
+  #     when both chips have this one (scripts/release.sh).
   # app/scripts/notarise.sh does the notarising, the same script the maintainer
   # runs by hand (docs/designs/app-download.md, "Signing order").
   app:
     runs-on: macos-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
       # The engine, built by bundle.sh from the root workspace, uses the root's
       # stable toolchain; the app, in app/, the one app/rust-toolchain.toml pins.
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
       # app/rust-toolchain.toml pins the toolchain Rune pins; app.yml says the same.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
+      - name: Rosetta, to run the Intel app
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: softwareupdate --install-rosetta --agree-to-license
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.target }}
           workspaces: |
             app
             .
@@ -108,15 +121,20 @@ jobs:
       - name: Build
         env:
           CYBER_DIST_DIR: ${{ runner.temp }}/dist
-        run: app/scripts/bundle.sh "${{ steps.version.outputs.version }}" aarch64-apple-darwin
+        run: app/scripts/bundle.sh "${{ steps.version.outputs.version }}" "${{ matrix.target }}"
       - name: Check the zip
         env:
           DIST: ${{ runner.temp }}/dist
           VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -eu
           zips=$(ls "$DIST"/Cyber-*.zip)
           [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
+          case $zips in
+            "$DIST/Cyber-$VERSION-$TARGET.zip" | "$DIST/Cyber-$VERSION-$TARGET-unsigned.zip") ;;
+            *) echo "the zip is not named for version $VERSION and $TARGET: $zips" >&2; exit 1 ;;
+          esac
           (cd "$DIST" && shasum -a 256 -c "$(basename "$zips").sha256")
           out=$(mktemp -d)
           ditto -x -k "$zips" "$out"
@@ -131,6 +149,10 @@ jobs:
             { echo "CFBundleIdentifier is not dev.cyber.app" >&2; exit 1; }
           [ -x "$out/Cyber.app/Contents/MacOS/cyber-app" ] ||
             { echo "the executable is not cyber-app" >&2; exit 1; }
+          case $TARGET in aarch64-apple-darwin) arch=arm64 ;; x86_64-apple-darwin) arch=x86_64 ;; esac
+          for bin in "$out/Cyber.app/Contents/MacOS/cyber-app" "$out/Cyber.app/Contents/Helpers/cyber"; do
+            [ "$(lipo -archs "$bin")" = "$arch" ] || { echo "$bin is not $arch alone" >&2; exit 1; }
+          done
           # The icon (docs/designs/cyber-mark.md): named in Info.plist, present, and a real icns.
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist")" = Cyber ] ||
             { echo "Info.plist does not name the icon Cyber" >&2; exit 1; }
@@ -189,10 +211,15 @@ jobs:
         env:
           DIST: ${{ runner.temp }}/dist
           VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -eu
           zips=$(ls "$DIST"/Cyber-*.zip)
           [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
+          case $zips in
+            "$DIST/Cyber-$VERSION-$TARGET.zip" | "$DIST/Cyber-$VERSION-$TARGET-not-notarised.zip" | "$DIST/Cyber-$VERSION-$TARGET-unsigned.zip") ;;
+            *) echo "the zip is not named for version $VERSION and $TARGET: $zips" >&2; exit 1 ;;
+          esac
           (cd "$DIST" && shasum -a 256 -c "$(basename "$zips").sha256")
           out=$(mktemp -d)
           ditto -x -k "$zips" "$out"
@@ -225,7 +252,7 @@ jobs:
           rm -f "$RUNNER_TEMP/notary-key.p8"
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-app
+          name: dist-app-${{ matrix.target }}
           path: ${{ runner.temp }}/dist/Cyber-*
 
   linux:
@@ -251,7 +278,7 @@ jobs:
           path: ${{ runner.temp }}/dist/cyber-*
 
   publish:
-    if: github.event_name == 'push'
+    if: always() && needs.macos.result == 'success' && needs.linux.result == 'success'
     needs: [macos, linux, app]
     runs-on: ubuntu-latest
     permissions:
@@ -273,18 +300,41 @@ jobs:
           DIST: ${{ runner.temp }}/dist
         run: |
           notes="See CHANGELOG.md for what this release holds."
-          if ls "$DIST"/Cyber-*-unsigned.zip >/dev/null 2>&1; then
+          missing=
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            case $t in
+              aarch64-apple-darwin) chip="Apple silicon" ;;
+              *) chip=Intel ;;
+            esac
+            if ls "$DIST"/Cyber-*-"$t".zip >/dev/null 2>&1; then
+              notes="$notes
+
+          Cyber-*-$t.zip is Cyber, the desktop app, for $chip, signed with a Developer ID, notarised and stapled: unzip it and open Cyber.app. Check the zip against its .sha256 first."
+            elif ls "$DIST"/Cyber-*-"$t"-not-notarised.zip >/dev/null 2>&1; then
+              notes="$notes
+
+          Cyber-*-$t-not-notarised.zip is Cyber, the desktop app, for $chip. It is signed with a Developer ID but not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
+            elif ls "$DIST"/Cyber-*-"$t"-unsigned.zip >/dev/null 2>&1; then
+              notes="$notes
+
+          Cyber-*-$t-unsigned.zip is Cyber, the desktop app, for $chip. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
+            else
+              missing="${missing:+$missing, }$chip ($t)"
+            fi
+          done
+          if [ -n "$missing" ]; then
             notes="$notes
 
-          The Cyber-*-unsigned.zip file is Cyber, the desktop app, for Apple silicon. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
-          elif ls "$DIST"/Cyber-*-not-notarised.zip >/dev/null 2>&1; then
+          The app zip is missing from this release for $missing, because that build failed. The command-line tool is complete."
+          fi
+          if [ -f "$DIST/cyber.cask.rb" ]; then
             notes="$notes
 
-          The Cyber-*-not-notarised.zip file is Cyber, the desktop app, for Apple silicon. It is signed with a Developer ID but not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first. There is no Homebrew cask for this release."
-          elif ls "$DIST"/Cyber-*.zip >/dev/null 2>&1; then
+          cyber.cask.rb is the Homebrew cask for the app, for both chips."
+          else
             notes="$notes
 
-          Cyber-*-aarch64-apple-darwin.zip is Cyber, the desktop app, for Apple silicon, signed with a Developer ID, notarised and stapled: unzip it and open Cyber.app. Check the zip against its .sha256 first. cyber.cask.rb is its Homebrew cask."
+          There is no Homebrew cask for this release: it needs the notarised app for both chips."
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$DIST"/* --clobber
