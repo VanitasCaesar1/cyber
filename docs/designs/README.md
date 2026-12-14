@@ -28,6 +28,7 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 1.1 is one memory and the first ten minutes ([ROADMAP](../../ROADMAP.md)). Its designs, children of [cyber 1.0](cyber-1.0.md):
 
 *   [Lesson gates, group A](lesson-gates.md): a daily summary instead of an ask per session, "remember this" kept from the person's own words after a second model confirms it, and one set of verbs. In review.
+*   [One memory](one-memory.md): one home for every profile, agent and folder; any number of workspaces; rules scoped to one repository, delivered in its worktrees too. In review.
 
 ## Designs for 1.2
 
