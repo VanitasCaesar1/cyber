@@ -1032,7 +1032,16 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
-        let summary = match self.daily_summary(agent, &folder, prompt, printer, d)? {
+        let automated = self.automated(agent, &folder);
+        if !automated && agent != Some(Hooked::Gemini) && d.run.id_source != IdSource::Generated {
+            let _ = cyber_core::prompts::record(
+                &self.cfg.home,
+                &d.run.session,
+                prompt,
+                time::OffsetDateTime::now_utc(),
+            );
+        }
+        let summary = match self.daily_summary(automated, prompt, printer, d)? {
             Daily::Stop(end) => return Ok(end),
             Daily::None => None,
             Daily::Text(text) => Some(text),
@@ -1073,20 +1082,7 @@ impl Run<'_> {
         Ok(printer.print_notice(d, &text, chip.notice.as_deref()))
     }
 
-    fn daily_summary(
-        &self,
-        agent: Option<Hooked>,
-        folder: &Path,
-        prompt: &str,
-        printer: Printer,
-        d: &mut Draft,
-    ) -> Result<Daily, HookError> {
-        let home = &self.cfg.home;
-        let now = time::OffsetDateTime::now_utc();
-        let day = summary_day(now);
-        if hook_log::claimed_once(home, &day) {
-            return Ok(Daily::None);
-        }
+    fn automated(&self, agent: Option<Hooked>, folder: &Path) -> bool {
         let (tool, entrypoint) = match agent {
             None => (
                 "claude-code",
@@ -1098,12 +1094,25 @@ impl Run<'_> {
             Some(Hooked::Gemini) => ("gemini", None),
         };
         let transcript = text(self.input, "transcript_path").map(PathBuf::from);
-        if session_meta::automated_at_hook(
+        session_meta::automated_at_hook(
             tool,
             entrypoint.as_deref(),
             transcript.as_deref(),
             Some(folder),
-        ) {
+        )
+    }
+
+    fn daily_summary(
+        &self,
+        automated: bool,
+        prompt: &str,
+        printer: Printer,
+        d: &mut Draft,
+    ) -> Result<Daily, HookError> {
+        let home = &self.cfg.home;
+        let now = time::OffsetDateTime::now_utc();
+        let day = summary_day(now);
+        if hook_log::claimed_once(home, &day) || automated {
             return Ok(Daily::None);
         }
         let view = lessons::rules_view(home, true);

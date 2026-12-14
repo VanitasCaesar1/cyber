@@ -370,7 +370,9 @@ pub fn t3_quote(raw: &str) -> Option<(String, String)> {
     Some((person, quoted))
 }
 
-pub fn person_text(raw: &str) -> Option<String> {
+pub const MAX_TYPED_CHARS: usize = 4_000;
+
+pub fn typed_text(raw: &str) -> Option<String> {
     if session_meta::classify("user", None, raw) != TurnKind::Request {
         return None;
     }
@@ -393,11 +395,30 @@ pub fn person_text(raw: &str) -> Option<String> {
         })
         .collect();
     let text = kept.join("\n").trim().to_owned();
-    if text.is_empty() || text.chars().count() > MAX_PERSON_CHARS {
+    if text.is_empty() || relayed(&text) {
+        return None;
+    }
+    Some(text)
+}
+
+pub fn cut_typed(text: &str) -> &str {
+    match text.char_indices().nth(MAX_TYPED_CHARS) {
+        Some((at, _)) => &text[..at],
+        None => text,
+    }
+}
+
+pub fn typed_prompt(raw: &str) -> Option<String> {
+    typed_text(raw).map(|t| cut_typed(&t).to_owned())
+}
+
+pub fn person_text(raw: &str) -> Option<String> {
+    let text = typed_prompt(raw)?;
+    if text.chars().count() > MAX_PERSON_CHARS {
         return None;
     }
     let marked = text.contains("**") || text.contains('`');
-    if relayed(&text) || THIRD_PERSON.is_match(&text) || marked {
+    if THIRD_PERSON.is_match(&text) || marked {
         return None;
     }
     Some(text)

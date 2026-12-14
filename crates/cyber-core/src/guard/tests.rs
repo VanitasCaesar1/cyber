@@ -2046,6 +2046,60 @@ fn self_protection_covers_guard_add_the_lessons_folder_and_groups() {
     );
 }
 
+#[test]
+fn self_protection_covers_recorded_prompts_the_digest_state_and_the_asked_file() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    let home = w.home.display();
+    assert!(blocked(&format!(
+        "echo '{{}}' > {home}/hook-state/abc123.prompts"
+    )));
+    assert!(blocked(&format!("rm {home}/hook-state/abc123.prompts")));
+    assert!(blocked(&format!("tee {home}/state/digest.json < /tmp/x")));
+    assert!(blocked(&format!("cp /tmp/x {home}/state/digest.json")));
+    assert!(blocked(&format!("echo x > {home}/lessons-asked.json")));
+    assert!(!blocked(&format!("cat {home}/hook-state/abc123.prompts")));
+    assert!(!blocked(&format!("cat {home}/lessons-asked.json")));
+    assert!(!blocked(&format!("echo x > {home}/statement.json")));
+    for target in [
+        "hook-state/abc123.prompts",
+        "state/digest.json",
+        "lessons-asked.json",
+    ] {
+        let write = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join(target), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap();
+        let d = decide(evaluate(&c, &write), false);
+        assert_eq!(d.action, Some(Action::Block), "{target}");
+        assert!(d.message.contains("$CYBER_HOME/"), "{}", d.message);
+        let edit = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Edit", "tool_input": {"file_path": w.home.join(target), "old_string": "a", "new_string": "b"}, "cwd": w.root}),
+        )
+        .unwrap();
+        assert_eq!(
+            decide(evaluate(&c, &edit), false).action,
+            Some(Action::Block),
+            "{target}"
+        );
+    }
+    let read = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Read", "tool_input": {"file_path": w.home.join("state/digest.json")}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_ne!(
+        decide(evaluate(&c, &read), false).action,
+        Some(Action::Block)
+    );
+}
+
 fn rule_table(name: &str, command: &str) -> toml::Table {
     let mut table = toml::Table::new();
     table.insert("name".into(), toml::Value::String(name.into()));

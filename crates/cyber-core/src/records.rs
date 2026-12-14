@@ -954,6 +954,7 @@ mod tests {
                 "context/topic.rs",
                 "lessons.rs",
                 "lessons/rules_cache.rs",
+                "prompts.rs",
                 "records.rs",
                 "util.rs",
                 "util.rs",

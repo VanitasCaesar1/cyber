@@ -35,6 +35,7 @@ pub mod org;
 pub mod packs;
 pub mod perms;
 pub mod person_log;
+pub mod prompts;
 pub mod records;
 pub mod redact;
 #[cfg(test)]
