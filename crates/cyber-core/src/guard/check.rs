@@ -775,12 +775,46 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
     Some(kinds::real_path(&cwd?.join(word)))
 }
 
-fn protected(home: &Path, path: &Path) -> Option<&'static str> {
-    let homes = [
+fn cyber_homes(home: &Path) -> [PathBuf; 2] {
+    [
         kinds::real_path(home),
         kinds::real_path(Path::new(&expand_home(&format!("~/{}", names::HOME_DIR)))),
+    ]
+}
+
+fn fleet_folder_read(home: &Path, path: &Path) -> Option<&'static str> {
+    cyber_homes(home)
+        .iter()
+        .any(|h| path.starts_with(h.join("fleet")))
+        .then_some("$CYBER_HOME/fleet/")
+}
+
+fn managed_file(path: &Path) -> Option<&'static str> {
+    use crate::fleet::managed::{Paths, NODE_MAP};
+    let bare = match path.strip_prefix("/private") {
+        Ok(rest) => Path::new("/").join(rest),
+        Err(_) => path.to_path_buf(),
+    };
+    let root = Path::new(NODE_MAP).parent()?;
+    let linux = Paths::under_for(Path::new("/"), false);
+    let macos = Paths::under_for(Path::new("/"), true);
+    let files = [
+        &linux.codex_hooks,
+        &linux.codex_pin,
+        &linux.drop_in,
+        &macos.drop_in,
     ];
-    for h in homes {
+    (bare.starts_with(root) || files.iter().any(|f| bare == **f)).then_some("a managed fleet file")
+}
+
+fn protected(home: &Path, path: &Path) -> Option<&'static str> {
+    if let Some(place) = managed_file(path) {
+        return Some(place);
+    }
+    for h in cyber_homes(home) {
+        if path.starts_with(h.join("fleet")) {
+            return Some("$CYBER_HOME/fleet/");
+        }
         if path == h.join("config.toml") {
             return Some("$CYBER_HOME/config.toml");
         }
@@ -878,13 +912,16 @@ fn self_protection(
     let cwd = call.cwd.clone();
     let mut found: Vec<String> = Vec::new();
     if let Some((op, paths, _)) = files {
-        if *op == kinds::FileOp::Write {
-            for p in paths {
-                if let Some(place) =
-                    resolve(cwd.as_deref(), p, false).and_then(|r| protected(&compiled.home, &r))
-                {
+        for p in paths {
+            let Some(resolved) = resolve(cwd.as_deref(), p, false) else {
+                continue;
+            };
+            if *op == kinds::FileOp::Write {
+                if let Some(place) = protected(&compiled.home, &resolved) {
                     found.push(format!("a write to {place}"));
                 }
+            } else if let Some(place) = fleet_folder_read(&compiled.home, &resolved) {
+                found.push(format!("a read of {place}"));
             }
         }
     }
@@ -940,7 +977,24 @@ fn self_protection(
                     ["review", ..] if args.contains(&"--ok") => {
                         Some("cyber review --ok".to_owned())
                     }
-                    ["fleet", "mark", ..] => Some("cyber fleet mark".to_owned()),
+                    ["fleet", "join", ..] if args.contains(&"--replace") => {
+                        Some("cyber fleet join --replace".to_owned())
+                    }
+                    ["fleet", "apply", ..] if args.contains(&"--replace") => {
+                        Some("cyber fleet apply --replace".to_owned())
+                    }
+                    ["fleet", "apply", ..] if args.contains(&"--remove") => {
+                        Some("cyber fleet apply --remove".to_owned())
+                    }
+                    ["fleet", w @ ("mark" | "leave" | "stop" | "settings" | "primary" | "revoke" | "sign"
+                    | "override" | "recover" | "init"), ..] => Some(format!("cyber fleet {w}")),
+                    ["fleet", "key", "new", ..] => Some("cyber fleet key new".to_owned()),
+                    ["fleet", "keys", w @ ("add" | "remove"), ..] => {
+                        Some(format!("cyber fleet keys {w}"))
+                    }
+                    ["fleet", "hooks", w @ ("install" | "uninstall"), ..] => {
+                        Some(format!("cyber fleet hooks {w}"))
+                    }
                     ["lessons", "share", ..] => Some("cyber lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("cyber lessons sources --on".to_owned())
@@ -958,12 +1012,27 @@ fn self_protection(
                 }
                 continue;
             }
-            let mut targets: Vec<String> = c.written.clone();
             let plain: Vec<&str> = args
                 .iter()
                 .copied()
                 .filter(|a| !a.starts_with('-'))
                 .collect();
+            if names::is_sync_program(&program) {
+                if let Some(sub) = plain
+                    .first()
+                    .filter(|s| !matches!(**s, "run" | "send" | "join"))
+                {
+                    found.push(format!("{} {sub}", names::SYNC_PROGRAM));
+                }
+                continue;
+            }
+            if plain.iter().any(|a| {
+                resolve(dir.as_deref(), a, home_moved)
+                    .is_some_and(|r| fleet_folder_read(&compiled.home, &r).is_some())
+            }) {
+                found.push("a read of $CYBER_HOME/fleet/".to_owned());
+            }
+            let mut targets: Vec<String> = c.written.clone();
             match program.as_str() {
                 "rm" | "unlink" | "truncate" | "mv" | "tee" | "touch" | "mkdir" | "chmod" => {
                     targets.extend(plain.iter().map(|a| (*a).to_owned()))

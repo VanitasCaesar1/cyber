@@ -3,6 +3,12 @@ use std::path::{Path, PathBuf};
 
 pub const PROGRAM: &str = "cyber";
 
+pub const SYNC_PROGRAM: &str = "cyber-sync";
+
+pub fn is_sync_program(base: &str) -> bool {
+    base == SYNC_PROGRAM
+}
+
 pub const HOME_DIR: &str = ".cyber";
 
 pub const HOME_VAR: &str = "CYBER_HOME";
