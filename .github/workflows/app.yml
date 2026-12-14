@@ -41,16 +41,31 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: |
+            app
+            .
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # Welcome walked end to end, in the app's process, against a real built
+      # `cyber` (docs/designs/welcome-rebuild.md, PR 11). The root workspace
+      # builds with its own stable toolchain and the app with Rune's pin; each
+      # directory's rust-toolchain.toml picks its own. Without CYBER_E2E_BIN
+      # the test skips, which is what the plain `cargo test` above does.
+      - name: Build the engine
+        working-directory: .
+        run: cargo build -p cyber --locked
+      - name: Walk Welcome against the real engine
+        env:
+          CYBER_E2E_BIN: ${{ github.workspace }}/target/debug/cyber
+        run: cargo test --locked --test welcome_e2e
 
   deny:
     runs-on: ubuntu-latest
