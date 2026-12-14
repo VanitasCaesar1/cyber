@@ -60,6 +60,9 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     crate::settings_view::set_compact(
         window_w - s.sidebar_width() < crate::settings_view::COMPACT_BELOW,
     );
+    if let Some(glance) = &s.panel_scene {
+        return crate::panel::scene(&t, glance);
+    }
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
     crate::ui::button::set_writes_off(s.person.notice());
