@@ -73,7 +73,7 @@ fn absolute(dir: &Path) -> Result<PathBuf> {
         .collect())
 }
 
-fn run_version(binary: &Path) -> Result<String> {
+pub(crate) fn run_version(binary: &Path) -> Result<String> {
     let mut tries = 0;
     let output = loop {
         match Command::new(binary)

@@ -1,3 +1,4 @@
+mod app;
 mod fleet;
 mod security;
 
@@ -144,6 +145,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.cyber.ingest"], cfg, env));
     }
+    checks.extend(app::rows(env.app.as_ref(), &cfg.home));
     checks.extend(security_checks(cfg, None, env));
     Report { checks }
 }
@@ -250,6 +252,7 @@ struct Env {
     home_var: Option<std::ffi::OsString>,
     launchctl_print: Option<LaunchctlPrint>,
     agent_path: Option<std::ffi::OsString>,
+    app: Option<app::Probe>,
 }
 
 type LaunchctlPrint = Box<dyn Fn(&str) -> Option<String>>;
@@ -298,6 +301,10 @@ impl Env {
             #[cfg(not(target_os = "macos"))]
             launchctl_print: None,
             agent_path: std::env::var_os("PATH"),
+            #[cfg(target_os = "macos")]
+            app: Some(app::system_probe()),
+            #[cfg(not(target_os = "macos"))]
+            app: None,
         }
     }
 
@@ -415,6 +422,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     if let Some(row) = team_check(ws) {
         checks.push(row);
     }
+    checks.extend(app::rows(env.app.as_ref(), &cfg.home));
     checks.extend(security_checks(cfg, Some(ws), env));
     checks.extend(model_checks(cfg, env));
     Report { checks }
@@ -2082,6 +2090,7 @@ mod tests {
             home_var: None,
             launchctl_print: None,
             agent_path: None,
+            app: None,
         }
     }
 

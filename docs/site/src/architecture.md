@@ -35,7 +35,7 @@ Reading goes up the layers: an agent starts from the injected context, which is 
 | `crates/cyber-theme` | The web theme contract: the base stylesheet, built-in themes and the checks for custom CSS |
 | `crates/cyber-bench` | Not shipped: a generator of synthetic transcript history at three sizes, for benchmarks and guards |
 
-The engine makes no network calls of its own. Data leaves the machine only through two kinds of child process: the model command, and `git` fetching a pack ([Security and privacy](security.md)).
+The engine makes no network calls of its own. Data leaves the machine only through three kinds of child process: the model command, `git` fetching a pack, and the system `curl` fetching a release of the desktop app when you run `cyber app install` or `cyber app update` ([Security and privacy](security.md)). Those two commands trust the downloaded app by its signature, pinned to the project's Developer ID team, and by Gatekeeper's notarisation check (`spctl`, which may contact Apple), not by the checksum beside the zip; every system program they start goes through one `Tools` implementation in `app_install/tools.rs`, so the rest of the module is tested with fakes on every platform.
 
 ## Invariants
 
