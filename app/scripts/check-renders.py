@@ -56,6 +56,7 @@ RETURN_PRESSES = (
     "welcome-draft",
     "welcome-keep",
 )
+RETURN_HELD = ("welcome-keep-rest", "welcome-keep-stopped")
 
 
 def find(node, key):
@@ -99,7 +100,8 @@ def welcome_frame(png, tree, size, scale):
         e.get("key") == "welcome/primary/return" and "welcome%2Ffoot" in e.get("path", "")
         for e in tree.get("elements", [])
     )
-    if foot and drawn != png.name.startswith(RETURN_PRESSES):
+    presses = png.name.startswith(RETURN_PRESSES) and not png.name.startswith(RETURN_HELD)
+    if foot and drawn != presses:
         problems.append(f"{png.name}: the return keycap is not where Return presses the primary")
     if not foot:
         problems.append(f"{png.name}: no footer")
@@ -168,6 +170,8 @@ def main():
                 "welcome-ranked": "Skip drafting",
                 "welcome-draft": "Stop drafting",
                 "welcome-keep": "Review hooks",
+                "welcome-keep-rest": "Review hooks",
+                "welcome-keep-stopped": "Review hooks",
                 "welcome-keep-done": "Review hooks",
                 "welcome-deliver": "Skip hooks",
                 "welcome-deliver-done": "Set a schedule",

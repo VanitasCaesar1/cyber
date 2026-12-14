@@ -15,8 +15,8 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::{console, ty};
 use crate::welcome::{
-    CAPSULE, Check, How, Moving, PlanState, Probe, ReadState, Step, Verdict, Welcome,
-    counting_sentence, first_line,
+    CAPSULE, Check, How, KeepState, Moving, PlanState, Probe, ReadState, Rest, Step, Verdict,
+    Welcome, counting_sentence, first_line,
 };
 use crate::welcome_name::STILL;
 
@@ -50,6 +50,7 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
                 .child(words_column(t, w, grid.words, grid.wide, reduced))
                 .child(evidence(t, s, w, grid.evidence, reduced)),
         )
+        .children(rest_line(t, w, grid.margin))
         .child(foot(t, w, &words(w), grid.margin, reduced))
 }
 
@@ -429,6 +430,16 @@ fn keep_words(w: &Welcome) -> Words {
     }
     if k.deciding.is_some() {
         out.because = Some("Cyber is saving your choice.".to_owned());
+    }
+    if let Some(rest) = &k.rest {
+        out.because = Some(
+            match rest.phase {
+                Rest::Asking => "Keep or cancel the list first.",
+                Rest::Keeping => "Cyber is keeping the rules.",
+                Rest::Stopped(_) => "Try again or cancel first.",
+            }
+            .to_owned(),
+        );
     }
     out
 }
@@ -906,20 +917,47 @@ fn second_line(w: &Welcome) -> Option<String> {
             }
             match &w.plan {
                 PlanState::Ready(agents) => {
-                    let files: usize = agents
+                    let ticked: Vec<&AgentPlan> = agents
                         .iter()
                         .enumerate()
                         .filter(|(i, _)| w.agent_ticks.get(*i).copied().unwrap_or(false))
-                        .map(|(_, a)| a.files.len())
-                        .sum();
-                    (files > 0).then(|| {
+                        .map(|(_, a)| a)
+                        .collect();
+                    if ticked.is_empty() {
+                        return None;
+                    }
+                    let entries: usize = ticked.iter().map(|a| a.entries()).sum();
+                    let files: usize = ticked
+                        .iter()
+                        .flat_map(|a| a.files.iter())
+                        .filter(|f| f.change != "unchanged")
+                        .count();
+                    Some(if entries > 0 {
+                        entries_line(entries)
+                    } else if files > 0 {
                         format!("{} change.", onboard::plural(files as u64, "file", "files"))
+                    } else {
+                        "Nothing changes.".to_owned()
                     })
                 }
                 _ => None,
             }
         }
         Step::Schedule => w.night_valid().then(|| "New rules by morning.".to_owned()),
+    }
+}
+
+fn entries_line(n: usize) -> String {
+    const WORDS: [&str; 9] = [
+        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    ];
+    let count = WORDS
+        .get(n.wrapping_sub(1))
+        .map_or_else(|| onboard::number(n as u64), |w| (*w).to_owned());
+    if n == 1 {
+        format!("{count} entry changes.")
+    } else {
+        format!("{count} entries change.")
     }
 }
 
@@ -1058,7 +1096,7 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
     });
     let mut primary = screen_primary(t, "welcome/primary", words.primary)
         .running(w.busy() || w.checking)
-        .return_key(w.step.return_presses());
+        .return_key(w.step.return_presses() && w.keep.rest.is_none());
     if let Some(why) = &words.because {
         primary = primary.because(why.clone());
     }
@@ -2043,7 +2081,7 @@ const EVIDENCE_SHOWN: usize = 3;
 fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     let k = &w.keep;
     let place = format!("{} of {}", k.place(), k.total.max(k.place()));
-    let busy = k.deciding.is_some();
+    let busy = k.deciding.is_some() || k.rest.is_some();
     let key = format!("welcome/keep/{}", r.id);
     let mut card = console::inset(t)
         .key(key.clone())
@@ -2117,7 +2155,8 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
             s.welcome_edit();
         });
     let keep = Button::new(t, "welcome/keep/keep", "Keep", Tier::Secondary)
-        .running(matches!(k.deciding, Some((_, How::Keep, _))))
+        .enabled(k.rest.is_none())
+        .running(matches!(k.deciding, Some((_, How::Keep, _))) && !k.keeping_rest())
         .writes()
         .build()
         .on_press(|s: &mut State| {
@@ -2137,7 +2176,56 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     appear(card, reduced)
 }
 
-fn block_card(t: &Tokens, text_of: Option<&str>) -> El {
+struct SizeReading {
+    kept: u64,
+    budget: u64,
+    with: Option<u64>,
+}
+
+fn size_of(k: &KeepState) -> Option<SizeReading> {
+    Some(SizeReading {
+        kept: k.size.kept?,
+        budget: k.size.budget?,
+        with: k.size.with_current,
+    })
+}
+
+fn size_row(t: &Tokens, r: &SizeReading) -> El {
+    let number = format!(
+        "{} of {} bytes",
+        onboard::number(r.kept),
+        onboard::number(r.budget)
+    );
+    let mut out = col()
+        .key("welcome/block/size")
+        .w_full()
+        .gap(space::XS)
+        .child(console::meter_row(
+            t,
+            "welcome/block/meter",
+            &format!("Start block size, {number}"),
+            &number,
+            console::Meter::of(r.kept as f64, r.budget as f64),
+        ));
+    if let Some(with) = r.with.filter(|w| *w != r.kept) {
+        let mut line = format!("With this rule {} bytes", onboard::number(with));
+        if with > r.budget {
+            line.push_str(", over the cap");
+        }
+        line.push('.');
+        out = out.child(
+            text(line)
+                .key("welcome/block/with")
+                .font(ty::BODY_NUMBER)
+                .color(t.muted)
+                .wrap()
+                .w_full(),
+        );
+    }
+    out
+}
+
+fn block_card(t: &Tokens, text_of: Option<&str>, size: Option<&SizeReading>) -> El {
     let shown = text_of.map(str::trim_end).filter(|b| !b.is_empty());
     let body = match shown {
         Some(b) => text(b.to_owned())
@@ -2172,6 +2260,7 @@ fn block_card(t: &Tokens, text_of: Option<&str>) -> El {
                 .color(t.muted)
                 .a11y_hidden(),
         )
+        .children(size.map(|r| size_row(t, r)))
         .child(body)
 }
 
@@ -2195,7 +2284,8 @@ fn keep_evidence(t: &Tokens, w: &Welcome, width: f32, reduced: bool) -> El {
     let Some(waiting) = &k.waiting else {
         return el();
     };
-    let block = block_card(t, w.start_block.as_deref());
+    let size = size_of(k);
+    let block = block_card(t, w.start_block.as_deref(), size.as_ref());
     let Some(current) = waiting.first() else {
         let words = keep_words(w);
         return col()
@@ -2213,16 +2303,193 @@ fn keep_evidence(t: &Tokens, w: &Welcome, width: f32, reduced: bool) -> El {
             ))
             .child(block);
     };
-    let card = rule_card(t, w, current, reduced);
+    let queue = col()
+        .key("welcome/keep/queue-column")
+        .w_full()
+        .gap(space::S)
+        .child(rule_card(t, w, current, reduced))
+        .child(queue_chips(t, waiting))
+        .children(rest_action(t, w));
     if width >= SIDE_BY_SIDE {
         row()
             .w_full()
             .gap(space::L)
-            .child(card.grow(1.0).min_w(0.0))
+            .child(queue.grow(1.0).min_w(0.0))
             .child(block.grow(1.0).min_w(0.0))
     } else {
-        col().w_full().gap(space::L).child(card).child(block)
+        col().w_full().gap(space::L).child(queue).child(block)
     }
+}
+
+const CHIPS_SHOWN: usize = 4;
+
+fn queue_chip(t: &Tokens, key: String, title: &str, current: bool) -> El {
+    row()
+        .key(key)
+        .role("group")
+        .label(if current {
+            format!("{title}, on screen")
+        } else {
+            title.to_owned()
+        })
+        .h(space::CONTROL_COMPACT)
+        .px(space::CONTROL_COMPACT_PX)
+        .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
+        .min_w(0.0)
+        .max_w(space::QUEUE_CHIP_MAX)
+        .fill(if current { t.edge } else { t.frame })
+        .border(space::HAIRLINE, t.edge)
+        .child(
+            text(title.to_owned())
+                .font(ty::PILL)
+                .color(if current { t.text } else { t.muted })
+                .truncate()
+                .a11y_hidden(),
+        )
+}
+
+fn queue_chips(t: &Tokens, waiting: &[Waiting]) -> El {
+    let names: Vec<String> = waiting.iter().map(|r| r.title.clone()).collect();
+    let mut chips = row()
+        .key("welcome/keep/queue")
+        .role("group")
+        .label(format!("Waiting: {}", onboard::list(&names)))
+        .w_full()
+        .gap(space::S);
+    for (n, r) in waiting.iter().take(CHIPS_SHOWN).enumerate() {
+        chips = chips.child(queue_chip(
+            t,
+            format!("welcome/keep/queue/{}", r.id),
+            &r.title,
+            n == 0,
+        ));
+    }
+    if waiting.len() > CHIPS_SHOWN {
+        chips = chips.child(
+            text(format!("+{}", waiting.len() - CHIPS_SHOWN))
+                .key("welcome/keep/queue/more")
+                .font(ty::BODY_NUMBER)
+                .color(t.muted)
+                .nowrap(),
+        );
+    }
+    chips
+}
+
+fn rest_action(t: &Tokens, w: &Welcome) -> Option<El> {
+    let k = &w.keep;
+    let n = k.waiting.as_ref().map_or(0, Vec::len);
+    (n >= 2 && k.rest.is_none()).then(|| {
+        row().w_full().child(
+            Button::new(
+                t,
+                "welcome/keep/rest",
+                format!("Keep the other {n}"),
+                Tier::Quiet,
+            )
+            .flush()
+            .enabled(w.rest_offered())
+            .writes()
+            .build()
+            .on_press(|s: &mut State| {
+                s.welcome_keep_rest();
+            }),
+        )
+    })
+}
+
+fn rest_sentence(w: &Welcome) -> Option<String> {
+    let k = &w.keep;
+    let rest = k.rest.as_ref()?;
+    let waiting = k.waiting.as_deref().unwrap_or_default();
+    let titles = |list: &[String]| list.join(", ");
+    Some(match &rest.phase {
+        Rest::Asking => {
+            let all: Vec<String> = rest.titles.iter().map(|(_, t)| t.clone()).collect();
+            format!("Keep {} rules: {}", all.len(), titles(&all))
+        }
+        Rest::Keeping => {
+            let all: Vec<String> = rest.titles.iter().map(|(_, t)| t.clone()).collect();
+            let kept = rest.kept(waiting).len();
+            format!(
+                "Keeping {} rules, {} kept so far: {}",
+                all.len(),
+                kept,
+                titles(&all)
+            )
+        }
+        Rest::Stopped(why) => {
+            let kept = rest.kept(waiting);
+            let left: Vec<String> = rest.left(waiting).into_iter().map(|(_, t)| t).collect();
+            let mut line = String::new();
+            if kept.is_empty() {
+                line.push_str("Nothing was kept. ");
+            } else {
+                line.push_str(&format!("Kept {}. ", onboard::list(&kept)));
+            }
+            line.push_str(&format!(
+                "Stopped at {}: {}.",
+                left.first().map_or("the next rule", String::as_str),
+                why.trim_end_matches('.')
+            ));
+            if left.len() > 1 {
+                line.push_str(&format!(" Still waiting: {}.", titles(&left[1..])));
+            }
+            line
+        }
+    })
+}
+
+fn rest_line(t: &Tokens, w: &Welcome, margin: f32) -> Option<El> {
+    let k = &w.keep;
+    let rest = k.rest.as_ref()?;
+    let sentence = rest_sentence(w)?;
+    let waiting = k.waiting.as_deref().unwrap_or_default();
+    let n = rest.left(waiting).len();
+    let cancel = Button::new(t, "welcome/keep/rest/cancel", "Cancel", Tier::Quiet)
+        .enabled(!k.keeping_rest())
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_keep_rest_cancel();
+        });
+    let (key, label) = match &rest.phase {
+        Rest::Stopped(_) => ("welcome/keep/rest/retry", "Try again".to_owned()),
+        _ => ("welcome/keep/rest/go", format!("Keep {n}")),
+    };
+    let go = Button::new(t, key, label, Tier::Secondary)
+        .running(k.keeping_rest())
+        .writes()
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_keep_rest_go();
+        });
+    Some(
+        row()
+            .key("welcome/keep/rest-line")
+            .role("group")
+            .label(sentence.clone())
+            .w_full()
+            .px(margin)
+            .py(space::M)
+            .gap(space::M)
+            .center_y()
+            .fill(t.frame)
+            .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
+            .child(
+                text(sentence)
+                    .key("welcome/keep/rest-text")
+                    .font(ty::BODY)
+                    .color(t.text)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            )
+            .child(cancel)
+            .child(go),
+    )
 }
 
 fn change_word(change: &str) -> &'static str {
@@ -2260,6 +2527,88 @@ fn path_line(t: &Tokens, s: &State, key: String, path: &str, word: Option<&str>)
                 .nowrap()
                 .a11y_hidden()
         }))
+}
+
+fn hook_rows(json: &str) -> Option<Vec<(String, String)>> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let mut rows = Vec::new();
+    for (event, entries) in v.get("hooks")?.as_object()? {
+        for entry in entries.as_array()? {
+            let inner: Vec<&serde_json::Value> = match entry.get("hooks").and_then(|h| h.as_array())
+            {
+                Some(hooks) => hooks.iter().collect(),
+                None => vec![entry],
+            };
+            for hook in inner {
+                let what = hook
+                    .get("command")
+                    .and_then(|c| c.as_str())
+                    .map_or_else(|| hook.to_string(), str::to_owned);
+                rows.push((event.clone(), what));
+            }
+        }
+    }
+    (!rows.is_empty()).then_some(rows)
+}
+
+fn entries_block(t: &Tokens, key: String, caption: &str, json: &str) -> El {
+    let rows = hook_rows(json);
+    let label = match &rows {
+        Some(rows) => rows
+            .iter()
+            .map(|(event, what)| format!("{event}: {what}"))
+            .collect::<Vec<_>>()
+            .join("; "),
+        None => json.split_whitespace().collect::<Vec<_>>().join(" "),
+    };
+    let mut inset = console::inset(t).w_full().padding(space::M).gap(space::S);
+    match rows {
+        Some(rows) => {
+            for (event, what) in rows {
+                inset = inset.child(
+                    col()
+                        .w_full()
+                        .gap(space::XS)
+                        .child(text(event).font(ty::CAPTION).color(t.muted).a11y_hidden())
+                        .child(
+                            text(what)
+                                .font(ty::MONO)
+                                .color(t.text)
+                                .wrap()
+                                .wrap_anywhere()
+                                .w_full()
+                                .min_w(0.0)
+                                .a11y_hidden(),
+                        ),
+                );
+            }
+        }
+        None => {
+            inset = inset.child(
+                text(json.trim_end().to_owned())
+                    .font(ty::MONO)
+                    .color(t.text)
+                    .wrap()
+                    .wrap_anywhere()
+                    .w_full()
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            );
+        }
+    }
+    col()
+        .key(key)
+        .role("group")
+        .label(format!("{caption}: {label}"))
+        .w_full()
+        .gap(space::XS)
+        .child(
+            text(caption.to_owned())
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .a11y_hidden(),
+        )
+        .child(inset)
 }
 
 fn agent_plan(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan) -> El {
@@ -2314,6 +2663,22 @@ fn agent_plan(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan) -> El
             &f.path,
             Some(change_word(&f.change)),
         ));
+        if let Some(lines) = &f.lines {
+            files = files.child(entries_block(
+                t,
+                format!("welcome/hooks/{i}/file/{n}/adds"),
+                "Adds or replaces",
+                lines,
+            ));
+        }
+        if let Some(gone) = &f.removes {
+            files = files.child(entries_block(
+                t,
+                format!("welcome/hooks/{i}/file/{n}/takes"),
+                "Takes out",
+                gone,
+            ));
+        }
     }
     for (n, r) in a.removes.iter().enumerate() {
         files = files.child(path_line(
@@ -2377,7 +2742,7 @@ fn delivered_card(t: &Tokens, s: &State, d: &onboard::Delivered) -> El {
 }
 
 fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
-    let block = block_card(t, w.start_block.as_deref());
+    let block = block_card(t, w.start_block.as_deref(), None);
     match &w.plan {
         PlanState::Idle | PlanState::Loading => el(),
         PlanState::Failed(why) => state::notice(
@@ -2728,7 +3093,7 @@ fn keep_done_evidence(t: &Tokens, w: &Welcome) -> El {
         .w_full()
         .gap(space::L)
         .child(rows)
-        .child(block_card(t, w.start_block.as_deref()))
+        .child(block_card(t, w.start_block.as_deref(), None))
 }
 
 fn hooked_card(t: &Tokens, w: &Welcome, agents: &[AgentPlan], d: &onboard::Delivered) -> El {

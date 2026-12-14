@@ -196,8 +196,50 @@ impl EditSheet {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rest {
+    Asking,
+    Keeping,
+    Stopped(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeepRest {
+    pub titles: Vec<(String, String)>,
+    pub phase: Rest,
+}
+
+impl KeepRest {
+    pub fn kept(&self, waiting: &[Waiting]) -> Vec<String> {
+        self.titles
+            .iter()
+            .filter(|(id, _)| !waiting.iter().any(|w| w.id == *id))
+            .map(|(_, title)| title.clone())
+            .collect()
+    }
+
+    pub fn left(&self, waiting: &[Waiting]) -> Vec<(String, String)> {
+        self.titles
+            .iter()
+            .filter(|(id, _)| waiting.iter().any(|w| w.id == *id))
+            .cloned()
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockSize {
+    pub kept: Option<u64>,
+    pub with_current: Option<u64>,
+    pub budget: Option<u64>,
+    pub kept_run: Option<u64>,
+    pub with_run: Option<u64>,
+}
+
 #[derive(Clone, Default)]
 pub struct KeepState {
+    pub size: BlockSize,
+    pub rest: Option<KeepRest>,
     pub waiting: Option<Vec<Waiting>>,
     pub total: usize,
     pub kept: usize,
@@ -216,6 +258,20 @@ impl KeepState {
 
     pub fn place(&self) -> usize {
         self.kept + self.dismissed + 1
+    }
+
+    pub fn keeping_rest(&self) -> bool {
+        self.rest
+            .as_ref()
+            .is_some_and(|r| matches!(r.phase, Rest::Keeping))
+    }
+
+    pub fn kept_ids(&self) -> Vec<String> {
+        self.decided
+            .iter()
+            .filter(|d| d.verdict == Verdict::Kept)
+            .map(|d| d.id.clone())
+            .collect()
     }
 }
 
@@ -409,8 +465,19 @@ impl Welcome {
             || self.delivering
             || self.scheduling.is_some()
             || self.keep.deciding.is_some()
+            || self.keep.keeping_rest()
             || self.keep.leaving
             || self.undoing.is_some()
+    }
+
+    pub fn rest_offered(&self) -> bool {
+        self.step == Step::Keep
+            && self.ready()
+            && !self.busy()
+            && self.keep.failed.is_none()
+            && self.keep.edit.is_none()
+            && self.keep.rest.is_none()
+            && self.keep.waiting.as_ref().is_some_and(|w| w.len() >= 2)
     }
 
     pub fn read_here(&self) -> bool {
@@ -529,6 +596,7 @@ impl Welcome {
                 self.keep.waiting.is_some()
                     && self.keep.deciding.is_none()
                     && self.keep.edit.is_none()
+                    && self.keep.rest.is_none()
                     && !self.keep.leaving
             }
             Step::Deliver => {
@@ -1276,7 +1344,76 @@ impl State {
             w.start_block = None;
         }
         self.spawn(Ask::Queue);
-        self.spawn(Ask::Preview);
+    }
+
+    fn refresh_block(&mut self) {
+        let Some(w) = self.welcome_shown() else {
+            return;
+        };
+        let kept = w.keep.kept_ids();
+        let current = w.keep.current().map(|c| c.id.clone());
+        let kept_run = (!kept.is_empty())
+            .then(|| self.spawn_with(Ask::PreviewRules, &[kept.join(",")]))
+            .flatten();
+        let with_run = current.and_then(|id| {
+            let mut ids = kept.clone();
+            ids.push(id);
+            self.spawn_with(Ask::PreviewRules, &[ids.join(",")])
+        });
+        if let Some(w) = self.welcome_mut() {
+            w.keep.size.kept_run = kept_run;
+            w.keep.size.with_run = with_run;
+            w.keep.size.with_current = None;
+            if kept.is_empty() {
+                w.keep.size.kept = Some(0);
+                w.start_block = None;
+            } else if kept_run.is_none() {
+                w.keep.size.kept = None;
+            }
+        }
+    }
+
+    fn block_line(&mut self, run: u64, line: &str) -> bool {
+        let Some(sized) = onboard::sized(line) else {
+            return false;
+        };
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        let size = &mut w.keep.size;
+        if size.kept_run == Some(run) {
+            size.kept = Some(sized.bytes);
+            size.budget = Some(sized.budget);
+            w.start_block = Some(sized.text);
+        } else if size.with_run == Some(run) {
+            size.with_current = Some(sized.bytes);
+            size.budget = Some(sized.budget);
+        } else {
+            return false;
+        }
+        w.appeared = true;
+        true
+    }
+
+    fn block_ended(&mut self, run: u64, code: Option<i32>) -> bool {
+        if code == Some(0) {
+            return false;
+        }
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        let size = &mut w.keep.size;
+        if size.kept_run == Some(run) {
+            size.kept_run = None;
+            size.kept = None;
+            true
+        } else if size.with_run == Some(run) {
+            size.with_run = None;
+            size.with_current = None;
+            true
+        } else {
+            false
+        }
     }
 
     fn review_hooks(&mut self, reduced: bool) {
@@ -1300,9 +1437,6 @@ impl State {
     }
 
     fn begin_deliver(&mut self) {
-        let block = self
-            .welcome_shown()
-            .is_some_and(|w| w.start_block.is_some());
         if let Some(w) = self.welcome_mut() {
             w.plan = PlanState::Loading;
             w.agent_ticks.clear();
@@ -1312,9 +1446,7 @@ impl State {
         if self.spawn(Ask::Plan).is_none() {
             self.plan_failed("Cyber isn't installed where the app looks.".to_owned());
         }
-        if !block {
-            self.spawn(Ask::Preview);
-        }
+        self.spawn(Ask::Preview);
     }
 
     fn plan_failed(&mut self, why: String) {
@@ -1330,7 +1462,8 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if w.step != Step::Keep || !w.ready() || w.keep.deciding.is_some() {
+        if w.step != Step::Keep || !w.ready() || w.keep.deciding.is_some() || w.keep.rest.is_some()
+        {
             return false;
         }
         let Some(current) = w.keep.current() else {
@@ -1372,11 +1505,120 @@ impl State {
         true
     }
 
+    pub fn welcome_keep_rest(&mut self) -> bool {
+        if self.writes_refused() {
+            return false;
+        }
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if !w.rest_offered() {
+            return false;
+        }
+        let titles = w
+            .keep
+            .waiting
+            .iter()
+            .flatten()
+            .map(|r| (r.id.clone(), r.title.clone()))
+            .collect();
+        w.keep.rest = Some(KeepRest {
+            titles,
+            phase: Rest::Asking,
+        });
+        w.appeared = true;
+        true
+    }
+
+    pub fn welcome_keep_rest_go(&mut self) -> bool {
+        if self.writes_refused() {
+            return false;
+        }
+        let Some(w) = self.welcome_shown() else {
+            return false;
+        };
+        let asked = w
+            .keep
+            .rest
+            .as_ref()
+            .is_some_and(|r| !matches!(r.phase, Rest::Keeping));
+        if w.step != Step::Keep || !w.ready() || w.keep.deciding.is_some() || !asked {
+            return false;
+        }
+        self.keep_next()
+    }
+
+    pub fn welcome_keep_rest_cancel(&mut self) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.keep.keeping_rest() || w.keep.rest.is_none() {
+            return false;
+        }
+        w.keep.rest = None;
+        w.appeared = true;
+        true
+    }
+
+    fn keep_next(&mut self) -> bool {
+        let next = self.welcome_shown().and_then(|w| {
+            let waiting = w.keep.waiting.as_deref().unwrap_or_default();
+            w.keep
+                .rest
+                .as_ref()
+                .and_then(|r| r.left(waiting).into_iter().next())
+                .map(|(id, _)| id)
+        });
+        let Some(id) = next else {
+            if let Some(w) = self.welcome_mut() {
+                w.keep.rest = None;
+            }
+            return false;
+        };
+        let Some(run) = self.spawn_with(Ask::Decide, &[id.clone(), "--keep".to_owned()]) else {
+            if let Some(w) = self.welcome_mut()
+                && let Some(r) = w.keep.rest.as_mut()
+            {
+                r.phase = Rest::Stopped("Cyber isn't installed where the app looks.".to_owned());
+            }
+            return false;
+        };
+        if let Some(w) = self.welcome_mut() {
+            w.keep.deciding = Some((run, How::Keep, id));
+            if let Some(r) = w.keep.rest.as_mut() {
+                r.phase = Rest::Keeping;
+            }
+        }
+        true
+    }
+
+    fn keep_rest_ended(&mut self, ok: bool, why: String) {
+        if !self.welcome_shown().is_some_and(|w| w.keep.keeping_rest()) {
+            return;
+        }
+        if ok {
+            self.keep_next();
+            return;
+        }
+        let why = first_line(&why);
+        if let Some(w) = self.welcome_mut()
+            && let Some(r) = w.keep.rest.as_mut()
+        {
+            r.phase = Rest::Stopped(if why.is_empty() {
+                "Cyber couldn't keep the rule.".to_owned()
+            } else {
+                why
+            });
+            w.appeared = true;
+        }
+    }
+
     pub fn welcome_edit(&mut self) -> bool {
         let Some(w) = self.welcome_mut() else {
             return false;
         };
-        if w.step != Step::Keep || !w.ready() || w.keep.deciding.is_some() {
+        if w.step != Step::Keep || !w.ready() || w.keep.deciding.is_some() || w.keep.rest.is_some()
+        {
             return false;
         }
         let Some(current) = w.keep.current() else {
@@ -1759,14 +2001,20 @@ impl State {
         }
         match ev.key {
             Key::Enter => {
-                if w.keep.edit.is_none() && w.step.return_presses() && w.primary_enabled() {
+                if w.keep.edit.is_none()
+                    && w.keep.rest.is_none()
+                    && w.step.return_presses()
+                    && w.primary_enabled()
+                {
                     self.welcome_primary();
                     true
                 } else {
                     false
                 }
             }
-            Key::Escape => self.welcome_close_edit() || self.welcome_back(),
+            Key::Escape => {
+                self.welcome_close_edit() || self.welcome_keep_rest_cancel() || self.welcome_back()
+            }
             _ => false,
         }
     }
@@ -1841,6 +2089,7 @@ impl State {
                         | Ask::Deliver
                         | Ask::Schedule
                         | Ask::Queue
+                        | Ask::PreviewRules
                         | Ask::Plan
                         | Ask::Include
                         | Ask::Install
@@ -1952,6 +2201,8 @@ impl State {
                 }
                 false
             }
+            (Ask::PreviewRules, Item::Line(line)) => self.block_line(m.run, &line),
+            (Ask::PreviewRules, Item::Ended { code, .. }) => self.block_ended(m.run, code),
             (Ask::Preview, Item::Line(line)) => {
                 if let Some(text) = onboard::preview(&line)
                     && let Some(w) = self.welcome_mut()
@@ -2129,6 +2380,7 @@ impl State {
         w.keep.waiting = Some(waiting);
         w.keep.failed = None;
         w.appeared = true;
+        self.refresh_block();
         true
     }
 
@@ -2183,12 +2435,16 @@ impl State {
             }
             w.keep.edit = None;
             w.appeared = true;
-            self.spawn(Ask::Preview);
+            self.refresh_block();
+            self.keep_rest_ended(true, String::new());
         } else {
-            if how != How::Dismiss {
-                self.spawn(Ask::Preview);
+            let bulk = w.keep.keeping_rest();
+            self.refresh_block();
+            if bulk {
+                self.keep_rest_ended(false, details);
+            } else {
+                self.toast(run_error(Ask::Decide, code, details));
             }
-            self.toast(run_error(Ask::Decide, code, details));
         }
         self.reload_after_write();
         true

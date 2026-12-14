@@ -34,7 +34,12 @@ case "$1 $2" in
     case "$3" in
       --list) cat "$dir/queue.json"; echo '{"event":"end"}' ;;
       --leave|--skip-drafting) echo '{"event":"end"}' ;;
-      *) echo '{"event":"decided","waiting":0}'; echo '{"event":"end"}' ;;
+      *)
+        if [ -f "$dir/fail-$3" ]; then
+          echo '{"event":"error","message":"the note is being written by another Cyber."}'
+          exit 1
+        fi
+        echo '{"event":"decided","waiting":0}'; echo '{"event":"end"}' ;;
     esac
     ;;
   "onboard draft")
@@ -56,7 +61,14 @@ case "$1 $2" in
       fi
     fi
     ;;
-  "onboard preview") cat "$dir/preview.json"; echo '{"event":"end"}' ;;
+  "onboard preview")
+    if [ "$3" = "--rules" ]; then
+      n=$(echo "$4" | tr ',' '\n' | wc -l | tr -d ' ')
+      echo "{\"event\":\"preview\",\"budget\":2000,\"bytes\":$((n * 100)),\"rules\":[],\"text\":\"rules for $4\"}"
+    else
+      cat "$dir/preview.json"
+    fi
+    echo '{"event":"end"}' ;;
   "onboard deliver")
     if [ "$3" = "--plan" ]; then cat "$dir/plan.json"; echo '{"event":"end"}'; else cat "$dir/delivered.json"; echo '{"event":"end"}'; fi
     ;;
@@ -79,7 +91,7 @@ impl World {
     fn status(&self, line: &str) {
         let mut v: Value = serde_json::from_str(line).unwrap();
         if v.get("engine").is_none() {
-            v["engine"] = serde_json::json!({"version": "1.1.0", "contract": 2});
+            v["engine"] = serde_json::json!({"version": "1.1.0", "contract": cyber_app::onboard::ONBOARD_CONTRACT});
         }
         fs::write(self.fake().join("status.json"), format!("{v}\n")).unwrap();
     }
@@ -157,13 +169,31 @@ fn world() -> World {
         "{\"event\":\"preview\",\"rules\":[],\"text\":\"\"}\n",
     )
     .unwrap();
+    let entries = |events: &[&str]| -> String {
+        let hooks: serde_json::Map<String, Value> = events
+            .iter()
+            .map(|e| {
+                (
+                    (*e).to_owned(),
+                    serde_json::json!([{"hooks": [{"type": "command", "command": format!("/sample/cyber hook {e}")}]}]),
+                )
+            })
+            .collect();
+        serde_json::to_string_pretty(&serde_json::json!({ "hooks": hooks })).unwrap()
+    };
     let plan = serde_json::json!({
         "event": "plan",
         "agents": [
             {"agent": "claude-code", "default": true, "sessions": 6, "removes": [],
-             "files": [{"change": "write", "file": "/sample/claude-a/settings.json", "profile": "default"}]},
+             "files": [
+                {"change": "write", "file": "/sample/claude-a/settings.json", "profile": "default",
+                 "lines": entries(&["SessionStart", "UserPromptSubmit"]), "removes": null},
+                {"change": "unchanged", "file": "/sample/claude-b/settings.json", "profile": "work",
+                 "lines": null, "removes": null}
+             ]},
             {"agent": "codex", "default": false, "sessions": 3, "removes": [],
-             "files": [{"change": "replace", "file": "/sample/codex/hooks.json", "profile": null}]}
+             "files": [{"change": "replace", "file": "/sample/codex/hooks.json", "profile": null,
+                        "lines": entries(&["SessionStart"]), "removes": entries(&["SessionEnd"])}]}
         ]
     });
     fs::write(home.join("fake/plan.json"), format!("{plan}\n")).unwrap();
@@ -540,7 +570,9 @@ fn stop_drafting_sends_stop_and_goes_to_keep() {
         |s| matches!(&s.welcome, Slot::Open(w) if w.keep.waiting.is_some()),
     );
     assert!(ran(&w, "onboard keep --list"));
-    assert!(ran(&w, "onboard preview"));
+    wait_for(&mut rt, "the block size", |_| {
+        ran(&w, "onboard preview --rules R1")
+    });
 }
 
 fn at_keep(w: &World, rt: &mut Runtime<State>) {
@@ -1847,7 +1879,7 @@ fn an_engine_above_the_contract_goes_on_as_normal() {
     use cyber_app::welcome::Check;
     let w = world();
     let mut rt = runtime(&w);
-    let newer = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"2.4.0","contract":3}}"#;
+    let newer = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"2.4.0","contract":9}}"#;
     open_at(&w, &mut rt, newer);
     assert_eq!(step(&rt.state), Some(Step::Hello));
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
@@ -3095,4 +3127,549 @@ fn a_press_on_hello_goes_on_while_the_name_is_typing() {
     click(&mut rt, "welcome/primary");
     settle(&mut rt);
     assert_eq!(step(&rt.state), Some(Step::Install));
+}
+
+fn size_is(rt: &mut Runtime<State>, kept: u64, with: u64) {
+    wait_for(rt, "the block size", |s| {
+        matches!(&s.welcome, Slot::Open(w)
+            if w.keep.size.kept == Some(kept)
+                && w.keep.size.with_current == Some(with)
+                && w.keep.size.budget == Some(2000))
+    });
+    frame(rt);
+}
+
+fn waiting_ids(rt: &Runtime<State>) -> Vec<String> {
+    match &rt.state.welcome {
+        Slot::Open(w) => w
+            .keep
+            .waiting
+            .iter()
+            .flatten()
+            .map(|r| r.id.clone())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn rest_phase(rt: &Runtime<State>) -> Option<cyber_app::welcome::Rest> {
+    match &rt.state.welcome {
+        Slot::Open(w) => w.keep.rest.as_ref().map(|r| r.phase.clone()),
+        _ => None,
+    }
+}
+
+fn position(args: &[String], line: &str) -> Option<usize> {
+    args.iter().position(|a| a == line)
+}
+
+#[test]
+fn keep_lists_the_queue_as_chips_with_the_one_on_screen_marked() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    for id in ["R1", "R2", "R3"] {
+        assert!(
+            rt.find(&format!("welcome/keep/queue/{id}")).is_some(),
+            "{id}"
+        );
+    }
+    assert!(has_name(&rt, "Use pnpm, on screen"));
+    assert!(has_name(&rt, "Small diffs"));
+    assert!(has_name(&rt, "No mocks"));
+    assert!(names(&rt).contains("Waiting: Use pnpm, Small diffs, and No mocks"));
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Dismiss));
+    decided(&mut rt, 1);
+    frame(&mut rt);
+    assert!(rt.find("welcome/keep/queue/R1").is_none());
+    assert!(has_name(&rt, "Small diffs, on screen"));
+}
+
+#[test]
+fn the_block_size_shows_against_the_cap_and_follows_each_keep_dismiss_and_undo() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    size_is(&mut rt, 0, 100);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Start block size, 0 of 2\u{202f}000 bytes"),
+        "{tree}"
+    );
+    assert!(tree.contains("With this rule 100 bytes."), "{tree}");
+    assert!(ran(&w, "onboard preview --rules R1"));
+
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(&mut rt, 1);
+    size_is(&mut rt, 100, 200);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Start block size, 100 of 2\u{202f}000 bytes"),
+        "{tree}"
+    );
+    assert!(tree.contains("With this rule 200 bytes."), "{tree}");
+    assert_eq!(count(&w, "onboard preview --rules R1"), 2);
+    assert!(ran(&w, "onboard preview --rules R1,R2"));
+    assert!(names(&rt).contains("rules for R1"));
+
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Dismiss));
+    decided(&mut rt, 2);
+    size_is(&mut rt, 100, 200);
+    assert!(ran(&w, "onboard preview --rules R1,R3"));
+
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(&mut rt, 3);
+    wait_for(
+        &mut rt,
+        "the last block",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.size.kept == Some(200)),
+    );
+    assert!(ran(&w, "onboard preview --rules R1,R3"));
+    frame(&mut rt);
+    assert!(names(&rt).contains("Start block size, 200 of 2\u{202f}000 bytes"));
+    assert!(!names(&rt).contains("With this rule"));
+}
+
+#[test]
+fn the_size_only_reads_what_the_engine_said_and_a_failed_preview_hides_it() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    size_is(&mut rt, 0, 100);
+    w.put(
+        "preview.json",
+        "{\"event\":\"preview\",\"rules\":[],\"text\":\"\"}\n",
+    );
+    let bin = w.user.join(".local/bin/cyber");
+    let script = fs::read_to_string(&bin).unwrap().replace(
+        "echo \"{\\\"event\\\":\\\"preview\\\",\\\"budget\\\":2000",
+        "exit 3; echo \"{\\\"event\\\":\\\"preview\\\",\\\"budget\\\":2000",
+    );
+    assert!(script.contains("exit 3; echo"));
+    fs::write(&bin, script).unwrap();
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(&mut rt, 1);
+    wait_for(
+        &mut rt,
+        "the size to go",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.size.kept.is_none()),
+    );
+    frame(&mut rt);
+    assert!(!names(&rt).contains("Start block size"));
+}
+
+#[test]
+fn keep_the_other_n_lists_every_title_and_keeps_through_keep_in_turn() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(has_name(&rt, "Keep the other 3"), "{}", names(&rt));
+    assert!(rt.state.welcome_keep_rest());
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Keep 3 rules: Use pnpm, Small diffs, No mocks"),
+        "{tree}"
+    );
+    assert!(has_name(&rt, "Keep 3"));
+    assert!(has_name(&rt, "Cancel"));
+    assert!(
+        rt.find("welcome/keep/rest").is_none(),
+        "the action gives way to the line"
+    );
+    assert!(disabled(&rt, "Review hooks"));
+    assert!(!w.args().iter().any(|a| a.starts_with("onboard keep R")));
+    assert!(rt.state.welcome_keep_rest_go());
+    wait_for(
+        &mut rt,
+        "all three",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.kept == 3 && w.keep.rest.is_none() && w.keep.deciding.is_none()),
+    );
+    let args = w.args();
+    let at = |id: &str| position(&args, &format!("onboard keep {id} --keep")).unwrap();
+    assert!(at("R1") < at("R2") && at("R2") < at("R3"), "{args:?}");
+    for id in ["R1", "R2", "R3"] {
+        assert_eq!(count(&w, &format!("onboard keep {id} --keep")), 1);
+    }
+    assert!(!args.iter().any(|a| a.contains("--dismiss")));
+    assert!(waiting_ids(&rt).is_empty());
+    size_is_kept(&mut rt, 300);
+    frame(&mut rt);
+    assert!(names(&rt).contains("Start block size, 300 of 2\u{202f}000 bytes"));
+    assert!(ran(&w, "onboard preview --rules R1,R2,R3"));
+}
+
+fn size_is_kept(rt: &mut Runtime<State>, kept: u64) {
+    wait_for(
+        rt,
+        "the block size",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.size.kept == Some(kept)),
+    );
+}
+
+#[test]
+fn cancel_and_escape_close_the_keep_line_and_run_nothing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.state.welcome_keep_rest());
+    frame(&mut rt);
+    click(&mut rt, "welcome/keep/rest/cancel");
+    assert_eq!(rest_phase(&rt), None);
+    assert!(rt.find("welcome/keep/rest-line").is_none());
+    assert!(rt.find("welcome/keep/rest").is_some());
+
+    assert!(rt.state.welcome_keep_rest());
+    frame(&mut rt);
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert!(
+        rest_phase(&rt).is_some(),
+        "return presses nothing under the line"
+    );
+    assert_eq!(step(&rt.state), Some(Step::Keep));
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(rest_phase(&rt), None);
+    assert_eq!(
+        step(&rt.state),
+        Some(Step::Keep),
+        "esc closes the line before it goes back"
+    );
+    assert!(!w.args().iter().any(|a| a.starts_with("onboard keep R")));
+    assert!(!ran(&w, "onboard keep --leave"));
+}
+
+#[test]
+fn a_failure_in_the_middle_stops_names_what_was_kept_and_try_again_goes_on_from_there() {
+    let w = world();
+    w.put("fail-R2", "");
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.state.welcome_keep_rest());
+    assert!(rt.state.welcome_keep_rest_go());
+    wait_for(&mut rt, "the stop", |s| {
+        matches!(&s.welcome, Slot::Open(w)
+            if matches!(w.keep.rest.as_ref().map(|r| &r.phase), Some(cyber_app::welcome::Rest::Stopped(_)))
+                && w.keep.deciding.is_none())
+    });
+    frame(&mut rt);
+    let args = w.args();
+    assert!(ran(&w, "onboard keep R1 --keep"));
+    assert!(ran(&w, "onboard keep R2 --keep"));
+    assert!(!ran(&w, "onboard keep R3 --keep"), "{args:?}");
+    assert_eq!(waiting_ids(&rt), ["R2", "R3"]);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Kept Use pnpm. Stopped at Small diffs: the note is being written by another Cyber. Still waiting: No mocks."),
+        "{tree}"
+    );
+    assert!(has_name(&rt, "Try again"));
+    assert!(!has_name(&rt, "Keep 2"));
+    assert!(disabled(&rt, "Review hooks"));
+
+    fs::remove_file(w.fake().join("fail-R2")).unwrap();
+    click(&mut rt, "welcome/keep/rest/retry");
+    wait_for(
+        &mut rt,
+        "the rest",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.kept == 3 && w.keep.rest.is_none() && w.keep.deciding.is_none()),
+    );
+    assert_eq!(count(&w, "onboard keep R1 --keep"), 1);
+    assert_eq!(count(&w, "onboard keep R2 --keep"), 2);
+    assert_eq!(count(&w, "onboard keep R3 --keep"), 1);
+    assert!(waiting_ids(&rt).is_empty());
+}
+
+#[test]
+fn a_failed_first_keep_says_nothing_was_kept_and_cancel_leaves_the_rest_waiting() {
+    let w = world();
+    w.put("fail-R1", "");
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.state.welcome_keep_rest());
+    assert!(rt.state.welcome_keep_rest_go());
+    wait_for(&mut rt, "the stop", |s| {
+        matches!(&s.welcome, Slot::Open(w)
+            if matches!(w.keep.rest.as_ref().map(|r| &r.phase), Some(cyber_app::welcome::Rest::Stopped(_)))
+                && w.keep.deciding.is_none())
+    });
+    frame(&mut rt);
+    assert!(
+        names(&rt).contains("Nothing was kept. Stopped at Use pnpm: the note is being written by another Cyber. Still waiting: Small diffs, No mocks."),
+        "{}",
+        names(&rt)
+    );
+    assert!(rt.state.welcome_keep_rest_cancel());
+    assert_eq!(waiting_ids(&rt), ["R1", "R2", "R3"]);
+    assert_eq!(count(&w, "onboard keep R1 --keep"), 1);
+    assert!(!ran(&w, "onboard keep R2 --keep"));
+}
+
+#[test]
+fn keep_the_other_n_shows_only_with_two_waiting_and_not_while_a_rule_is_being_edited() {
+    let w = world();
+    let one = serde_json::json!({
+        "event": "queue",
+        "waiting": [{"id": "R1", "title": "Use pnpm", "rule": "Use pnpm, never npm.", "scope": "machine", "sessions": 3, "reviewer": null, "evidence": []}]
+    });
+    w.put("queue.json", &format!("{one}\n"));
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.find("welcome/keep/rest").is_none());
+    assert!(!rt.state.welcome_keep_rest());
+
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.state.welcome_edit());
+    assert!(!rt.state.welcome_keep_rest());
+    assert!(rt.state.welcome_close_edit());
+    assert!(rt.state.welcome_keep_rest());
+    assert!(
+        !rt.state.welcome_edit(),
+        "the card is held while the line is up"
+    );
+    assert!(!rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    assert!(!rt.state.welcome_primary());
+}
+
+#[test]
+fn under_an_agent_keep_the_other_n_is_refused_and_the_size_still_reads() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    at_keep(&w, &mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Keep the other 3"));
+    assert!(!rt.state.welcome_keep_rest());
+    assert!(!rt.state.welcome_keep_rest_go());
+    click(&mut rt, "welcome/keep/rest");
+    assert_eq!(rest_phase(&rt), None);
+    size_is(&mut rt, 0, 100);
+    assert!(
+        !w.args().iter().any(|a| a.starts_with("onboard keep R")),
+        "{:?}",
+        w.args()
+    );
+    assert!(ran(&w, "onboard preview --rules R1"));
+}
+
+#[test]
+fn hooks_shows_each_files_entries_and_none_for_an_unchanged_file() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    assert!(rt.find("welcome/hooks/0/file/0/adds").is_some());
+    assert!(rt.find("welcome/hooks/0/file/0/takes").is_none());
+    assert!(
+        rt.find("welcome/hooks/0/file/1/adds").is_none()
+            && rt.find("welcome/hooks/0/file/1/takes").is_none(),
+        "an unchanged file lists no entries"
+    );
+    assert!(rt.find("welcome/hooks/1/file/0/adds").is_some());
+    assert!(rt.find("welcome/hooks/1/file/0/takes").is_some());
+    let tree = names(&rt);
+    assert!(tree.contains("Adds or replaces:"), "{tree}");
+    assert!(
+        tree.contains("/sample/cyber hook UserPromptSubmit"),
+        "{tree}"
+    );
+    assert!(tree.contains("/sample/cyber hook SessionEnd"), "{tree}");
+    assert!(tree.contains("Takes out:"), "{tree}");
+}
+
+#[test]
+fn hooks_counts_the_entries_of_the_ticked_agents_from_the_plan() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("Two entries change.")
+    );
+    assert!(rt.state.welcome_toggle_agent(1));
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("Four entries change.")
+    );
+    assert!(rt.state.welcome_toggle_agent(0));
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("Two entries change.")
+    );
+    assert!(rt.state.welcome_toggle_agent(1));
+    frame(&mut rt);
+    assert_eq!(name_of(&rt, "welcome/headline/then"), None);
+}
+
+#[test]
+fn hooks_with_every_file_unchanged_says_nothing_changes() {
+    let w = world();
+    let plan = serde_json::json!({
+        "event": "plan",
+        "agents": [{"agent": "claude-code", "default": true, "sessions": 6, "removes": [],
+            "files": [{"change": "unchanged", "file": "/sample/claude-a/settings.json", "profile": "default", "lines": null, "removes": null}]}]
+    });
+    w.put("plan.json", &format!("{plan}\n"));
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("Nothing changes.")
+    );
+    assert!(rt.find("welcome/hooks/0/file/0/adds").is_none());
+}
+
+#[test]
+fn an_engine_at_contract_four_is_too_old_for_the_app() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    let mut rt = runtime(&w);
+    let four = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.1.0","contract":4}}"#;
+    landed_on_install(&w, &mut rt, four);
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert!(has_name(&rt, "Cyber needs an update."));
+
+    let w = world();
+    let mut rt = runtime(&w);
+    let five = format!(
+        r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{{"version":"1.1.0","contract":{}}}}}"#,
+        cyber_app::onboard::ONBOARD_CONTRACT
+    );
+    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 5);
+    open_at(&w, &mut rt, &five);
+    assert_eq!(check_of(&rt.state), Some(Check::Fine));
+}
+
+#[test]
+fn keeps_line_sits_just_over_the_fixed_footer_and_nothing_in_it_overflows() {
+    let line: [(&str, Scene); 2] = [
+        ("keep-rest", cyber_app::scenes::welcome_keep_rest),
+        ("keep-stopped", cyber_app::scenes::welcome_keep_stopped),
+    ];
+    for size in SIZES {
+        for (name, build) in line {
+            let rt = scene_at(build, size);
+            let foot = rect(&rt, "welcome/foot").unwrap();
+            assert_eq!(foot, [0.0, size.1 - 72.0, size.0, 72.0], "{name} {size:?}");
+            let over = rect(&rt, "welcome/keep/rest-line").unwrap();
+            assert_eq!(over[0], 0.0, "{name} {size:?}");
+            assert_eq!(over[2], size.0, "{name} {size:?}");
+            assert!(
+                (over[1] + over[3] - foot[1]).abs() < 0.5,
+                "{name} {size:?}: the line ends where the footer starts"
+            );
+            let frame = rect(&rt, "welcome/frame").unwrap();
+            assert!(frame[1] + frame[3] <= over[1] + 0.5, "{name} {size:?}");
+            let tree = rt.accessibility_json();
+            let mut seen = Vec::new();
+            reach(&node(&tree, "welcome/keep/rest-line").unwrap(), &mut seen);
+            for (key, b) in seen {
+                assert!(
+                    b[0] >= over[0] && b[0] + b[2] <= over[0] + over[2] + 0.5,
+                    "{name} {size:?}: {key} leaves the line"
+                );
+                assert!(
+                    b[1] >= over[1] - 0.5 && b[1] + b[3] <= over[1] + over[3] + 0.5,
+                    "{name} {size:?}: {key} leaves the line's height"
+                );
+            }
+            let primary = rect(&rt, "welcome/primary").unwrap();
+            assert!(primary[1] >= foot[1], "{name} {size:?}");
+        }
+    }
+}
+
+#[test]
+fn keeps_scenes_show_the_queue_chips_and_the_block_size_inside_the_evidence_panel() {
+    for size in SIZES {
+        for build in [
+            cyber_app::scenes::welcome_keep as Scene,
+            cyber_app::scenes::welcome_keep_rest,
+            cyber_app::scenes::welcome_keep_stopped,
+        ] {
+            let rt = scene_at(build, size);
+            let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+            let tree = rt.accessibility_json();
+            for key in ["welcome/keep/queue", "welcome/block/meter"] {
+                let b = rect(&rt, key).unwrap_or_else(|| panic!("{key} at {size:?}"));
+                assert!(
+                    b[0] >= panel[0] && b[0] + b[2] <= panel[0] + panel[2] + 0.5,
+                    "{key} at {size:?} stays in the panel"
+                );
+            }
+            assert!(names_of_tree(&tree).contains("of 2\u{202f}000 bytes"));
+        }
+    }
+}
+
+fn names_of_tree(tree: &Value) -> String {
+    tree.to_string()
+}
+
+#[test]
+fn hooks_entries_wrap_inside_the_evidence_panel_at_the_least_size() {
+    for size in SIZES {
+        let rt = scene_at(cyber_app::scenes::welcome_deliver, size);
+        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+        let tree = rt.accessibility_json();
+        let mut seen = Vec::new();
+        reach(&node(&tree, "welcome/hooks").unwrap(), &mut seen);
+        let entries: Vec<_> = seen
+            .iter()
+            .filter(|(k, _)| k.ends_with("/adds") || k.ends_with("/takes"))
+            .collect();
+        assert_eq!(entries.len(), 4, "{size:?}: {entries:?}");
+        for (key, b) in entries {
+            assert!(
+                b[0] >= panel[0] && b[0] + b[2] <= panel[0] + panel[2] + 0.5,
+                "{key} at {size:?} stays in the panel"
+            );
+        }
+        assert_eq!(
+            name_of(&rt, "welcome/headline/then").as_deref(),
+            Some("Seven entries change.")
+        );
+    }
+}
+
+#[test]
+fn a_long_queue_shows_four_chips_and_the_count_of_the_rest_inside_the_panel() {
+    let w = world();
+    let long = "A rule whose title goes on and on past any chip's width";
+    let drafts: Vec<Value> = (1..=6)
+        .map(|n| {
+            serde_json::json!({"id": format!("R{n}"), "title": format!("{long} {n}"), "rule": "Do it.", "scope": "machine", "sessions": 2, "reviewer": null, "evidence": []})
+        })
+        .collect();
+    w.put(
+        "queue.json",
+        &format!(
+            "{}\n",
+            serde_json::json!({"event": "queue", "waiting": drafts})
+        ),
+    );
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+    let queue = rect(&rt, "welcome/keep/queue").unwrap();
+    assert!(
+        queue[0] + queue[2] <= panel[0] + panel[2] + 0.5,
+        "{queue:?} {panel:?}"
+    );
+    for n in 1..=4 {
+        assert!(
+            rt.find(&format!("welcome/keep/queue/R{n}")).is_some(),
+            "R{n}"
+        );
+    }
+    assert!(rt.find("welcome/keep/queue/R5").is_none());
+    assert_eq!(
+        name_of(&rt, "welcome/keep/queue/more").as_deref(),
+        Some("+2")
+    );
+    assert!(has_name(&rt, "Keep the other 6"));
 }

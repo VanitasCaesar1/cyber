@@ -250,6 +250,7 @@ pub mod space {
     pub const FACT_LABEL: f32 = 112.0;
     pub const SWITCH_ROW: f32 = 30.0;
     pub const PILL_H: f32 = 22.0;
+    pub const QUEUE_CHIP_MAX: f32 = 160.0;
     pub const COUNT_H: f32 = 18.0;
     pub const COUNT_SMALL_H: f32 = 16.0;
     pub const BAR_H: f32 = 6.0;
