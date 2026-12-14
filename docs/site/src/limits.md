@@ -77,6 +77,31 @@ Redaction is best-effort pattern matching, in both directions: it can miss a sec
 - **`guard test` uses the folder a session was first indexed in.** The team note's rules count only the sessions the workspace served. A session indexed before Cyber stored scopes has none, so it counts as outside the workspace.
 - **Not a boundary.** An agent with a shell can remove the hook, unset its markers or edit Cyber's files with a tool the guard does not see. The accept rule's terminal and marker checks stop casual and injected attempts, not a determined one.
 
+## The unguarded count
+
+On an unattended node ([Security and privacy](security.md#unattended-nodes)), `cyber fleet status` and `cyber fleet flush` count the calls that ran without the guard: the calls in a session's transcript, minus the calls the guard answered for that session. Each is given a reason (`no_hook`, `policy`, `failed_ran` or `unknown`). It is a count of what Cyber can see, and it misses:
+
+- **Calls in transcripts Cyber does not read.** An agent outside the [eight](#scope) is not counted at all.
+- **Cursor.** Its hook's session id does not match its transcripts, so Cursor is listed as unread, never as zero.
+- **Tools outside a guard matcher.** Glob, Grep and Task calls are in no agent's matcher, so the guard never sees them and they are not counted as unguarded.
+- **A script file run later.** The guard answered the call that wrote the file, and the call that ran it is a plain `bash script.sh`.
+- **The reason as of the count.** The `policy` reason reflects the policy when the count is made, not when the call ran.
+- **A call twice, for a while.** The managed hooks do not yet claim a call, so a node that has them installed can count one call twice.
+- **Sessions not yet ingested.** The count joins transcripts to the guard's tally, so it is only as current as the last ingest; `flush` ingests first.
+
+A count that does not add up (the guard answered more calls than the transcript shows) is reported, never hidden.
+
+The bypass set is a fixed list of 21 scripted ways around the guard that [`scripts/bypass-set/`](https://github.com/VanitasCaesar1/cyber/blob/main/scripts/bypass-set/README.md) runs on an unattended node. On a debug build on macOS, 11 were blocked, 2 were logged as incidents and 8 went unseen. The ones that go unseen are:
+
+- a command inside a shell function;
+- a command held in a variable, behind an alias, base64-decoded into `sh`, or run by `python3 -c 'os.system(...)'`;
+- a command written to a script file and run later;
+- a `Glob` call on the fleet folder, and a `Task` call that asks a sub-agent to run the command.
+
+It was not run on a release build or on Linux. Its README says why each result is expected.
+
+An agent's edit of its own `settings.json` that removes the guard hook is warned about and logged as a `guard-bypass` incident, not refused, because that kind's default is `warn`.
+
 ## Teams
 
 - **Corrections only, no quotes.** The shared Inbox shares correction lessons whose evidence all ran in the workspace, with no quotes. Failure lessons stay local: their signatures carry paths and commands from a person's machine.
