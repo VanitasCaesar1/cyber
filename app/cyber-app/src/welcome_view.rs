@@ -1,5 +1,6 @@
 use rune::{
-    Align, AnimExt, Curve, Easing, El, ScrollSpec, Transition, Tx, col, el, row, text, text_input,
+    Align, AnimExt, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text,
+    text_input,
 };
 
 use crate::State;
@@ -17,6 +18,7 @@ use crate::welcome::{
     CAPSULE, Check, How, Moving, PlanState, Probe, ReadState, Step, Verdict, Welcome,
     counting_sentence, first_line,
 };
+use crate::welcome_name::STILL;
 
 const SIDE_BY_SIDE: f32 = 640.0;
 const CLOCK_SENTENCE: &str = crate::settings_edit::CLOCK_SENTENCE;
@@ -272,7 +274,7 @@ fn words(w: &Welcome) -> Words {
     }
     match w.step {
         Step::Hello => Words {
-            headline: "Teach your agents.".to_owned(),
+            headline: "Correct an agent once.".to_owned(),
             sentence: "Cyber reads your coding agent sessions on this Mac and turns what you keep correcting into rules. Nothing leaves this Mac until you press Draft rules.".to_owned(),
             primary: "Set up Cyber",
             leave: Some("Skip setup"),
@@ -833,7 +835,7 @@ fn second_line(w: &Welcome) -> Option<String> {
             .map(|d| format!("{}.", plural_sessions(d.sessions(&w.ticks))));
     }
     match w.step {
-        Step::Hello => Some("Correct each one once.".to_owned()),
+        Step::Hello => Some(STILL.to_owned()),
         Step::Install => {
             if w.moved {
                 return None;
@@ -940,7 +942,9 @@ fn headline(t: &Tokens, w: &Welcome, first: &str, wide: bool, reduced: bool) -> 
                 .wrap()
                 .a11y_hidden(),
         );
-    if let Some(line) = second_line(w) {
+    if w.step == Step::Hello && !reduced {
+        lines = lines.child(typed_name(t, w, style));
+    } else if let Some(line) = second_line(w) {
         lines = lines.child(
             text(line)
                 .key("welcome/headline/then")
@@ -950,6 +954,42 @@ fn headline(t: &Tokens, w: &Welcome, first: &str, wide: bool, reduced: bool) -> 
         );
     }
     arriving(w, 0, reduced, lines)
+}
+
+fn typed_name(t: &Tokens, w: &Welcome, style: TextStyle) -> El {
+    let caret = el()
+        .key("welcome/headline/caret")
+        .w(space::CARET_W)
+        .h(style.size * ty::CARET_HEIGHT)
+        .fill(if w.name.typing() { t.text } else { CLEAR })
+        .a11y_hidden();
+    col()
+        .key("welcome/headline/then")
+        .role("group")
+        .label(STILL.to_owned())
+        .w_full()
+        .child(
+            row()
+                .key("welcome/headline/name")
+                .h(style.line_height)
+                .gap(space::CARET_GAP)
+                .center_y()
+                .child(
+                    text(w.name.shown().to_owned())
+                        .font(style)
+                        .color(t.muted)
+                        .nowrap()
+                        .a11y_hidden(),
+                )
+                .child(caret),
+        )
+        .child(
+            text("remembers.".to_owned())
+                .font(style)
+                .color(t.muted)
+                .nowrap()
+                .a11y_hidden(),
+        )
 }
 
 fn words_column(t: &Tokens, w: &Welcome, width: f32, wide: bool, reduced: bool) -> El {

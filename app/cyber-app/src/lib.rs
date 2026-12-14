@@ -25,6 +25,7 @@ pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
 pub mod welcome;
+pub mod welcome_name;
 pub mod welcome_view;
 pub mod words;
 pub mod zoom;
@@ -38,6 +39,7 @@ use crate::prefs::Preferences as _;
 use cyber_core::hooks::AgentDirs;
 use rune::{
     App, AppSpec, Cx, El, Key, KeyEvent, Latest, MenuItem, TextEdit, Titlebar, Tx, WakeKey, Waker,
+    WindowEvent,
 };
 use time::OffsetDateTime;
 
@@ -155,6 +157,7 @@ pub struct State {
     pub copied: Option<(String, Instant)>,
     pub copy_home: rune_kit::CopyButtonState,
     pub paused: bool,
+    pub window_key: bool,
     pub skeleton: bool,
     pub next_reload: f64,
     pub reread: bool,
@@ -226,6 +229,7 @@ impl Default for State {
             copied: None,
             copy_home: rune_kit::CopyButtonState::new(),
             paused: false,
+            window_key: true,
             skeleton: false,
             next_reload: RELOAD_SECS,
             reread: false,
@@ -1277,7 +1281,16 @@ pub fn run() {
         .scheme();
     let mut app = App::new(spec)
         .titlebar(Titlebar::new(shell::TOP_BAR))
-        .color_scheme(scheme);
+        .color_scheme(scheme)
+        .on_window_event(|s: &mut State, ev: &WindowEvent, tx: &mut Tx| {
+            if let WindowEvent::Focused(on) = ev {
+                s.window_key = *on;
+                if *on {
+                    tx.wake_after_key(WAKE_WELCOME, Duration::ZERO);
+                }
+            }
+            false
+        });
     for item in menu_for(prefs::Defaults.zoom()) {
         app = app.menu_item(item);
     }

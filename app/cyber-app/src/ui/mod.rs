@@ -55,6 +55,7 @@ pub mod ty {
         features: "'tnum' 1",
         ..TextStyle::new(22.0, 600.0).tracking(-0.4).lh(26.0)
     };
+    pub const CARET_HEIGHT: f32 = 0.78;
     pub const LEDE: TextStyle = TextStyle::new(14.0, 400.0).lh(22.0);
     pub const HEADER: TextStyle = TextStyle::new(12.0, 500.0).tracking(0.8);
 }

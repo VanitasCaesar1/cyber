@@ -199,6 +199,9 @@ for theme in dark light; do
     welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
   done
+  # Hello's name is taken mid-typing above; under Reduce Motion it is the still sentence, with no caret.
+  render welcome-hello "$theme" "welcome-hello-still-$theme" "$empty/home" "$empty" --at 1 --prefer reduce-motion
+  render welcome-hello "$theme" "welcome-hello-still-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1 --prefer reduce-motion
   # The Loadout over the chips made above; its first-use block with no chips folder and with an
   # empty one; its skeleton; and the sheet that turns chips on.
   render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
@@ -259,9 +262,9 @@ done
 # were not yet taken at the least size (Hello, Install, Detect, Draft, Schedule) 10, and the two
 # Install screens for an engine too old and an engine that did not start, each at both sizes, 4,
 # and the two Install screens for an older Homebrew engine and an app run from Downloads, each at
-# both sizes in both appearances, 8.
+# both sizes in both appearances, 8, and Hello's Reduce Motion still at both sizes, 2.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

@@ -121,6 +121,28 @@ def welcome_frame(png, tree, size, scale):
     return problems
 
 
+STILL = "Your agents remember."
+
+
+def hello_name(png, tree):
+    """Hello's second line reads as the still sentence in every render. Under Reduce Motion it is that
+    sentence drawn still; otherwise it is the typed name and its caret, drawn over the same line."""
+    problems = []
+    root = tree.get("accessibility", {})
+    drawn = keys(tree)
+    still = "-still-" in png.name
+    first = find(root, "welcome/headline")
+    then = find(root, "welcome/headline/then")
+    if not first or first.get("name") != "Correct an agent once.":
+        problems.append(f"{png.name}: Hello's headline is not 'Correct an agent once.'")
+    if not then or then.get("name") != STILL:
+        problems.append(f"{png.name}: Hello's second line does not read '{STILL}'")
+    for key in ("welcome/headline/name", "welcome/headline/caret"):
+        if (key in drawn) == still:
+            problems.append(f"{png.name}: {key} is {'drawn' if still else 'missing'}")
+    return problems
+
+
 def main():
     out, scale, expected = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
     problems = []
@@ -165,6 +187,8 @@ def main():
             if kind:
                 needs += tuple(f'"{w}"' for w in engine[kind])
             problems += welcome_frame(png, tree, want, scale)
+            if png.name.startswith("welcome-hello"):
+                problems += hello_name(png, tree)
         elif png.name.startswith("search"):
             needs = ('"Search"',)
         elif png.name.startswith("home-checks"):
