@@ -751,8 +751,38 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
     real
 }
 
+pub(crate) fn managed_file(path: &Path) -> Option<&'static str> {
+    use crate::fleet::managed::{Paths, NODE_MAP};
+    static MANAGED: std::sync::LazyLock<(PathBuf, [PathBuf; 4])> = std::sync::LazyLock::new(|| {
+        let linux = Paths::under_for(Path::new("/"), false);
+        let macos = Paths::under_for(Path::new("/"), true);
+        let rel = |p: &Path| p.strip_prefix("/").unwrap_or(p).to_path_buf();
+        let root = Path::new(NODE_MAP)
+            .parent()
+            .unwrap_or(Path::new("/opt/cyber"));
+        (
+            rel(root),
+            [
+                rel(&linux.codex_hooks),
+                rel(&linux.codex_pin),
+                rel(&linux.drop_in),
+                rel(&macos.drop_in),
+            ],
+        )
+    });
+    let rel = path
+        .strip_prefix("/private")
+        .or_else(|_| path.strip_prefix("/"))
+        .ok()?;
+    let (root, files) = &*MANAGED;
+    (rel.starts_with(root) || files.iter().any(|f| rel == f)).then_some("a managed fleet file")
+}
+
 fn guard_file(path: &str, real: &Real, home_moved: bool) -> Option<(&'static str, bool)> {
     let abs = real.place(path, home_moved)?;
+    if let Some(place) = managed_file(&abs) {
+        return Some((place, false));
+    }
     let state = |rest: &str| {
         rest == "config.toml"
             || rest == "bin-path"
