@@ -88,7 +88,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
     if matches!(
         key.as_str(),
-        "chip_defaults" | "loadout_defaults" | "scorecard_holdout"
+        "chip_defaults" | "loadout_defaults" | "scorecard_holdout" | "remember_keep"
     ) && yes
     {
         let what = match &op {

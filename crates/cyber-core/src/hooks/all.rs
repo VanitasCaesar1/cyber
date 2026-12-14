@@ -204,6 +204,10 @@ impl HookRecord {
         })
     }
 
+    pub fn is_on(&self, agent: RowAgent) -> bool {
+        self.has_on(agent)
+    }
+
     fn has_on(&self, agent: RowAgent) -> bool {
         self.rows
             .iter()

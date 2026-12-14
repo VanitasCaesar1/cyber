@@ -48,6 +48,14 @@ pub enum Command {
         )]
         rules: bool,
     },
+    #[command(
+        about = "Rules agents sent through cyber remember in the last 14 days: kept, waiting, refused"
+    )]
+    Remember {
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
     #[command(about = "Chips sessions had, and how they came: named, default, asked, restored")]
     Chips {
         #[arg(help = "Days to count, ending now")]
@@ -103,6 +111,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             json, rules: true, ..
         } => rules_command(json),
         Command::Repeats { weeks, json, .. } => repeats_command(weeks, json),
+        Command::Remember { json } => remember_command(json),
         Command::Chips { days, json } => chips_command(days, json),
         Command::Skills { days, json } => skills_command(days, json),
         Command::Scorecard {
@@ -403,6 +412,35 @@ fn skills_command(days: u32, json: bool) -> Result<ExitCode> {
     }
     println!();
     println!("agent: the agent chose the skill; you: you typed it. Codex has no load marker of its own, so its counts are a floor.");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn remember_command(json: bool) -> Result<ExitCode> {
+    let cfg = Config::load()?;
+    let counts = cyber_core::lessons::remember::counts(&cfg.home, OffsetDateTime::now_utc());
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "days": cyber_core::lessons::remember::STATS_DAYS,
+                "kept": counts.kept,
+                "waiting": counts.waiting,
+                "refused": counts.refused,
+            })
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "cyber remember over the last {} days",
+        cyber_core::lessons::remember::STATS_DAYS
+    );
+    println!("kept     {}", counts.kept);
+    println!("waiting  {}", counts.waiting);
+    println!("refused  {}", counts.refused);
+    if !cfg.remember.remember_keep {
+        println!();
+        println!("remember_keep is off, so every rule waits for you; `cyber config set remember_keep on` turns it on");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

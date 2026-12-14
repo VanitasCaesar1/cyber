@@ -242,7 +242,10 @@ fn hooks_print_context_and_never_fail_the_session() {
     let printed = stdout(&out);
     assert_eq!(
         printed,
-        format!("# Start here\n\nRead the protocol first.\n\nsession: h1 claude-code {started}\n")
+        format!(
+            "# Start here\n\nRead the protocol first.\n\nsession: h1 claude-code {started}\n\n{}\n",
+            cyber_core::context::REMEMBER_LINE
+        )
     );
     assert_eq!(record["context_bytes_at_start"], printed.len());
     assert_eq!(record["derived"], false);
@@ -1206,7 +1209,10 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
         &run(&elsewhere, &input(&elsewhere)),
         "outside the workspace",
     );
-    let block = "# Start here\n\nRead the protocol first.\n";
+    let block = format!(
+        "# Start here\n\nRead the protocol first.\n\n{}\n",
+        cyber_core::context::REMEMBER_LINE
+    );
     let ws = cyber.workspace.clone();
     let sub = ws.join("app/src");
     fs::create_dir_all(&sub).unwrap();
@@ -1542,8 +1548,9 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         assert_eq!(line["why"], "hooked-elsewhere", "{line}");
     }
 
+    let budget = (140 + cyber_core::context::REMEMBER_LINE.len() + 1).to_string();
     let out = cyber.run(
-        &["config", "set", "rules_budget_bytes", "140", "--yes"],
+        &["config", "set", "rules_budget_bytes", &budget, "--yes"],
         None,
     );
     assert!(out.status.success(), "{}", stderr(&out));

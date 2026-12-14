@@ -574,6 +574,7 @@ pub fn sweep(home: &Path, now: SystemTime) {
     crate::chips::sweep(home, now);
     crate::skills::sweep(home, now);
     crate::person_log::sweep(home, now);
+    crate::lessons::remember::sweep_log(home, OffsetDateTime::from(now));
     sweep_claims(&claims_dir(home), now);
     crate::guard::prune_counts(home);
     for ((y, m), path) in months(home) {

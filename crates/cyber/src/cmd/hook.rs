@@ -886,7 +886,11 @@ impl Run<'_> {
         };
         let room = ChipOut::room(chip, printer, ws.budget_bytes);
         let view = lessons::rules_view(&self.cfg.home, true);
-        let (rules, held) = add_rules(self.cfg, &view, &ws, &mut compiled, room, guard);
+        let remember = tells_remember(tool);
+        let (rules, held) = add_rules(self.cfg, &view, &ws, &mut compiled, room, guard, remember);
+        if remember {
+            compiled.add_remember(room);
+        }
         if ask {
             add_ask(self.cfg, &view, &mut compiled, room);
         }
@@ -933,7 +937,7 @@ impl Run<'_> {
             return Ok(deliver(d, &text, raw));
         }
         let ws = load_workspace(self.cfg)?;
-        let text = required_block(self.cfg, &ws, guard, d)?;
+        let text = required_block(self.cfg, &ws, guard, true, d)?;
         Ok(deliver(d, &text, raw))
     }
 
@@ -1510,7 +1514,7 @@ impl Run<'_> {
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg)?;
-            required_block(self.cfg, &ws, &guard, d)?
+            required_block(self.cfg, &ws, &guard, false, d)?
         } else {
             machine_rules(self.cfg, &guard, d)
         };
@@ -1534,7 +1538,7 @@ impl Run<'_> {
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg)?;
-            required_block(self.cfg, &ws, &guard, d)?
+            required_block(self.cfg, &ws, &guard, false, d)?
         } else {
             machine_rules(self.cfg, &guard, d)
         };
@@ -1632,6 +1636,7 @@ fn required_block(
     cfg: &Config,
     ws: &Workspace,
     guard: &Guarded,
+    remember: bool,
     d: &mut Draft,
 ) -> Result<String, HookError> {
     let mut compiled = context::compile(
@@ -1644,7 +1649,18 @@ fn required_block(
         PartSelection::Required,
     )?;
     let view = lessons::rules_view(&cfg.home, true);
-    let (rules, held) = add_rules(cfg, &view, ws, &mut compiled, ws.budget_bytes, guard);
+    let (rules, held) = add_rules(
+        cfg,
+        &view,
+        ws,
+        &mut compiled,
+        ws.budget_bytes,
+        guard,
+        remember,
+    );
+    if remember {
+        compiled.add_remember(ws.budget_bytes);
+    }
     d.run.rules = ids(&rules);
     d.run.held = ids(&held);
     Ok(compiled.text())
@@ -1669,6 +1685,19 @@ fn ids(rules: &[ulid::Ulid]) -> Vec<String> {
     rules.iter().map(ToString::to_string).collect()
 }
 
+fn tells_remember(tool: Tool) -> bool {
+    matches!(tool, Tool::ClaudeCode | Tool::Codex)
+}
+
+fn rules_cap(cfg: &Config, remember: bool) -> usize {
+    let cap = cfg.remember.rules_budget();
+    if remember {
+        context::rules_cap_with_remember(cap)
+    } else {
+        cap
+    }
+}
+
 fn add_rules(
     cfg: &Config,
     view: &lessons::RulesView,
@@ -1676,12 +1705,13 @@ fn add_rules(
     compiled: &mut Compiled,
     budget: usize,
     guard: &Guarded,
+    remember: bool,
 ) -> (Vec<ulid::Ulid>, Vec<ulid::Ulid>) {
     let mut rules = view.rules(Some(ws));
     let held = guard.held(&cfg.home, &rules);
     rules.retain(|r| !held.contains(&r.id));
     let fleet = context::fleet_lessons(&cfg.home);
-    let given = compiled.add_rules_with(&rules, &fleet, true, cfg.remember.rules_budget(), budget);
+    let given = compiled.add_rules_with(&rules, &fleet, true, rules_cap(cfg, remember), budget);
     (given, held.into_iter().collect())
 }
 

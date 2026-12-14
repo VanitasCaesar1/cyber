@@ -403,6 +403,8 @@ fn self_protection_blocks_without_a_measurement() {
     assert!(blocked("cyber lessons share"));
     assert!(blocked("cyber lessons sources --on codex:AGENTS.md"));
     assert!(blocked("cyber config set auto_keep on --yes"));
+    assert!(blocked("cyber config set remember_keep off --yes"));
+    assert!(blocked("cyber config unset remember_keep --yes"));
     assert!(blocked("cyber config add memory_sources gemini:GEMINI.md"));
     assert!(blocked(
         "cyber config add chip_defaults profile:x=craft --yes"

@@ -660,7 +660,8 @@ pub fn apply_add(
     } = plan;
     let id = lesson.id;
     if lesson.status == Status::Pending {
-        lesson = super::keep_rule_by(cfg, ws, id, None, None, false, now, Keeper::Person)?.lesson;
+        lesson =
+            super::keep_rule_by(cfg, ws, id, None, None, false, now, Keeper::Person, None)?.lesson;
     }
     guard::append_machine_rule(&cfg.home, &table)?;
     if crate::fleet::marks::is_primary(&cfg.home) {

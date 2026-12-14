@@ -26,6 +26,7 @@ pub mod mcp;
 pub mod onboard;
 pub mod packs;
 pub mod recall;
+pub mod remember;
 pub mod revert;
 pub mod review;
 pub mod runners;

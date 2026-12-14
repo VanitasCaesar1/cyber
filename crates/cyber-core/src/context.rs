@@ -143,6 +143,41 @@ impl Compiled {
     }
 }
 
+pub const REMEMBER_LINE: &str = "If the person asks you to remember something, run: cyber remember --rule \"<the rule>\" --quote \"<their exact words>\"";
+
+pub fn rules_cap_with_remember(cap: usize) -> usize {
+    cap.saturating_sub(REMEMBER_LINE.len() + 1)
+}
+
+impl Compiled {
+    pub fn add_remember(&mut self, budget: usize) -> bool {
+        let line = REMEMBER_LINE;
+        match self.parts.iter().position(|(p, _)| *p == Part::Rules) {
+            Some(at) => {
+                if self.bytes + 1 + line.len() > budget {
+                    return false;
+                }
+                let text = &mut self.parts[at].1;
+                text.push('\n');
+                text.push_str(line);
+            }
+            None => {
+                if self.bytes + 2 + line.len() + 1 > budget {
+                    return false;
+                }
+                let at = self
+                    .parts
+                    .iter()
+                    .position(|(p, _)| *p > Part::Rules)
+                    .unwrap_or(self.parts.len());
+                self.parts.insert(at, (Part::Rules, line.to_owned()));
+            }
+        }
+        self.bytes = self.text().len();
+        true
+    }
+}
+
 pub const RULES_HEADING: &str = "rules (kept from your corrections; follow them):";
 
 pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Vec<ulid::Ulid>) {

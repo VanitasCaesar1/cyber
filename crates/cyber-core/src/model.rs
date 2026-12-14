@@ -55,6 +55,29 @@ pub fn run_role(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<ModelReply> {
+    run_chain(cfg, role, system_prompt, user_prompt, None)
+}
+
+pub const REMEMBER_REVIEW_SECS: u64 = 30;
+
+pub fn run_role_within(
+    cfg: &Config,
+    role: Role,
+    system_prompt: &str,
+    user_prompt: &str,
+    deadline: Duration,
+) -> Result<ModelReply> {
+    let end = std::time::Instant::now() + deadline;
+    run_chain(cfg, role, system_prompt, user_prompt, Some(end))
+}
+
+fn run_chain(
+    cfg: &Config,
+    role: Role,
+    system_prompt: &str,
+    user_prompt: &str,
+    end: Option<std::time::Instant>,
+) -> Result<ModelReply> {
     if stopped() {
         return Err(Error::Model(STOPPED.to_owned()));
     }
@@ -85,6 +108,23 @@ pub fn run_role(
                 continue;
             }
         }
+        let capped;
+        let runner: &Runner = match end {
+            Some(end) => {
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    return Err(Error::Model(format!(
+                        "no runner for the {} role answered in time",
+                        role.key()
+                    )));
+                }
+                let mut copy = (*runner).clone();
+                copy.timeout = copy.timeout.min(left);
+                capped = copy;
+                &capped
+            }
+            None => runner,
+        };
         match run_runner(cfg, runner, system_prompt, user_prompt) {
             Err(Error::ModelLimit(why)) if !last => {
                 skipped.get_or_insert_with(|| format!("{}: {why}", runner.name));
@@ -1005,6 +1045,50 @@ mod tests {
         );
         let err = run_role(&cfg, Role::Ask, "s", "u").unwrap_err().to_string();
         assert!(err.contains("Not logged in"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_deadline_caps_each_runner_and_the_whole_chain() {
+        let home = tempfile::tempdir().unwrap();
+        let _serial = crate::util::serial();
+        let table = |first: &str, second: &str| {
+            format!(
+                "[runners.first]\npreset = \"command\"\nargv = {}\nreply = \"stdout\"\ndata_domain = \"d\"\nallow_tools = true\nlimit_exit_codes = [7]\n\
+                 [runners.second]\npreset = \"command\"\nargv = {}\nreply = \"stdout\"\ndata_domain = \"d\"\nallow_tools = true\n\
+                 [roles]\ndefault = \"first\"\n[fallback]\nreview = [\"second\"]\n",
+                quoted(&["/bin/sh", "-c", first, "sh", "{system_prompt}"]),
+                quoted(&["/bin/sh", "-c", second, "sh", "{system_prompt}"]),
+            )
+        };
+        let limit = Duration::from_secs(2);
+
+        let cfg = runner_config(home.path(), &table("cat > /dev/null; echo fast", "echo x"));
+        let reply = run_role_within(&cfg, Role::Review, "s", "u", limit).unwrap();
+        assert_eq!(reply.text, "fast");
+
+        let cfg = runner_config(home.path(), &table("exec sleep 30", "echo x"));
+        let started = Instant::now();
+        let err = run_role_within(&cfg, Role::Review, "s", "u", limit).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(err.to_string().contains("did not exit within"), "{err}");
+
+        let cfg = runner_config(
+            home.path(),
+            &table("cat > /dev/null; sleep 1; exit 7", "exec sleep 30"),
+        );
+        let started = Instant::now();
+        let err = run_role_within(&cfg, Role::Review, "s", "u", limit).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the fallback runner ran past the deadline: {:?}",
+            started.elapsed()
+        );
+        assert!(err.to_string().contains("did not exit within"), "{err}");
     }
 
     #[test]

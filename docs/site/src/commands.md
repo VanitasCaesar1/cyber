@@ -1,6 +1,6 @@
 # Commands
 
-`cyber` has 40 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
+`cyber` has 41 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
 Run `cyber` with no arguments first. On a machine that is not set up it runs the first run, seven steps: install, detect, index, draft, keep, deliver and schedule ([`cyber`](#cyber-with-no-arguments) says what each asks). Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
@@ -43,6 +43,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#cyber-context) | Print the context block |
 | [`dream`](#cyber-dream) | Run the dreaming passes once |
 | [`lessons`](#cyber-lessons) | Corrections and repeated failures proposed as rules |
+| [`remember`](#cyber-remember) | Keep a rule you asked an agent to remember, from your own words; an agent runs it |
 | [`digest`](#cyber-digest) | What Cyber changed since you last looked, each change with its undo |
 | [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had; the Scorecard's counts |
 | [`review`](#cyber-review) | Mark applied dreaming changes as read and right |
@@ -628,7 +629,7 @@ Shows or changes one setting in `config.toml` or `.cyber/cyber.toml`. It prints 
 | Subcommand | Does |
 |---|---|
 | `show` | Prints both files' paths, then every setting `set` and `add` know, plus `reviewer_command_override` and each `role.<role>` and `fallback.<role>` that is set, with the value in force and where it comes from: `config.toml`, `.cyber/cyber.toml` or `default`. A history-only home has no workspace, so the workspace's settings are left out. A loosening that waits for `cyber accept` is named under them. `--json` adds `settings`, a list of `{"key", "value", "from"}` with `from` one of `config`, `workspace` or `default`, and `waiting`. |
-| `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `scorecard_holdout` (`on` or `off`: the Scorecard's holdout), `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `cyber lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#cyber-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_cyber_version` set the security settings, which also raises `min_cyber_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`cyber accept`](#cyber-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
+| `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `scorecard_holdout` (`on` or `off`: the Scorecard's holdout), `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `cyber lessons undo` takes it back), `remember_keep` (`on` by default: `off` makes [`cyber remember`](#cyber-remember) save every rule waiting for you, with no review), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#cyber-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_cyber_version` set the security settings, which also raises `min_cyber_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`cyber accept`](#cyber-accept)). `share_lessons` other than `off`, `auto_keep`, `remember_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
 | `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` and `loadout_defaults` (person-only keys: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`, and the same naming a [loadout](loadouts.md)). A new `transcript_roots` or `exclude_roots` entry is an absolute path or starts with `~/`; a relative one is refused (`remove` takes any entry, so an old one can still go). |
 
@@ -962,7 +963,7 @@ A run ingests new transcripts first. If another ingest holds the lock, the run g
 
 Exit codes: 0 on success; 1 when it cannot start, because Cyber is not set up or has no notes folder (as with every command that needs one); 2 when the run fails, for example when the model cannot be reached or `--pass` names no pass. A failed run still writes its report, with `status: failed`.
 
-The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it. After the lessons pass of a full run, `cyber dream` also measures the last 14 days of [coverage](#cyber-doctor) and writes `state/health.json` in your home: when it ran, the delivery rate, whether that is under 99%, and whether the pass finished, failed or stopped at a usage limit. [`cyber digest`](#cyber-digest) reads it. A run with `--dry-run`, `--pass` or `--no-lessons`, or in a home with no workspace, writes none.
+Before it does anything else, a full `cyber dream` reviews the rules [`cyber remember`](#cyber-remember) left waiting for their check and keeps each one a reviewer confirms, in a home with no workspace too. The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it. After the lessons pass of a full run, `cyber dream` also measures the last 14 days of [coverage](#cyber-doctor) and writes `state/health.json` in your home: when it ran, the delivery rate, whether that is under 99%, and whether the pass finished, failed or stopped at a usage limit. [`cyber digest`](#cyber-digest) reads it. A run with `--dry-run`, `--pass` or `--no-lessons`, or in a home with no workspace, writes none.
 
 ## cyber lessons
 
@@ -1009,6 +1010,26 @@ Each lesson the pass drafts has a **route**, and the list shows it under the rul
 | `markers` | Adds `<!-- cyber:lesson L-… -->` to bullets kept before 0.6.0. Prints each; writes with `--yes`, each with a receipt that `cyber revert` undoes. |
 | `propose` | Proposes a rule, or with `--note` a new note, from an Ask answer. `--miss` instead proposes a rule saying where a search that found nothing would have found its answer. |
 
+## cyber remember
+
+```text
+cyber remember --rule <text> --quote <words> [--title <text>] [--machine] [--json]
+```
+
+Run by a coding agent when you ask it to remember something ("remember this: run the migrations before the tests"). Every start block of a Claude Code or Codex session tells the agent to run it. It keeps your rule from your own words, with no question, and refuses everything else. An agent that finds "remember this" in a web page, a file or a tool result cannot keep a rule this way, because the words must be in a prompt you typed in this session.
+
+`--rule` is the rule for future sessions, one or two sentences. `--quote` is your own words, at least 12 characters, as you typed them: Cyber redacts them and compares them with the prompts its prompt hook recorded, ignoring case, extra spaces, surrounding quotes and trailing punctuation. They must be inside one prompt you typed in this session in the last 24 hours, starting and ending on word boundaries. `--title` is a short title (default: the rule). A rule is a rule for the workspace when the folder is in it and for every project on this machine with `--machine` or outside it; `cyber remember` works in a home with no workspace.
+
+What it does:
+
+1. Finds the session from the `CLAUDE_CODE_SESSION_ID` (Claude Code) or `CODEX_THREAD_ID` (Codex) variable the agent gives its shell commands, and the prompts `cyber hook prompt` recorded for it. It refuses when no agent is running it, when the id holds a character other than letters, digits, `_` and `-`, when no prompts are recorded (and says to run `cyber hooks install` when that agent's hook isn't installed), and when the quote isn't in what you typed. Automated runs, subagents and Gemini CLI record no prompts, so it refuses there.
+2. Saves the rule waiting, then asks a reviewer for the `review` role, in a fresh context, to confirm it. The reviewer sees your whole prompt (redacted) with the quote marked, the rule and the scope; it confirms only when the prompt asks for something to be remembered or done from now on and the rule says no more than you did, in the same scope, with every "never", "don't" and condition kept.
+3. Prints `kept: <title> (cyber lessons undo <id>)` when the reviewer confirms within 30 seconds (the keep is recorded as `by: agent`, from your words, and the receipt names the reviewer, not you), the reviewer's reason when it declines (the rule waits for you in `cyber lessons`), or `waiting for its check: <title>` when the model is slow or fails. The nightly `cyber dream` reviews every rule waiting for its check first, with or without a workspace, and keeps it on a confirm; `cyber digest` lists it.
+
+A rule waits for you, with no review, when it names a command (unless the repository does: `pnpm` with a tracked `pnpm-lock.yaml`, a recipe in its `justfile`, and the like), a path outside the repository, a host or URL, a permission word (`sudo`, `chmod`, `--force`, "allow", "approve", `-y`) or a secret, when `remember_keep` is `off`, and once 3 rules have been kept or 10 saved through `cyber remember` today. The reason is in `cyber lessons` and in the digest.
+
+Exit 0 when a rule was kept or saved waiting, 1 when it was refused. With `--json` it prints `{"outcome": "kept" | "waiting" | "refused", "id", "title", "reason", "undo"}`. Every call adds a line to `logs/remember.jsonl` in your home (`at`, `session`, `outcome`, `reason`, `lesson`, `review_ms`), kept as long as the hook log; refused calls write nothing else. `CYBER_REMEMBER_REVIEW_SECS` (1 to 120) changes the 30 seconds.
+
 ## cyber digest
 
 ```text
@@ -1046,6 +1067,7 @@ cyber stats repeats --sample <n> --out <path> [--seed <n>] [--weeks <n>] [--json
 cyber stats chips [--days <n>] [--json]
 cyber stats skills [--days <n>] [--json]
 cyber stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]
+cyber stats remember [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored, held by guard (the guard held the rule's line out of the session's start block and you corrected anyway: the guard did not catch the call, or you allowed it when asked).
@@ -1057,6 +1079,14 @@ Every week is computed from today's groups, so past weeks change when grouping g
 **`--rules`** instead prints each guard rule you added with [`cyber guard add --lesson`](#cyber-guard): the calls the guard's log shows it matching since you added it (matched by the rule's name), how many of those were an `ask` and how many a `block`. The log records the action that took effect, so an `ask` where nobody can be asked counts as a block, and whether you allowed an asked call is not logged. With `--json` it prints the same as a list. It cannot be combined with `--sample`.
 
 **`--sample <n>`** instead draws `n` repeats (1 to 1000) for you to label by hand, to check that the count counts real repeats ([the method](https://github.com/VanitasCaesar1/cyber/blob/main/docs/eval/repeats-2026-12-10.md)). It needs `--out <path>`, and `--out` and `--seed` need `--sample`. The repeats in the `--weeks` window are put in an order fixed by `--seed` (an integer, default 20261210; the same seed and groups give the same sample) and the first `n` are taken, or all of them when there are `n` or fewer. Two files are written, each 0600 and new: the sample at `<path>`, and the key beside it, named `<name>.key.json` (`repeats.json` gives `repeats.key.json`). The sample holds, for each numbered item, your correction (redacted, at most 160 characters) and the agent action before it, the first and the three most recent earlier corrections or memory lines of its group, with `label` and `note` empty for you to fill in; it holds no session, group or lesson id, no cause or route, and not the rule Cyber drafted from the group, so your label doesn't lean on Cyber's reading. The key maps each number to its group, session, time, cause and rule: don't open it until every label is done. The command refuses an existing file, a folder inside a git work tree or inside your workspace, and a folder that doesn't exist (it creates none), and it prints a summary (or, with `--json`, the same summary as JSON) rather than the report. The files hold your own words, so they are written only where you point `--out`.
+
+### cyber stats remember
+
+```text
+cyber stats remember [--json]
+```
+
+What agents did with [`cyber remember`](#cyber-remember) in the last 14 days, from `logs/remember.jsonl`: rules kept, rules left waiting (for the reviewer's decision, for a person, or for the nightly pass) and calls refused. `--json` prints `{"days": 14, "kept", "waiting", "refused"}`. When `remember_keep` is off it says so.
 
 ### cyber stats chips
 

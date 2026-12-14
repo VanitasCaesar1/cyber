@@ -2782,3 +2782,133 @@ fn adding_a_guard_rule_from_a_lesson_on_a_primary_records_an_undecided_mark_for_
     let found = crate::fleet::marks::find(&s.cfg.home, &rule_key).unwrap();
     assert!(matches!(found, crate::fleet::marks::Target::Rule(_)));
 }
+
+mod remember_unit {
+    use super::*;
+    use crate::lessons::remember::{self, Agent, Refusal};
+    use crate::prompts::Entry;
+
+    fn entry(text: &str) -> Entry {
+        Entry {
+            at: OffsetDateTime::now_utc(),
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_session_id_is_read_as_is_for_claude_code_and_mapped_for_codex() {
+        let env = |pairs: &'static [(&str, &str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        assert_eq!(
+            remember::session_of(env(&[("CLAUDE_CODE_SESSION_ID", "a-B_9")])),
+            Ok(("a-B_9".to_owned(), Agent::ClaudeCode))
+        );
+        assert_eq!(
+            remember::session_of(env(&[("CODEX_THREAD_ID", "019b-x")])),
+            Ok(("codex-019b-x".to_owned(), Agent::Codex))
+        );
+        assert_eq!(remember::session_of(env(&[])), Err(Refusal::NoSession));
+        assert_eq!(
+            remember::session_of(env(&[("CLAUDE_CODE_SESSION_ID", "")])),
+            Err(Refusal::NoSession)
+        );
+        for bad in ["../x", "a/b", "a b", "a.b", "é", "a\n"] {
+            let get = |k: &str| (k == "CLAUDE_CODE_SESSION_ID").then(|| bad.to_owned());
+            assert_eq!(remember::session_of(get), Err(Refusal::BadSession), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_quote_is_folded_trimmed_and_found_on_word_boundaries() {
+        assert_eq!(
+            remember::normalise_quote("  \u{201c}Run   the\nMigrations first.\u{201d} "),
+            "run the migrations first"
+        );
+        let prompts = [
+            entry("older one"),
+            entry("Remember: RUN the   migrations\nbefore the tests, then it\u{2019}s done."),
+        ];
+        let found = remember::find_quote(&prompts, "run the migrations before the tests,").unwrap();
+        let chars: Vec<char> = prompts[1].text.chars().collect();
+        let quoted: String = chars[found.start..found.end].iter().collect();
+        assert_eq!(quoted, "RUN the   migrations\nbefore the tests");
+        assert!(remember::find_quote(&prompts, "then it's done").is_some());
+        assert!(remember::find_quote(&prompts, "un the   migrations before").is_none());
+        assert!(remember::find_quote(&prompts, "run the migrations befo").is_none());
+        assert!(remember::find_quote(&prompts, "run the").is_none());
+        assert!(remember::find_quote(&prompts, "migrations before the tests then").is_none());
+        let newest = [
+            entry("use tabs always please"),
+            entry("use tabs always please"),
+        ];
+        assert_eq!(
+            remember::find_quote(&newest, "use tabs always")
+                .unwrap()
+                .entry,
+            newest[1]
+        );
+    }
+
+    #[test]
+    fn a_secret_in_the_quote_matches_the_redacted_prompt() {
+        let token = format!("{}_{}", "ghp", "0123456789abcdefghijABCDEFGHIJ0123456789");
+        let redacted = crate::redact::redact(&format!("rotate the key {token} monthly"));
+        let prompts = [entry(redacted.as_str())];
+        assert!(!redacted.as_str().contains(&token));
+        assert!(
+            remember::find_quote(&prompts, &format!("rotate the key {token} monthly")).is_some()
+        );
+    }
+
+    #[test]
+    fn the_remember_log_is_swept_after_as_long_as_the_hook_log() {
+        let home = tempfile::tempdir().unwrap();
+        let now = OffsetDateTime::now_utc();
+        let line = |at: OffsetDateTime, outcome: &str| remember::LogLine {
+            at,
+            session: "s1".to_owned(),
+            outcome: outcome.to_owned(),
+            reason: Some("names a host: deploy.example.com".to_owned()),
+            lesson: None,
+            review_ms: None,
+        };
+        remember::append_log(home.path(), &line(now - Duration::weeks(110), "kept"));
+        remember::append_log(home.path(), &line(now - Duration::weeks(100), "waiting"));
+        remember::append_log(home.path(), &line(now - Duration::days(1), "refused"));
+        remember::append_log(home.path(), &line(now - Duration::days(20), "kept"));
+        crate::hook_log::sweep(home.path(), std::time::SystemTime::from(now));
+        let kept = remember::read_log(home.path(), OffsetDateTime::UNIX_EPOCH);
+        let outcomes: Vec<&str> = kept.iter().map(|l| l.outcome.as_str()).collect();
+        assert_eq!(outcomes, ["waiting", "refused", "kept"]);
+        let counts = remember::counts(home.path(), now);
+        assert_eq!((counts.kept, counts.waiting, counts.refused), (0, 0, 1));
+    }
+
+    #[test]
+    fn the_start_blocks_line_joins_the_rules_within_their_budget() {
+        let mut compiled = crate::context::Compiled::default();
+        assert!(compiled.add_remember(2000));
+        assert_eq!(
+            compiled.text(),
+            format!("{}\n", crate::context::REMEMBER_LINE)
+        );
+        let mut compiled = crate::context::Compiled::default();
+        compiled.parts.push((
+            crate::context::Part::Rules,
+            "rules:\n- Use tabs.".to_owned(),
+        ));
+        compiled.bytes = compiled.text().len();
+        assert!(!compiled.add_remember(compiled.bytes + 10));
+        assert!(compiled.add_remember(2000));
+        assert_eq!(
+            compiled.text(),
+            format!("rules:\n- Use tabs.\n{}\n", crate::context::REMEMBER_LINE)
+        );
+    }
+}
