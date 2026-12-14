@@ -627,3 +627,25 @@ fn replace_and_remove_need_a_terminal_and_refuse_under_an_agent() {
     let with_file = n.run(&["fleet", "apply", "x.jsonl", "--remove"], &[]);
     assert_eq!(with_file.status.code(), Some(2));
 }
+
+#[test]
+fn doctor_shows_the_fleet_row_on_a_node_and_nothing_on_a_plain_machine() {
+    let (_p, n, _) = applied_node();
+    let out = n.run(&["doctor"], &[]);
+    let said = text(&out.stdout);
+    let row = said
+        .lines()
+        .find(|l| l.starts_with("fleet | "))
+        .unwrap_or_else(|| panic!("no fleet row in {said}"));
+    assert!(row.contains("unattended"), "{row}");
+    assert!(row.contains("local copy seq 1 (1 record)"), "{row}");
+    assert!(
+        said.lines().any(|l| l.starts_with("fleet unguarded | ")),
+        "{said}"
+    );
+
+    let plain = Setup::new();
+    let out = plain.run(&["doctor"], &[]);
+    let said = text(&out.stdout);
+    assert!(!said.lines().any(|l| l.starts_with("fleet")), "{said}");
+}

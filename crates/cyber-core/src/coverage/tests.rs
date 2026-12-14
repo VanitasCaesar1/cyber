@@ -271,6 +271,56 @@ fn a_session_whose_only_turn_is_in_the_current_bucket_is_in_the_report() {
     assert_eq!(miss(&cov, "fresh").reason, Reason::NoHookRun);
 }
 
+fn pin_node(w: &World, attended: bool) {
+    use crate::org::common::{Time, Ulid};
+    crate::fleet::Node {
+        node_id: Ulid::try_from("01J000000000000000000000N1".to_owned()).unwrap(),
+        attended,
+        org_id: None,
+        hub: None,
+        keyset_fingerprint: None,
+        joined_at: Time::try_from(at(NOW)).unwrap(),
+    }
+    .write(&w.home)
+    .unwrap();
+}
+
+fn one_claude_and_one_automated(w: &mut World) {
+    let dir = w.claude_row(".claude", RowState::Installed);
+    w.codex_row(RowState::Installed);
+    w.open_window(days(10));
+    w.claude("s0", &dir, ago(days(1)));
+    w.deliver("claude-code", "s0", ago(days(1)));
+    w.codex("exec", Some(r#""exec""#), ago(32));
+}
+
+#[test]
+fn an_automated_session_is_rated_apart_on_a_plain_machine_and_an_attended_node() {
+    let mut w = world();
+    one_claude_and_one_automated(&mut w);
+    let plain = w.report();
+    assert_eq!((plain.eligible, plain.covered), (1, 1));
+    assert_eq!(plain.automated.eligible, 1);
+    pin_node(&w, true);
+    let attended = w.report();
+    assert_eq!(attended.eligible, 1);
+    assert_eq!(attended.automated.eligible, 1);
+}
+
+#[test]
+fn an_automated_session_counts_toward_the_target_on_an_unattended_node() {
+    let mut w = world();
+    one_claude_and_one_automated(&mut w);
+    pin_node(&w, false);
+    let cov = w.report();
+    assert_eq!((cov.eligible, cov.covered), (2, 1));
+    assert_eq!(cov.automated.eligible, 0);
+    assert_eq!(
+        cov.by_agent.iter().map(|a| a.rate.eligible).sum::<usize>(),
+        2
+    );
+}
+
 #[test]
 fn ten_sessions_with_one_missing_run_plus_subagents_and_an_automated_one() {
     let mut w = world();

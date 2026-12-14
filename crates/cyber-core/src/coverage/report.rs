@@ -62,6 +62,7 @@ pub fn report(
 ) -> Coverage {
     let mut ctx = context(rollup, index, home, dirs, rows, installed, cfg, window, now);
     let declined = hooks::declined_agents(home, rows);
+    let unattended = crate::fleet::unattended(home);
 
     let mut total = Tally::default();
     let mut automated = Tally::default();
@@ -105,7 +106,7 @@ pub fn report(
             Outcome::Miss(miss) => (false, Some(miss)),
             Outcome::Excluded | Outcome::OutsideTarget | Outcome::BeforeWindow => continue,
         };
-        if matches!(kind, Kind::Automated) {
+        if matches!(kind, Kind::Automated) && !unattended {
             automated.add(covered);
             continue;
         }

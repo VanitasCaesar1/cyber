@@ -1,3 +1,4 @@
+mod fleet;
 mod security;
 
 #[cfg(test)]
@@ -129,6 +130,13 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
     checks.push(coverage_check(cfg, index.as_ref(), env));
+    checks.extend(fleet::run(
+        &cfg.home,
+        index.as_ref(),
+        &crate::fleet::managed::Paths::system(),
+        &crate::fleet::managed::SystemAccounts,
+        &crate::fleet::managed::PlutilReader,
+    ));
     checks.extend(chip_defaults_check(cfg, &env.dirs));
     checks.extend(loadout_defaults_check(cfg, &env.dirs));
     checks.extend(loadouts_check(cfg));
@@ -357,6 +365,13 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
     checks.push(coverage_check(cfg, index.as_ref(), env));
+    checks.extend(fleet::run(
+        &cfg.home,
+        index.as_ref(),
+        &crate::fleet::managed::Paths::system(),
+        &crate::fleet::managed::SystemAccounts,
+        &crate::fleet::managed::PlutilReader,
+    ));
     checks.push(sample_tasks_check(ws));
     checks.push(report_check(ws));
     checks.push(last_success_check(ws, env, report::any_real_run(ws)));
