@@ -14,8 +14,8 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::{console, ty};
 use crate::welcome::{
-    CAPSULE, Check, How, Moving, PlanState, Probe, ReadState, Step, Welcome, counting_sentence,
-    first_line,
+    CAPSULE, Check, How, Moving, PlanState, Probe, ReadState, Step, Verdict, Welcome,
+    counting_sentence, first_line,
 };
 
 const SIDE_BY_SIDE: f32 = 640.0;
@@ -209,7 +209,67 @@ struct Words {
     because: Option<String>,
 }
 
+fn earlier_words(w: &Welcome) -> Words {
+    let (headline, leave) = match w.step {
+        Step::Detect => ("Read earlier.", Some("Skip setup")),
+        Step::Index => ("Read earlier.", Some("Skip drafting")),
+        _ => ("Drafted earlier.", None),
+    };
+    Words {
+        headline: headline.to_owned(),
+        sentence: "You finished this before closing Cyber. What it found is kept.".to_owned(),
+        primary: "Continue",
+        leave,
+        because: None,
+    }
+}
+
+fn plural_sessions(n: u64) -> String {
+    onboard::plural(n, "session", "sessions")
+}
+
+fn agents_done_words(w: &Welcome) -> Words {
+    let d = w.detected();
+    let agents = d.map_or(0, |d| d.agents_ticked(&w.ticks)) as u64;
+    Words {
+        headline: format!("Read {}.", onboard::plural(agents, "agent", "agents")),
+        sentence: "Leave one out and Cyber stops reading it. What it read stays in the index."
+            .to_owned(),
+        primary: "Continue",
+        leave: Some("Skip setup"),
+        because: None,
+    }
+}
+
+fn keep_done_words(w: &Welcome) -> Words {
+    let k = &w.keep;
+    let left = k.waiting.as_ref().map_or(0, Vec::len);
+    let mut sentence = format!(
+        "{} kept, {} dismissed. Undo a kept rule or restore a dismissed one.",
+        k.kept, k.dismissed
+    );
+    if left > 0 {
+        sentence.push_str(&format!(" {left} still waiting."));
+    }
+    Words {
+        headline: "Rules decided.".to_owned(),
+        sentence,
+        primary: "Review hooks",
+        leave: None,
+        because: None,
+    }
+}
+
 fn words(w: &Welcome) -> Words {
+    if w.earlier() {
+        return earlier_words(w);
+    }
+    if w.agents_done() {
+        return agents_done_words(w);
+    }
+    if w.keep_done() {
+        return keep_done_words(w);
+    }
     match w.step {
         Step::Hello => Words {
             headline: "Teach your agents.".to_owned(),
@@ -436,8 +496,14 @@ fn deliver_words(w: &Welcome) -> Words {
 fn schedule_words(w: &Welcome) -> Words {
     let valid = w.night_valid();
     Words {
-        headline: "Run every night?".to_owned(),
-        sentence: if valid {
+        headline: if w.scheduled.is_some() {
+            "Nightly run is on.".to_owned()
+        } else {
+            "Run every night?".to_owned()
+        },
+        sentence: if let Some(at) = &w.scheduled {
+            format!("Set for {at}, while this Mac is awake.")
+        } else if valid {
             format!("At {}, while this Mac is awake.", w.night_time())
         } else {
             CLOCK_SENTENCE.to_owned()
@@ -686,8 +752,35 @@ fn facts_of(step: Step) -> Vec<Fact> {
     }
 }
 
+fn facts_for(w: &Welcome) -> Vec<Fact> {
+    if w.earlier() {
+        return Vec::new();
+    }
+    if w.agents_done() {
+        return vec![
+            said("READS", "Session folders"),
+            said("WRITES", "The index"),
+            said("UNDO", "Leave out from now on"),
+        ];
+    }
+    if w.keep_done() {
+        return vec![
+            said("WRITES", "The rules you keep"),
+            said("UNDO", "Undo or Restore, per rule"),
+        ];
+    }
+    if w.nightly_done() {
+        return vec![
+            said("WRITES", "A launchd job"),
+            said("NEEDS", "This Mac awake then"),
+            said("UNDO", "Remove schedule"),
+        ];
+    }
+    facts_of(w.step)
+}
+
 fn facts_table(t: &Tokens, w: &Welcome) -> Option<El> {
-    let rows = facts_of(w.step);
+    let rows = facts_for(w);
     if rows.is_empty() || (w.step == Step::Install && !w.offers_install()) {
         return None;
     }
@@ -731,6 +824,14 @@ fn facts_table(t: &Tokens, w: &Welcome) -> Option<El> {
 }
 
 fn second_line(w: &Welcome) -> Option<String> {
+    if w.earlier() || w.keep_done() {
+        return None;
+    }
+    if w.agents_done() {
+        return w
+            .detected()
+            .map(|d| format!("{}.", plural_sessions(d.sessions(&w.ticks))));
+    }
     match w.step {
         Step::Hello => Some("Correct each one once.".to_owned()),
         Step::Install => {
@@ -949,7 +1050,7 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
                     .child(
                         Button::new(t, "welcome/back", "Back", Tier::Quiet)
                             .flush()
-                            .enabled(w.ready())
+                            .enabled(w.ready() && !w.busy())
                             .build()
                             .on_press(|s: &mut State| {
                                 s.welcome_back();
@@ -1008,6 +1109,15 @@ fn head_aside(t: &Tokens, words: &str, tone: Option<Tone>) -> El {
 }
 
 fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
+    if w.earlier() {
+        return ("Done earlier", None);
+    }
+    if w.agents_done() {
+        return ("Agents read", Some(head_aside(t, "Sessions", None)));
+    }
+    if w.keep_done() {
+        return ("Rules decided", None);
+    }
     match w.step {
         Step::Hello => ("An example", Some(head_aside(t, "Times said", None))),
         Step::Install => (
@@ -1040,6 +1150,9 @@ fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
 
 fn evidence(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
     let body = match w.step {
+        _ if w.earlier() => earlier_evidence(t),
+        Step::Detect if w.agents_done() => agents_done_evidence(t, w),
+        Step::Keep if w.keep_done() => keep_done_evidence(t, w),
         Step::Hello => hello_evidence(t, reduced),
         Step::Install => install_evidence(t, s, w),
         Step::Detect => detect_evidence(t, w),
@@ -2255,6 +2368,7 @@ fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
                 return col()
                     .w_full()
                     .gap(space::L)
+                    .children(w.hooks_done().then(|| hooked_card(t, w, agents, d)))
                     .child(delivered_card(t, s, d))
                     .child(block);
             }
@@ -2362,6 +2476,7 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
     col()
         .w_full()
         .gap(space::L)
+        .children(w.scheduled.as_ref().map(|at| schedule_set(t, w, at)))
         .child(fact(t, "welcome/night", "Time", time))
         .child(day_strip(
             t,
@@ -2381,6 +2496,310 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
                 .wrap(),
         )
         .child(details)
+}
+
+fn undo_button<'a>(
+    t: &'a Tokens,
+    key: String,
+    label: &str,
+    running: bool,
+    enabled: bool,
+) -> Button<'a> {
+    Button::new(t, key, label, Tier::Quiet)
+        .compact()
+        .running(running)
+        .enabled(enabled)
+        .writes()
+}
+
+fn earlier_evidence(t: &Tokens) -> El {
+    state::block(
+        t,
+        "welcome/earlier",
+        EmptyKind::Cleared,
+        Some(Preview::Rows(2)),
+        "Done earlier",
+        Some("Cyber keeps what it found, so there is nothing to redo."),
+        None,
+        BlockSize::Compact,
+    )
+}
+
+fn stays_line(files: u64, left: bool) -> String {
+    let stays = if files == 1 {
+        "Its 1 session stays in the index".to_owned()
+    } else {
+        format!("Its {} sessions stay in the index", onboard::number(files))
+    };
+    if left {
+        format!("Left out from now on. {stays}")
+    } else {
+        stays
+    }
+}
+
+fn agents_done_evidence(t: &Tokens, w: &Welcome) -> El {
+    let Probe::Ready(d) = &w.detect else {
+        return el();
+    };
+    let idle = w.undoing.is_none();
+    let mut rows = console::inset(t)
+        .key("welcome/agents")
+        .w_full()
+        .gap(space::TIGHT);
+    for (i, (agent, folder)) in d.folders().into_iter().enumerate() {
+        if !w.ticks.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let name = agent_name(&agent.tool);
+        let shown = if folder.profile.is_empty() || folder.profile == "default" {
+            name
+        } else {
+            format!("{name}, {}", folder.profile)
+        };
+        let left = w.left_out.contains(&folder.path);
+        let caption = stays_line(folder.files, left);
+        let running =
+            matches!(&w.undoing, Some((_, crate::welcome::Undo::LeaveOut(f))) if *f == folder.path);
+        let path = folder.path.clone();
+        let action = if left {
+            None
+        } else {
+            Some(
+                undo_button(
+                    t,
+                    format!("welcome/read/{i}/leave-out"),
+                    "Leave out from now on",
+                    running,
+                    idle,
+                )
+                .build()
+                .on_press(move |s: &mut State| {
+                    s.welcome_leave_out(&path);
+                }),
+            )
+        };
+        rows = rows.child(
+            row()
+                .key(format!("welcome/read/{i}"))
+                .role("group")
+                .label(format!("{shown}. {caption}"))
+                .w_full()
+                .min_h(space::WELCOME_ROW)
+                .px(space::S)
+                .gap(space::M)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::TIGHT)
+                        .child(text(shown).font(ty::ROW).color(t.text).a11y_hidden())
+                        .child(
+                            text(caption)
+                                .font(ty::CAPTION)
+                                .color(t.muted)
+                                .wrap()
+                                .a11y_hidden(),
+                        ),
+                )
+                .children(action),
+        );
+    }
+    col().w_full().gap(space::L).child(rows)
+}
+
+fn keep_done_evidence(t: &Tokens, w: &Welcome) -> El {
+    let k = &w.keep;
+    let idle = w.undoing.is_none();
+    let mut rows = console::inset(t)
+        .key("welcome/decided")
+        .w_full()
+        .gap(space::S);
+    for d in &k.decided {
+        let (word, label, tone) = match d.verdict {
+            Verdict::Kept => ("Kept", "Undo", Tone::Ok),
+            Verdict::Dismissed => ("Dismissed", "Restore", Tone::Warn),
+        };
+        let running = matches!(&w.undoing, Some((_, u)) if match u {
+            crate::welcome::Undo::TakeBack(id) | crate::welcome::Undo::Restore { id, .. } => *id == d.id,
+            _ => false,
+        });
+        let id = d.id.clone();
+        rows = rows.child(
+            row()
+                .key(format!("welcome/decided/{}", d.id))
+                .role("group")
+                .label(format!("{}. {}. {word}", d.title, d.rule))
+                .w_full()
+                .min_h(space::WELCOME_ROW)
+                .px(space::S)
+                .py(space::S)
+                .gap(space::M)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::TIGHT)
+                        .child(
+                            text(d.title.clone())
+                                .font(ty::ROW)
+                                .color(t.text)
+                                .wrap()
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            text(d.rule.clone())
+                                .font(ty::BODY)
+                                .color(t.muted)
+                                .wrap()
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            row()
+                                .gap(space::SNUG)
+                                .center_y()
+                                .child(state::dot(t, tone))
+                                .child(
+                                    text(word.to_owned())
+                                        .font(ty::CAPTION)
+                                        .color(t.muted)
+                                        .a11y_hidden(),
+                                ),
+                        ),
+                )
+                .child(
+                    undo_button(
+                        t,
+                        format!("welcome/decided/{}/undo", d.id),
+                        label,
+                        running,
+                        idle,
+                    )
+                    .build()
+                    .on_press(move |s: &mut State| {
+                        s.welcome_undo_rule(&id);
+                    }),
+                ),
+        );
+    }
+    col()
+        .w_full()
+        .gap(space::L)
+        .child(rows)
+        .child(block_card(t, w.start_block.as_deref()))
+}
+
+fn hooked_card(t: &Tokens, w: &Welcome, agents: &[AgentPlan], d: &onboard::Delivered) -> El {
+    let idle = w.undoing.is_none();
+    let mut rows = console::inset(t)
+        .key("welcome/hooked")
+        .w_full()
+        .gap(space::S);
+    for id in &d.agents {
+        let name = agents
+            .iter()
+            .find(|a| a.agent == *id)
+            .map_or_else(|| agent_name(id), |a| a.name.clone());
+        let removed = w.hooks_removed.contains(id);
+        let running = matches!(&w.undoing, Some((_, crate::welcome::Undo::Hooks(a))) if a == id);
+        let agent = id.clone();
+        let caption = if removed {
+            "Hooks removed"
+        } else {
+            "Hooks installed"
+        };
+        let action = (!removed).then(|| {
+            undo_button(
+                t,
+                format!("welcome/hooked/{id}/remove"),
+                "Remove hooks",
+                running,
+                idle,
+            )
+            .build()
+            .on_press(move |s: &mut State| {
+                s.welcome_remove_hooks(&agent);
+            })
+        });
+        rows = rows.child(
+            row()
+                .key(format!("welcome/hooked/{id}"))
+                .role("group")
+                .label(format!("{name}. {caption}"))
+                .w_full()
+                .min_h(space::WELCOME_ROW)
+                .px(space::S)
+                .gap(space::M)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::TIGHT)
+                        .child(text(name).font(ty::ROW).color(t.text).a11y_hidden())
+                        .child(
+                            text(caption.to_owned())
+                                .font(ty::CAPTION)
+                                .color(t.muted)
+                                .a11y_hidden(),
+                        ),
+                )
+                .children(action),
+        );
+    }
+    rows
+}
+
+fn schedule_set(t: &Tokens, w: &Welcome, at: &str) -> El {
+    let running = matches!(&w.undoing, Some((_, crate::welcome::Undo::Schedule)));
+    let caption = format!("Every night at {at}, while this Mac is awake.");
+    console::inset(t)
+        .key("welcome/scheduled")
+        .role("group")
+        .label(format!("Schedule set. {caption}"))
+        .w_full()
+        .padding(space::L)
+        .gap(space::S)
+        .child(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::TIGHT)
+                        .child(
+                            text("Schedule set".to_owned())
+                                .font(ty::HEADING)
+                                .color(t.text)
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            text(caption)
+                                .font(ty::CAPTION)
+                                .color(t.muted)
+                                .wrap()
+                                .a11y_hidden(),
+                        ),
+                )
+                .child(
+                    undo_button(
+                        t,
+                        "welcome/scheduled/remove".to_owned(),
+                        "Remove schedule",
+                        running,
+                        w.undoing.is_none(),
+                    )
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_remove_schedule();
+                    }),
+                ),
+        )
 }
 
 fn field(t: &Tokens, input: El) -> El {

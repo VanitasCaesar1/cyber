@@ -608,3 +608,74 @@ pub fn welcome_schedule(s: &mut State) {
     w.details_open = true;
     open_welcome(s, w);
 }
+
+pub fn welcome_detect_done(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Detect);
+    let detected = welcome_detected();
+    w.ticks = vec![true; detected.folders().len()];
+    w.detect = crate::welcome::Probe::Ready(detected);
+    w.confirmed = true;
+    w.revisit = true;
+    w.left_out = vec!["/Users/sample/.claude-work/projects".to_owned()];
+    open_welcome(s, w);
+}
+
+pub fn welcome_keep_done(s: &mut State) {
+    use crate::welcome::{Decided, Verdict};
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let waiting = sample_waiting();
+    let decided = |id: &str, verdict| {
+        let r = waiting.iter().find(|r| r.id == id).expect("a sample rule");
+        Decided {
+            id: r.id.clone(),
+            title: r.title.clone(),
+            rule: r.rule.clone(),
+            verdict,
+        }
+    };
+    w.keep.decided = vec![
+        decided("R1", Verdict::Kept),
+        decided("R2", Verdict::Dismissed),
+        decided("R3", Verdict::Kept),
+    ];
+    w.keep.total = 3;
+    w.keep.kept = 2;
+    w.keep.dismissed = 1;
+    w.keep.waiting = Some(Vec::new());
+    w.revisit = true;
+    w.start_block = Some(
+        "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n- Do not mock the database in tests.\n"
+            .to_owned(),
+    );
+    open_welcome(s, w);
+}
+
+pub fn welcome_deliver_done(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Deliver);
+    let plan = sample_plan();
+    w.agent_ticks = plan.iter().map(|a| a.default).collect();
+    w.plan = crate::welcome::PlanState::Ready(plan);
+    w.revisit = true;
+    w.delivered = Some(crate::onboard::Delivered {
+        agents: vec!["claude-code".to_owned(), "codex".to_owned()],
+        chosen: vec!["Claude Code".to_owned(), "Codex".to_owned()],
+        written: vec![
+            "/Users/sample/.claude/settings.json".to_owned(),
+            "/Users/sample/.claude-work/settings.json".to_owned(),
+            "/Users/sample/.codex/hooks.json".to_owned(),
+        ],
+        removed: Vec::new(),
+    });
+    w.start_block = Some(
+        "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n- Do not mock the database in tests.\n"
+            .to_owned(),
+    );
+    open_welcome(s, w);
+}
+
+pub fn welcome_schedule_done(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Schedule);
+    w.scheduled = Some("03:30".to_owned());
+    w.details_open = true;
+    open_welcome(s, w);
+}

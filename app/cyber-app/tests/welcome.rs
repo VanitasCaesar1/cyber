@@ -60,7 +60,7 @@ case "$1 $2" in
     if [ "$3" = "--plan" ]; then cat "$dir/plan.json"; echo '{"event":"end"}'; else cat "$dir/delivered.json"; echo '{"event":"end"}'; fi
     ;;
   "onboard schedule") echo '{"event":"scheduled","at":null,"jobs":[]}'; echo '{"event":"end"}' ;;
-  "config remove") echo '{"event":"end"}' ;;
+  "config remove"|"config add"|"lessons undo"|"lessons restore"|"hooks uninstall"|"schedule uninstall") echo '{"event":"end"}' ;;
 esac
 "#;
 
@@ -429,21 +429,6 @@ fn return_presses_the_primary_on_hello_but_not_on_index() {
     assert_eq!(step(&rt.state), Some(Step::Index));
 }
 
-#[test]
-fn escape_goes_back_one_step_and_not_from_hello_or_index() {
-    let w = world();
-    let mut rt = runtime(&w);
-    open_at(&w, &mut rt, NOT_STARTED);
-    key(&mut rt, Key::Escape);
-    settle(&mut rt);
-    assert_eq!(step(&rt.state), Some(Step::Hello));
-    key(&mut rt, Key::Enter);
-    settle(&mut rt);
-    key(&mut rt, Key::Escape);
-    settle(&mut rt);
-    assert_eq!(step(&rt.state), Some(Step::Hello));
-}
-
 const AT_INDEX: &str = r#"{"event":"status","state":"in_progress","step":"index","resume_at":"index","set_up":true,"declined":[]}"#;
 const AT_KEEP: &str = r#"{"event":"status","state":"in_progress","step":"keep","resume_at":"keep","set_up":true,"declined":[]}"#;
 const AT_DELIVER: &str = r#"{"event":"status","state":"in_progress","step":"deliver","resume_at":"deliver","set_up":true,"declined":[]}"#;
@@ -650,8 +635,8 @@ fn escape_closes_the_edit_sheet_before_anything_else_and_return_does_not_press_u
     settle(&mut rt);
     assert_eq!(
         step(&rt.state),
-        Some(Step::Keep),
-        "esc never goes back past draft"
+        Some(Step::Draft),
+        "with the sheet closed, esc goes back"
     );
 }
 
@@ -1056,7 +1041,8 @@ fn a_delivery_with_no_removals_does_not_claim_removals() {
     let mut open = cyber_app::welcome::Welcome::at(Step::Deliver);
     open.plan = cyber_app::welcome::PlanState::Ready(Vec::new());
     open.delivered = Some(cyber_app::onboard::Delivered {
-        chosen: vec!["claude-code".to_owned()],
+        agents: vec!["claude-code".to_owned()],
+        chosen: vec!["Claude Code".to_owned()],
         written: vec!["/sample/claude-a/settings.json".to_owned()],
         removed: Vec::new(),
     });
@@ -1288,6 +1274,29 @@ const SCENES: [(&str, Step, Scene); 8] = [
     ),
 ];
 
+const DONE_SCENES: [(&str, Step, Scene); 4] = [
+    (
+        "detect-done",
+        Step::Detect,
+        cyber_app::scenes::welcome_detect_done,
+    ),
+    (
+        "keep-done",
+        Step::Keep,
+        cyber_app::scenes::welcome_keep_done,
+    ),
+    (
+        "deliver-done",
+        Step::Deliver,
+        cyber_app::scenes::welcome_deliver_done,
+    ),
+    (
+        "schedule-done",
+        Step::Schedule,
+        cyber_app::scenes::welcome_schedule_done,
+    ),
+];
+
 const SIZES: [(f32, f32); 2] = [(1280.0, 760.0), (880.0, 600.0)];
 
 fn scene_at(build: Scene, size: (f32, f32)) -> Runtime<State> {
@@ -1368,12 +1377,45 @@ fn the_footer_and_its_buttons_sit_at_the_same_frame_on_every_step() {
 }
 
 #[test]
-fn back_sits_in_the_footer_only_where_escape_goes_back_today() {
+fn back_sits_in_the_footer_on_every_step_after_hello() {
     for (name, step, build) in SCENES {
         let rt = scene_at(build, SIZES[0]);
         let has = rt.find("welcome/back").is_some();
-        assert_eq!(has, matches!(step, Step::Install | Step::Detect), "{name}");
+        assert_eq!(has, step != Step::Hello, "{name}");
         assert_eq!(has, step.back().is_some(), "{name}");
+        assert!(rt.find("welcome/back/esc").is_none() || has, "{name}");
+    }
+    for (name, step, build) in DONE_SCENES {
+        for size in SIZES {
+            let rt = scene_at(build, size);
+            assert!(rt.find("welcome/back").is_some(), "{name} {size:?}");
+            let foot = rect(&rt, "welcome/foot").unwrap();
+            assert_eq!(foot, [0.0, size.1 - 72.0, size.0, 72.0], "{name} {size:?}");
+            let p = rect(&rt, "welcome/primary").unwrap();
+            assert_eq!(
+                p[0] + p[2],
+                size.0 - if size.0 >= 1100.0 { 48.0 } else { 32.0 }
+            );
+            assert_eq!(
+                name_of(&rt, "welcome/resume").as_deref(),
+                Some("Quit any time. Cyber picks up here."),
+                "{name}"
+            );
+            assert_eq!(rt.find("welcome/back").is_some(), step != Step::Hello);
+        }
+    }
+    assert_eq!(Step::Hello.back(), None);
+    let chain = [
+        (Step::Install, Step::Hello),
+        (Step::Detect, Step::Install),
+        (Step::Index, Step::Detect),
+        (Step::Draft, Step::Index),
+        (Step::Keep, Step::Draft),
+        (Step::Deliver, Step::Keep),
+        (Step::Schedule, Step::Deliver),
+    ];
+    for (from, to) in chain {
+        assert_eq!(from.back(), Some(to));
     }
     let w = world();
     let mut rt = runtime(&w);
@@ -2315,4 +2357,480 @@ fn the_brew_and_downloads_scenes_say_what_to_do() {
         assert!(tree.contains("Move Cyber to Applications."), "{tree}");
         assert!(disabled(&rt, "Add to terminal"), "{tree}");
     }
+}
+
+fn count(w: &World, line: &str) -> usize {
+    w.args().iter().filter(|a| *a == line).count()
+}
+
+fn walk(w: &World, rt: &mut Runtime<State>, to: Step) {
+    open_at(w, rt, NOT_STARTED);
+    let go = |rt: &mut Runtime<State>, at: Step| {
+        assert_eq!(step(&rt.state), Some(at));
+        assert!(rt.state.welcome_primary(), "{at:?}");
+        settle(rt);
+    };
+    if to == Step::Hello {
+        return;
+    }
+    go(rt, Step::Hello);
+    if to == Step::Install {
+        return;
+    }
+    go(rt, Step::Install);
+    wait_for(
+        rt,
+        "the agents and the read",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.detect, Probe::Ready(_)) && w.read == ReadState::Running),
+    );
+    if to == Step::Detect {
+        return;
+    }
+    go(rt, Step::Detect);
+    wait_for(
+        rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    if to == Step::Index {
+        return;
+    }
+    go(rt, Step::Index);
+    wait_for(
+        rt,
+        "the drafts",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.drafting.ended()),
+    );
+    if to == Step::Draft {
+        return;
+    }
+    go(rt, Step::Draft);
+    wait_for(
+        rt,
+        "the queue",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.waiting.is_some()),
+    );
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(rt, 1);
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Dismiss));
+    decided(rt, 2);
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(rt, 3);
+    if to == Step::Keep {
+        return;
+    }
+    go(rt, Step::Keep);
+    wait_for(
+        rt,
+        "the plan",
+        |s| matches!(&s.welcome, Slot::Open(w) if matches!(w.plan, cyber_app::welcome::PlanState::Ready(_))),
+    );
+    settle(rt);
+    if to == Step::Deliver {
+        return;
+    }
+    go(rt, Step::Deliver);
+    wait_for(rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    settle(rt);
+}
+
+#[test]
+fn escape_goes_back_from_every_step_after_hello_and_going_back_runs_nothing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Schedule);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+    let before = w.args();
+    let backwards = [
+        Step::Deliver,
+        Step::Keep,
+        Step::Draft,
+        Step::Index,
+        Step::Detect,
+        Step::Install,
+        Step::Hello,
+    ];
+    for to in backwards {
+        key(&mut rt, Key::Escape);
+        settle(&mut rt);
+        assert_eq!(step(&rt.state), Some(to));
+        assert_eq!(w.args(), before, "going back to {to:?} ran something");
+    }
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(
+        step(&rt.state),
+        Some(Step::Hello),
+        "Hello has nowhere to go"
+    );
+    assert_eq!(w.args(), before);
+}
+
+#[test]
+fn escape_from_hooks_opens_keeps_done_state_and_each_press_runs_its_command_and_nothing_else() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Deliver);
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Keep));
+    let before = w.args();
+    let done = matches!(&rt.state.welcome, Slot::Open(w) if w.keep_done());
+    assert!(done, "Keep opens in its done state");
+    let tree = names(&rt);
+    assert!(tree.contains("Rules decided."), "{tree}");
+    for id in ["R1", "R2", "R3"] {
+        assert!(rt.find(&format!("welcome/decided/{id}")).is_some(), "{id}");
+    }
+    assert_eq!(
+        name_of(&rt, "welcome/decided/R1/undo").as_deref(),
+        Some("Undo")
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/decided/R2/undo").as_deref(),
+        Some("Restore")
+    );
+    assert_eq!(w.args(), before, "showing the done state ran nothing");
+
+    click(&mut rt, "welcome/decided/R1/undo");
+    wait_for(&mut rt, "the rule to be waiting again", |_| {
+        ran(&w, "lessons restore R1")
+    });
+    assert!(ran(&w, "lessons undo R1"));
+    let args = w.args();
+    let undo = args.iter().position(|a| a == "lessons undo R1").unwrap();
+    let restore = args.iter().position(|a| a == "lessons restore R1").unwrap();
+    assert!(
+        undo < restore,
+        "the rule is taken back before it is restored"
+    );
+    wait_for(&mut rt, "the queue again", |s| {
+        matches!(&s.welcome, Slot::Open(w) if w.undoing.is_none()
+            && w.keep.waiting.is_some()
+            && !w.keep.decided.iter().any(|d| d.id == "R1"))
+    });
+    assert_eq!(count(&w, "lessons undo R2"), 0);
+
+    click(&mut rt, "welcome/decided/R2/undo");
+    wait_for(&mut rt, "the dismissed rule to be restored", |_| {
+        ran(&w, "lessons restore R2")
+    });
+    wait_for(&mut rt, "the queue again", |s| {
+        matches!(&s.welcome, Slot::Open(w) if w.undoing.is_none()
+            && w.keep.waiting.is_some()
+            && !w.keep.decided.iter().any(|d| d.id == "R2"))
+    });
+    assert_eq!(
+        count(&w, "lessons undo R2"),
+        0,
+        "a dismissed rule is only restored"
+    );
+    assert_eq!(count(&w, "lessons restore R1"), 1);
+
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    wait_for(
+        &mut rt,
+        "the new decision",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.keep.deciding.is_none()),
+    );
+    assert_eq!(
+        count(&w, "onboard keep R1 --keep"),
+        2,
+        "after an undo the step can be done again"
+    );
+}
+
+#[test]
+fn escape_from_hooks_back_to_keep_then_forward_does_not_install_hooks_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Schedule);
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    let before = w.args();
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+    assert_eq!(w.args(), before, "forward from a done step runs nothing");
+}
+
+#[test]
+fn hooks_opens_done_with_each_agent_and_remove_hooks_runs_its_uninstall() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Schedule);
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    let before = w.args();
+    assert!(names(&rt).contains("Hooks installed."));
+    assert_eq!(
+        name_of(&rt, "welcome/hooked/claude-code/remove").as_deref(),
+        Some("Remove hooks")
+    );
+    assert!(
+        rt.find("welcome/hooked/codex/remove").is_none(),
+        "codex was not hooked"
+    );
+    assert_eq!(count(&w, "hooks uninstall --agent claude-code"), 0);
+
+    click(&mut rt, "welcome/hooked/claude-code/remove");
+    wait_for(&mut rt, "the hooks to come out", |_| {
+        ran(&w, "hooks uninstall --agent claude-code")
+    });
+    wait_for(&mut rt, "the plan again", |s| {
+        matches!(&s.welcome, Slot::Open(w) if w.undoing.is_none()
+            && w.delivered.is_none()
+            && matches!(w.plan, cyber_app::welcome::PlanState::Ready(_)))
+    });
+    assert_eq!(
+        count(&w, "onboard deliver --plan"),
+        count_before(&before, "onboard deliver --plan") + 1,
+        "the step looks again after the undo"
+    );
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    assert_eq!(
+        count(&w, "onboard deliver --agent claude-code"),
+        2,
+        "after an undo the step can be done again"
+    );
+}
+
+fn count_before(args: &[String], line: &str) -> usize {
+    args.iter().filter(|a| *a == line).count()
+}
+
+#[test]
+fn agents_opens_done_and_leave_out_runs_config_add_once_per_folder() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Index);
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Detect));
+    let before = w.args();
+    assert!(matches!(&rt.state.welcome, Slot::Open(w) if w.agents_done()));
+    let tree = names(&rt);
+    assert!(tree.contains("Read 2 agents."), "{tree}");
+    assert!(tree.contains("Its 4 sessions stay in the index"), "{tree}");
+    assert_eq!(
+        name_of(&rt, "welcome/read/0/leave-out").as_deref(),
+        Some("Leave out from now on")
+    );
+    assert!(
+        rt.find("welcome/row/0").is_none(),
+        "no tick boxes in the done state"
+    );
+    assert_eq!(w.args(), before);
+
+    click(&mut rt, "welcome/read/0/leave-out");
+    wait_for(
+        &mut rt,
+        "the folder to be left out",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.left_out == ["/sample/claude-a"]),
+    );
+    assert_eq!(
+        count(&w, "config add exclude_roots /sample/claude-a --yes"),
+        1
+    );
+    assert!(names(&rt).contains("Left out from now on. Its 4 sessions stay in the index"));
+    assert!(!rt.state.welcome_leave_out("/sample/claude-a"));
+    assert!(!rt.state.welcome_leave_out("/sample/not-read"));
+    assert_eq!(
+        count(&w, "config add exclude_roots /sample/claude-a --yes"),
+        1
+    );
+    assert!(rt.state.welcome_leave_out("/sample/codex"));
+    wait_for(
+        &mut rt,
+        "the second folder",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.left_out.len() == 2),
+    );
+    assert_eq!(count(&w, "config add exclude_roots /sample/codex --yes"), 1);
+    assert_eq!(count(&w, "onboard read"), 1, "nothing was read again");
+}
+
+#[test]
+fn going_forward_from_agents_and_read_done_states_runs_no_second_read_or_draft() {
+    let w = world();
+    let mut rt = runtime(&w);
+    walk(&w, &mut rt, Step::Draft);
+    let drafts = count(&w, "onboard draft --calls 2");
+    assert_eq!(drafts, 1);
+    for to in [Step::Index, Step::Detect] {
+        key(&mut rt, Key::Escape);
+        settle(&mut rt);
+        assert_eq!(step(&rt.state), Some(to));
+    }
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Index));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+    assert_eq!(
+        count(&w, "onboard draft --calls 2"),
+        1,
+        "the drafts were not asked for again"
+    );
+    assert_eq!(count(&w, "onboard read"), 1);
+    assert_eq!(count(&w, "onboard detect"), 1);
+}
+
+fn with_plist(w: &World) {
+    let plist = w.user.join("Library/LaunchAgents/dev.cyber.dream.plist");
+    fs::create_dir_all(plist.parent().unwrap()).unwrap();
+    fs::write(plist, "<plist/>").unwrap();
+}
+
+#[test]
+fn nightly_shows_the_time_set_and_remove_schedule_runs_the_uninstall() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    assert!(!rt.state.welcome_remove_schedule(), "nothing is scheduled");
+    assert!(rt.find("welcome/scheduled/remove").is_none());
+    assert_eq!(count(&w, "schedule uninstall"), 0);
+
+    let w = world();
+    with_plist(&w);
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("Nightly run is on."), "{tree}");
+    assert!(
+        tree.contains("Every night at 03:30, while this Mac is awake."),
+        "{tree}"
+    );
+    assert_eq!(
+        count(&w, "schedule uninstall"),
+        0,
+        "showing it runs nothing"
+    );
+    click(&mut rt, "welcome/scheduled/remove");
+    wait_for(
+        &mut rt,
+        "the schedule to come out",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.undoing.is_none() && w.scheduled.is_none()),
+    );
+    assert_eq!(count(&w, "schedule uninstall"), 1);
+    frame(&mut rt);
+    assert!(names(&rt).contains("Run every night?"));
+    assert!(!rt.state.welcome_remove_schedule());
+    assert_eq!(count(&w, "schedule uninstall"), 1);
+    assert!(
+        rt.state.welcome_primary(),
+        "after an undo the step can be done again"
+    );
+    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    assert!(
+        w.args()
+            .iter()
+            .any(|a| a.starts_with("onboard schedule --at 03:30"))
+    );
+}
+
+#[test]
+fn under_an_agent_marker_every_undo_is_refused_and_nothing_is_spawned() {
+    let w = world();
+    with_plist(&w);
+    let mut rt = runtime(&w);
+
+    cyber_app::scenes::welcome_detect_done(&mut rt.state);
+    as_agent(&mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Leave out from now on"));
+    assert!(!rt.state.welcome_leave_out("/Users/sample/.claude/projects"));
+
+    cyber_app::scenes::welcome_keep_done(&mut rt.state);
+    as_agent(&mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Undo") && disabled(&rt, "Restore"));
+    assert!(!rt.state.welcome_undo_rule("R1"));
+    assert!(!rt.state.welcome_undo_rule("R2"));
+
+    cyber_app::scenes::welcome_deliver_done(&mut rt.state);
+    as_agent(&mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Remove hooks"));
+    assert!(!rt.state.welcome_remove_hooks("claude-code"));
+
+    cyber_app::scenes::welcome_schedule_done(&mut rt.state);
+    as_agent(&mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Remove schedule"));
+    assert!(!rt.state.welcome_remove_schedule());
+
+    assert!(
+        w.args().is_empty(),
+        "no command was spawned: {:?}",
+        w.args()
+    );
+
+    rt.state.person = Person::present();
+    cyber_app::scenes::welcome_keep_done(&mut rt.state);
+    assert!(
+        rt.state.welcome_undo_rule("R1"),
+        "the same press runs when nobody is watching"
+    );
+    wait_for(&mut rt, "the undo", |_| ran(&w, "lessons undo R1"));
+}
+
+#[test]
+fn a_press_with_no_matching_done_state_runs_nothing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(
+        !rt.state.welcome_undo_rule("R1"),
+        "Keep is not in its done state"
+    );
+    assert!(!rt.state.welcome_remove_hooks("claude-code"));
+    assert!(!rt.state.welcome_remove_schedule());
+    assert!(!rt.state.welcome_leave_out("/sample/claude-a"));
+    assert!(
+        !w.args().iter().any(|a| a.starts_with("lessons")
+            || a.starts_with("hooks")
+            || a.starts_with("schedule")
+            || a.starts_with("config add")),
+        "{:?}",
+        w.args()
+    );
+}
+
+#[test]
+fn a_window_resumed_late_goes_back_through_steps_it_finished_earlier_without_asking_the_engine() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    let before = w.args();
+    for (to, earlier) in [
+        (Step::Draft, true),
+        (Step::Index, true),
+        (Step::Detect, true),
+    ] {
+        key(&mut rt, Key::Escape);
+        settle(&mut rt);
+        frame(&mut rt);
+        assert_eq!(step(&rt.state), Some(to));
+        let got = matches!(&rt.state.welcome, Slot::Open(w) if w.earlier());
+        assert_eq!(got, earlier, "{to:?}");
+        assert!(names(&rt).contains("Done earlier"));
+    }
+    assert_eq!(w.args(), before);
+    for to in [Step::Index, Step::Draft, Step::Keep] {
+        assert!(rt.state.welcome_primary());
+        settle(&mut rt);
+        assert_eq!(step(&rt.state), Some(to));
+    }
+    assert_eq!(count(&w, "onboard read"), 0);
+    assert_eq!(count(&w, "onboard draft --calls 2"), 0);
 }

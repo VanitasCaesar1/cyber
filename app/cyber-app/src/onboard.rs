@@ -765,6 +765,7 @@ pub fn plan(line: &str) -> Option<Vec<AgentPlan>> {
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Delivered {
+    pub agents: Vec<String>,
     pub chosen: Vec<String>,
     pub written: Vec<String>,
     pub removed: Vec<String>,
@@ -788,6 +789,7 @@ pub fn delivered(line: &str) -> Option<Delivered> {
     let mut written = list("written");
     written.extend(list("replaced"));
     Some(Delivered {
+        agents: list("chosen"),
         chosen: list("chosen").iter().map(|a| agent_name(a)).collect(),
         written,
         removed: list("removed"),
