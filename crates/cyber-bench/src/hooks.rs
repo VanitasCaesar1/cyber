@@ -24,10 +24,13 @@ const MARKERS: [&str; 12] = [
 
 const ENTRY_NOTE: &str = "notes/START HERE.md";
 
+const BASH_PATHS: &str = "cat src/main.rs src/lib.rs README.md && grep -rn TODO crates docs tests /usr/include ~/notes && cp a.txt b.txt out/ && ls -la src tests";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Case {
     Spawn,
     GuardBash,
+    GuardBashPaths,
     GuardRead,
     GuardBlocked,
     SessionStart,
@@ -36,9 +39,10 @@ pub enum Case {
 }
 
 impl Case {
-    pub const ALL: [Case; 7] = [
+    pub const ALL: [Case; 8] = [
         Case::Spawn,
         Case::GuardBash,
+        Case::GuardBashPaths,
         Case::GuardRead,
         Case::GuardBlocked,
         Case::SessionStart,
@@ -50,6 +54,7 @@ impl Case {
         match self {
             Case::Spawn => "spawn: cyber --version",
             Case::GuardBash => "guard check: Bash ls, allowed",
+            Case::GuardBashPaths => "guard check: Bash with path arguments, allowed",
             Case::GuardRead => "guard check: Read a note, allowed",
             Case::GuardBlocked => "guard check: Write into the Cyber home, blocked",
             Case::SessionStart => "hook session-start: a new session",
@@ -62,6 +67,7 @@ impl Case {
         match self {
             Case::Spawn => "spawn",
             Case::GuardBash => "guard_bash",
+            Case::GuardBashPaths => "guard_bash_paths",
             Case::GuardRead => "guard_read",
             Case::GuardBlocked => "guard_blocked",
             Case::SessionStart => "session_start",
@@ -235,6 +241,10 @@ impl Home {
                 &guard,
                 Some(&self.tool("Bash", json!({"command": "ls -la"}), n)),
             )?,
+            Case::GuardBashPaths => self.run(
+                &guard,
+                Some(&self.tool("Bash", json!({"command": BASH_PATHS}), n)),
+            )?,
             Case::GuardRead => self.run(
                 &guard,
                 Some(&self.tool(
@@ -291,7 +301,7 @@ fn expect(case: Case, ran: &Ran) -> Result<()> {
     let denied = ran.stdout.contains("\"deny\"");
     let fine = match case {
         Case::Spawn => !ran.stdout.trim().is_empty(),
-        Case::GuardBash | Case::GuardRead => !denied,
+        Case::GuardBash | Case::GuardBashPaths | Case::GuardRead => !denied,
         Case::GuardBlocked => denied,
         Case::SessionStart => ran.stdout.starts_with("# Start here"),
         Case::Prompt | Case::SessionEnd => true,

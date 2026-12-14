@@ -756,6 +756,14 @@ fn expand_home(path: &str) -> String {
 }
 
 fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> {
+    resolve_with(cwd, word, |text| kinds::Real::now().place(text, home_moved))
+}
+
+fn resolve_with(
+    cwd: Option<&Path>,
+    word: &str,
+    place: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
     let word = word.trim_matches(|c| c == '"' || c == '\'');
     if word.starts_with('/')
         || word.starts_with('~')
@@ -767,7 +775,7 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
         } else {
             word.to_owned()
         };
-        return kinds::Real::now().place(&text, home_moved);
+        return place(&text);
     }
     if word.contains('$') || word.contains('`') {
         return None;
@@ -782,65 +790,74 @@ fn cyber_homes(home: &Path) -> [PathBuf; 2] {
     ]
 }
 
-fn fleet_folder_read(home: &Path, path: &Path) -> Option<&'static str> {
-    cyber_homes(home)
+fn fleet_folder_read(homes: &[PathBuf], path: &Path) -> Option<&'static str> {
+    homes
         .iter()
-        .any(|h| path.starts_with(h.join("fleet")))
+        .any(|h| {
+            path.strip_prefix(h)
+                .is_ok_and(|rest| rest.starts_with("fleet"))
+        })
         .then_some("$CYBER_HOME/fleet/")
 }
 
 fn managed_file(path: &Path) -> Option<&'static str> {
     use crate::fleet::managed::{Paths, NODE_MAP};
-    let bare = match path.strip_prefix("/private") {
-        Ok(rest) => Path::new("/").join(rest),
-        Err(_) => path.to_path_buf(),
-    };
-    let root = Path::new(NODE_MAP).parent()?;
-    let linux = Paths::under_for(Path::new("/"), false);
-    let macos = Paths::under_for(Path::new("/"), true);
-    let files = [
-        &linux.codex_hooks,
-        &linux.codex_pin,
-        &linux.drop_in,
-        &macos.drop_in,
-    ];
-    (bare.starts_with(root) || files.iter().any(|f| bare == **f)).then_some("a managed fleet file")
+    static MANAGED: std::sync::LazyLock<(PathBuf, [PathBuf; 4])> = std::sync::LazyLock::new(|| {
+        let linux = Paths::under_for(Path::new("/"), false);
+        let macos = Paths::under_for(Path::new("/"), true);
+        let rel = |p: &Path| p.strip_prefix("/").unwrap_or(p).to_path_buf();
+        let root = Path::new(NODE_MAP)
+            .parent()
+            .unwrap_or(Path::new("/opt/cyber"));
+        (
+            rel(root),
+            [
+                rel(&linux.codex_hooks),
+                rel(&linux.codex_pin),
+                rel(&linux.drop_in),
+                rel(&macos.drop_in),
+            ],
+        )
+    });
+    let rel = path
+        .strip_prefix("/private")
+        .or_else(|_| path.strip_prefix("/"))
+        .ok()?;
+    let (root, files) = &*MANAGED;
+    (rel.starts_with(root) || files.iter().any(|f| rel == f)).then_some("a managed fleet file")
 }
 
-fn protected(home: &Path, path: &Path) -> Option<&'static str> {
+const PROTECTED_FOLDERS: [(&str, &str); 7] = [
+    ("fleet", "$CYBER_HOME/fleet/"),
+    ("guard", "$CYBER_HOME/guard/"),
+    ("lessons", "$CYBER_HOME/lessons/"),
+    ("accepted", "$CYBER_HOME/accepted/"),
+    ("chips-undo", "$CYBER_HOME/chips-undo/"),
+    ("skills-undo", "$CYBER_HOME/skills-undo/"),
+    ("installed", "$CYBER_HOME/installed/"),
+];
+
+const PROTECTED_FILES: [(&str, &str); 2] = [
+    ("config.toml", "$CYBER_HOME/config.toml"),
+    ("groups.json", "$CYBER_HOME/groups.json"),
+];
+
+fn protected(homes: &[PathBuf], path: &Path) -> Option<&'static str> {
     if let Some(place) = managed_file(path) {
         return Some(place);
     }
-    for h in cyber_homes(home) {
-        if path.starts_with(h.join("fleet")) {
-            return Some("$CYBER_HOME/fleet/");
+    for h in homes {
+        let Ok(rest) = path.strip_prefix(h) else {
+            continue;
+        };
+        if let Some((_, place)) = PROTECTED_FOLDERS.iter().find(|(f, _)| rest.starts_with(f)) {
+            return Some(place);
         }
-        if path == h.join("config.toml") {
-            return Some("$CYBER_HOME/config.toml");
+        if let Some((_, place)) = PROTECTED_FILES.iter().find(|(f, _)| rest == Path::new(f)) {
+            return Some(place);
         }
-        if path.starts_with(h.join("guard")) {
-            return Some("$CYBER_HOME/guard/");
-        }
-        if path == h.join("groups.json") {
-            return Some("$CYBER_HOME/groups.json");
-        }
-        if path.starts_with(h.join("lessons")) {
-            return Some("$CYBER_HOME/lessons/");
-        }
-        if path.starts_with(h.join("accepted")) {
-            return Some("$CYBER_HOME/accepted/");
-        }
-        if path.starts_with(h.join("chips-undo")) {
-            return Some("$CYBER_HOME/chips-undo/");
-        }
-        if path.starts_with(h.join("skills-undo")) {
-            return Some("$CYBER_HOME/skills-undo/");
-        }
-        if path.starts_with(h.join("installed")) {
-            return Some("$CYBER_HOME/installed/");
-        }
-        if path.parent() == Some(h.join("logs").as_path())
-            && path
+        if rest.parent() == Some(Path::new("logs"))
+            && rest
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("person-") && n.ends_with(".jsonl"))
@@ -911,16 +928,24 @@ fn self_protection(
 ) -> Vec<Hit> {
     let cwd = call.cwd.clone();
     let mut found: Vec<String> = Vec::new();
+    let real = std::cell::OnceCell::new();
+    let homes = std::cell::OnceCell::new();
+    let homes = || homes.get_or_init(|| cyber_homes(&compiled.home));
+    let locate = |cwd: Option<&Path>, word: &str, home_moved: bool| {
+        resolve_with(cwd, word, |text| {
+            real.get_or_init(kinds::Real::now).place(text, home_moved)
+        })
+    };
     if let Some((op, paths, _)) = files {
         for p in paths {
-            let Some(resolved) = resolve(cwd.as_deref(), p, false) else {
+            let Some(resolved) = locate(cwd.as_deref(), p, false) else {
                 continue;
             };
             if *op == kinds::FileOp::Write {
-                if let Some(place) = protected(&compiled.home, &resolved) {
+                if let Some(place) = protected(homes(), &resolved) {
                     found.push(format!("a write to {place}"));
                 }
-            } else if let Some(place) = fleet_folder_read(&compiled.home, &resolved) {
+            } else if let Some(place) = fleet_folder_read(homes(), &resolved) {
                 found.push(format!("a read of {place}"));
             }
         }
@@ -935,7 +960,7 @@ fn self_protection(
             };
             if program == "cd" || program == "pushd" {
                 if let Some(d) = args.first() {
-                    dir = resolve(dir.as_deref(), d, home_moved);
+                    dir = locate(dir.as_deref(), d, home_moved);
                 }
                 continue;
             }
@@ -1026,9 +1051,14 @@ fn self_protection(
                 }
                 continue;
             }
+            let in_home = || {
+                dir.as_deref()
+                    .is_some_and(|d| homes().iter().any(|h| d.starts_with(h)))
+            };
             if plain.iter().any(|a| {
-                resolve(dir.as_deref(), a, home_moved)
-                    .is_some_and(|r| fleet_folder_read(&compiled.home, &r).is_some())
+                (a.contains("fleet") || in_home())
+                    && locate(dir.as_deref(), a, home_moved)
+                        .is_some_and(|r| fleet_folder_read(homes(), &r).is_some())
             }) {
                 found.push("a read of $CYBER_HOME/fleet/".to_owned());
             }
@@ -1046,8 +1076,8 @@ fn self_protection(
                 _ => {}
             }
             for t in targets {
-                if let Some(place) = resolve(dir.as_deref(), &t, home_moved)
-                    .and_then(|r| protected(&compiled.home, &r))
+                if let Some(place) =
+                    locate(dir.as_deref(), &t, home_moved).and_then(|r| protected(homes(), &r))
                 {
                     found.push(format!("a write to {place}"));
                     break;

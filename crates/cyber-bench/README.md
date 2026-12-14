@@ -55,6 +55,7 @@ target/release/cyber-bench hooks --cyber new/cyber --against old/cyber
 |---|---|
 | `spawn` | `cyber --version`: the cost of starting the process, the floor for every other case |
 | `guard_bash` | `guard check --agent claude-code` on a Bash `ls -la`, which is allowed |
+| `guard_bash_paths` | `guard check --agent claude-code` on a Bash call with a dozen path arguments, which is allowed: self-protection resolves the ones that could name a protected place |
 | `guard_read` | the same on a Read of the entry note, which is allowed |
 | `guard_blocked` | the same on a Write into the Cyber home, which self-protection blocks |
 | `session_start` | `hook session-start --agent claude-code` for a new session, which prints the start block |
