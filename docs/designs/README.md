@@ -29,6 +29,7 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 
 *   [Lesson gates, group A](lesson-gates.md): a daily summary instead of an ask per session, "remember this" kept from the person's own words after a second model confirms it, and one set of verbs. In review.
 *   [One memory](one-memory.md): one home for every profile, agent and folder; any number of workspaces; rules scoped to one repository, delivered in its worktrees too. In review.
+*   [Home merge](home-merge.md): `cyber home merge` folds a second home into this one, with a dry run, a copy of what it changes and an undo. In review.
 
 ## Designs for 1.2
 
