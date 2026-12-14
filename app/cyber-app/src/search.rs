@@ -29,11 +29,13 @@ pub enum Action {
     Copy(String),
     Open(PathBuf),
     Go(Place),
+    OpenRule(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Home,
+    Memory,
     Loadout,
     Settings,
     Pane(Pane),
@@ -44,7 +46,7 @@ pub enum Place {
 
 impl Place {
     pub fn all() -> Vec<Place> {
-        let mut out = vec![Place::Home, Place::Loadout, Place::Settings];
+        let mut out = vec![Place::Home, Place::Memory, Place::Loadout, Place::Settings];
         out.extend(Pane::ALL.into_iter().map(Place::Pane));
         out.extend([Place::NewChip, Place::ReadAgain, Place::ToggleSidebar]);
         out
@@ -53,6 +55,7 @@ impl Place {
     pub fn title(self) -> &'static str {
         match self {
             Place::Home => "Home",
+            Place::Memory => "Memory",
             Place::Loadout => "Chips",
             Place::Settings => "Settings",
             Place::Pane(p) => p.label(),
@@ -64,7 +67,7 @@ impl Place {
 
     pub fn within(self) -> &'static str {
         match self {
-            Place::Home | Place::Loadout | Place::Settings => "Page",
+            Place::Home | Place::Memory | Place::Loadout | Place::Settings => "Page",
             Place::Pane(_) => "Settings",
             Place::NewChip => "Chips",
             Place::ReadAgain | Place::ToggleSidebar => "View",
@@ -74,6 +77,7 @@ impl Place {
     pub fn icon(self) -> Icon {
         match self {
             Place::Home => Icon::Home,
+            Place::Memory => Icon::Memory,
             Place::Loadout => Icon::Loadout,
             Place::Settings => Icon::Settings,
             Place::Pane(p) => p.icon(),
@@ -86,6 +90,7 @@ impl Place {
     pub fn keys(self) -> Option<&'static str> {
         match self {
             Place::Home => Some("⌘1"),
+            Place::Memory => Some("⌘2"),
             Place::Loadout => Some("⌘3"),
             Place::Settings => Some("⌘,"),
             Place::Pane(_) => None,
@@ -279,7 +284,7 @@ pub fn memory_matches(
                 title,
                 detail,
                 marks,
-                action: Action::Copy(rule),
+                action: Action::OpenRule(id),
             }
         })
         .collect()
@@ -605,10 +610,7 @@ mod tests {
         let rows = memory_matches(rules.into_iter(), "Migrations");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].key, "memory/1");
-        assert_eq!(
-            rows[1].action,
-            Action::Copy("Tag a release; run MIGRATIONS first.".to_owned())
-        );
+        assert_eq!(rows[1].action, Action::OpenRule("2".to_owned()));
     }
 
     #[test]

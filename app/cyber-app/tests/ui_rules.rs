@@ -19,7 +19,7 @@ const RULES: [&str; 8] = [
     "scene-state-key",
 ];
 
-const SCREENS: [&str; 4] = ["home", "search", "loadout", "settings"];
+const SCREENS: [&str; 5] = ["home", "memory", "search", "loadout", "settings"];
 
 const KINDS: [&str; 3] = ["loading", "empty", "error"];
 
@@ -510,7 +510,7 @@ fn a_screen_needs_a_loading_an_empty_and_an_error_scene() {
         names,
         ["home", "home-loading", "home-error", "search-empty"]
     );
-    assert_eq!(missing_scenes(&names), 12 - 3);
+    assert_eq!(missing_scenes(&names), 15 - 3);
 }
 
 fn tree(children: Vec<Value>) -> Value {

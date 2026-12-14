@@ -90,7 +90,7 @@ fn the_window_builds_in_both_appearances_with_the_sidebar_and_the_toolbar() {
             .iter()
             .filter_map(|c| c["name"].as_str())
             .collect();
-        assert_eq!(tabs, ["Home", "Chips", "Settings"], "dark={dark}");
+        assert_eq!(tabs, ["Home", "Memory", "Chips", "Settings"], "dark={dark}");
         assert!(
             named(&tree, "tab", "Home").is_some_and(selected),
             "the current section's row is selected, dark={dark}"
@@ -138,10 +138,19 @@ fn a_section_opens_from_its_row() {
     let tree = rt.accessibility_json();
     assert!(named(&tree, "tab", "Chips").is_some_and(selected));
     assert!(named(&tree, "heading", "Chips").is_some());
-    assert!(
-        named(&tree, "tab", "Memory").is_none(),
-        "Memory has no row until it is built"
-    );
+    assert!(named(&tree, "tab", "Memory").is_some_and(|n| !selected(n)));
+}
+
+#[test]
+fn memory_opens_from_its_row() {
+    let mut rt = runtime(true);
+    rt.click("sidebar/section/memory");
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.section, Section::Memory);
+    let tree = rt.accessibility_json();
+    assert!(named(&tree, "tab", "Memory").is_some_and(selected));
+    assert!(named(&tree, "heading", "Memory").is_some());
 }
 
 #[test]
@@ -151,6 +160,8 @@ fn the_sections_are_one_stop_and_up_and_down_move_between_them() {
     assert_eq!(rt.presented_focus_key(), Some("search"));
     press(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("sidebar/section/home"));
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/memory"));
     press(&mut rt, Key::Down);
     assert_eq!(rt.presented_focus_key(), Some("sidebar/section/chips"));
     press(&mut rt, Key::Enter);

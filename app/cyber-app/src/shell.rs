@@ -21,7 +21,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::Home, Section::Loadout, Section::Settings];
+    pub const ALL: [Section; 4] = [
+        Section::Home,
+        Section::Memory,
+        Section::Loadout,
+        Section::Settings,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -50,6 +55,8 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let leading = cx.chrome_insets().leading.max(TRAFFIC_LIGHTS / k);
     let window_w = window.0 / k;
     s.narrow.set(window_w < crate::sidebar::FITS_FROM);
+    s.memory_w
+        .set(window_w - s.sidebar_width() - 2.0 * space::PAGE);
     crate::settings_view::set_compact(
         window_w - s.sidebar_width() < crate::settings_view::COMPACT_BELOW,
     );
@@ -83,9 +90,9 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let body = match s.section {
         _ if s.parts => crate::parts::screen(&t, s),
         Section::Home => crate::home::screen(&t, s),
+        Section::Memory => crate::memory_view::screen(&t, s),
         Section::Loadout => crate::loadout_view::screen(&t, s),
         Section::Settings => crate::settings_view::screen(&t, s),
-        other => placeholder(&t, other),
     }
     .instant_entrances()
     .transition(rune::Transition::none());
@@ -310,29 +317,4 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
         ));
     }
     bar.child(el().w(space::M))
-}
-
-fn placeholder(t: &Tokens, section: Section) -> El {
-    el().key(format!("placeholder/{}", section.label().to_lowercase()))
-        .w_full()
-        .h_full()
-        .child(crate::ui::state::block(
-            t,
-            &format!("placeholder/{}", section.label().to_lowercase()),
-            crate::ui::state::EmptyKind::NotHereYet,
-            Some(crate::ui::state::Preview::Notes),
-            &format!("{} comes in a later version", section.label()),
-            Some("Until then, Home shows what Cyber learned."),
-            Some(
-                crate::ui::button::Button::new(
-                    t,
-                    "placeholder/home",
-                    "Open Home",
-                    crate::ui::button::Tier::Secondary,
-                )
-                .build()
-                .on_press(|s: &mut State| s.go(Section::Home)),
-            ),
-            crate::ui::state::BlockSize::Full,
-        ))
 }

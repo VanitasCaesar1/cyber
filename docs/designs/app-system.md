@@ -162,7 +162,7 @@ The founder's review kept the visual direction and asked for one set of rules, f
 
 **Changes from app-console.md:**
 *   `space::GAP` (14) and `MARGIN` are retired for the scale in [Space](#3-space).
-*   Memory's tab is hidden until Memory is built.
+*   Memory's tab was hidden until Memory was built; it now shows, between Home and Chips.
 *   The window is a sidebar and a toolbar, not a rail and a top bar ([Screen by screen](#15-screen-by-screen)).
 *   Toasts move from the bottom right to the bottom centre.
 *   The map: real repositories only, linear heights, no streets, and the repository panel ([The map](#13-the-map-triage-by-place)).
@@ -530,7 +530,7 @@ These keys add to app-console.md's, which stay: the arrow keys on the map and th
 | Key | Does |
 |---|---|
 | ⌘K | Search |
-| ⌘1, ⌘3, ⌘4 | Home, Loadout, Settings. ⌘2 stays Memory's and does nothing while Memory is hidden, so no key moves when it ships |
+| ⌘1 to ⌘4 | Home, Memory, Chips, Settings. ⌘2 was kept for Memory while its tab was hidden, so no key moved when it shipped |
 | ⌘R | Read again |
 | ⌘, | Settings (⌘4 does the same) |
 | Esc | Close the open sheet, popover or search; focus returns to what opened it |

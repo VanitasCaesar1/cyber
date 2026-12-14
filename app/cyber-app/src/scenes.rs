@@ -4,8 +4,12 @@ use cyber_core::hooks::AgentDirs;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
-use crate::data::{self, HomeData, Hooks, Inputs, MissRow, Overview, Repository, RuleRow, Tone};
+use crate::data::{
+    self, Checked, HomeData, Hooks, Inputs, MissRow, Overview, Quote, Repository, Retirement,
+    RuleRow, Rules, Tone,
+};
 use crate::loadout_edit::Person;
+use crate::memory::Phase;
 use crate::shell::Section;
 use crate::ui::error::{AppError, ErrorCode, classify_dream};
 use crate::ui::state::Loadable;
@@ -66,6 +70,13 @@ fn rule(id: &str, title: &str, text: &str, origin: &str, places: &[&str]) -> Rul
         kept_at: None,
         receipt: None,
         updated: sample_now(),
+        quotes: Vec::new(),
+        sessions: 0,
+        from_you: false,
+        kept_by: None,
+        edited: false,
+        checked: None,
+        retired: None,
     }
 }
 
@@ -253,6 +264,227 @@ fn waiting_rules() -> Vec<RuleRow> {
             &["github.com/acme/web"],
         ),
     ]
+}
+
+fn memory_quote(session: &str, days: i64, text: &str, project: &str) -> Quote {
+    Quote {
+        session: session.to_owned(),
+        at: sample_now() - Duration::days(days),
+        text: text.to_owned(),
+        project: Some(project.to_owned()),
+    }
+}
+
+fn kept_rule(
+    id: &str,
+    title: &str,
+    text: &str,
+    places: &[&str],
+    days: i64,
+    sessions: usize,
+    quotes: Vec<Quote>,
+) -> RuleRow {
+    let at = sample_now() - Duration::days(days);
+    let mut r = rule(id, title, text, "", places);
+    r.created = at - Duration::days(1);
+    r.updated = at;
+    r.kept_at = Some(at);
+    r.receipt = Some("01SAMPLERECEIPT00000000A".to_owned());
+    r.kept_by = Some(cyber_core::lessons::Keeper::Person);
+    r.sessions = sessions;
+    r.from_you = true;
+    r.quotes = quotes;
+    r.checked = Some(Checked {
+        confirmed: true,
+        at: at - Duration::hours(20),
+    });
+    r
+}
+
+fn retired_rule(
+    id: &str,
+    title: &str,
+    text: &str,
+    places: &[&str],
+    days: i64,
+    how: Retirement,
+) -> RuleRow {
+    let at = sample_now() - Duration::days(days);
+    let mut r = rule(id, title, text, "", places);
+    r.created = at - Duration::days(3);
+    r.updated = at;
+    r.sessions = 2;
+    r.from_you = true;
+    r.retired = Some(how);
+    if how == Retirement::Undone {
+        r.kept_at = Some(at - Duration::days(1));
+        r.kept_by = Some(cyber_core::lessons::Keeper::Person);
+    }
+    r
+}
+
+pub fn memory_rules() -> Rules {
+    let api = "github.com/acme/api";
+    let web = "github.com/acme/web";
+    let mut first = kept_rule(
+        "01SAMPLEMEMORY0000000001",
+        "Run migrations before tests",
+        "Run the database migrations before the test suite. A failing test on a fresh checkout usually means they were skipped, so the agent should run them first and not debug the test.",
+        &[api],
+        1,
+        7,
+        vec![
+            memory_quote(
+                "4f2a91c07be3",
+                2,
+                "no, run the migrations first",
+                "acme/api",
+            ),
+            memory_quote("91be0d44a812", 4, "AGAIN. migrations. first.", "acme/api"),
+            memory_quote(
+                "c07d5ae92f10",
+                5,
+                "migrations before the tests, please",
+                "acme/api",
+            ),
+        ],
+    );
+    first.origin = "api".to_owned();
+    first.checked = Some(Checked {
+        confirmed: true,
+        at: sample_now() - Duration::hours(44),
+    });
+    let mut second = kept_rule(
+        "01SAMPLEMEMORY0000000002",
+        "Use pnpm here, never npm",
+        "This repository uses pnpm. Install and run scripts with pnpm; npm writes a second lockfile.",
+        &[web],
+        2,
+        3,
+        vec![memory_quote(
+            "7a3c11d9e0b2",
+            3,
+            "use pnpm, not npm",
+            "acme/web",
+        )],
+    );
+    second.origin = "web".to_owned();
+    let third = kept_rule(
+        "01SAMPLEMEMORY0000000003",
+        "Never push straight to main",
+        "Open a branch and a pull request; never push to main.",
+        &[],
+        4,
+        5,
+        vec![memory_quote(
+            "b8e20f3a6c55",
+            6,
+            "don't push to main",
+            "~/code",
+        )],
+    );
+    let fourth = kept_rule(
+        "01SAMPLEMEMORY0000000004",
+        "Keep tests under tests/",
+        "Put new integration tests in tests/, next to the existing ones.",
+        &[api],
+        6,
+        2,
+        vec![memory_quote(
+            "0c9d7e51a3f8",
+            8,
+            "tests go in tests/",
+            "acme/api",
+        )],
+    );
+    let mut waiting_first = rule(
+        "01SAMPLEMEMORY0000000005",
+        "Name the branch before the first push",
+        "Create the branch with its final name before the first push, so the pull request keeps it.",
+        "web",
+        &[web],
+    );
+    waiting_first.why = Some("names a command: git push".to_owned());
+    waiting_first.sessions = 2;
+    waiting_first.from_you = true;
+    waiting_first.quotes = vec![memory_quote(
+        "e41b6f0d22a7",
+        1,
+        "name the branch first, then push",
+        "acme/web",
+    )];
+    let mut waiting_second = rule(
+        "01SAMPLEMEMORY0000000006",
+        "Check the simulator count before booting one",
+        "Two simulators is the limit on this Mac; list the booted ones first.",
+        "from Claude Code's memory",
+        &[],
+    );
+    waiting_second.created = sample_now() - Duration::days(2);
+    waiting_second.updated = sample_now() - Duration::days(2);
+    let mut waiting_third = rule(
+        "01SAMPLEMEMORY0000000007",
+        "Run the formatter before committing",
+        "Run cargo fmt before every commit; the checks fail on formatting drift.",
+        "api",
+        &[api],
+    );
+    waiting_third.note = Some("Craft.md".to_owned());
+    waiting_third.why = Some("names a command: cargo fmt".to_owned());
+    waiting_third.sessions = 3;
+    waiting_third.from_you = true;
+    waiting_third.created = sample_now() - Duration::days(3);
+    waiting_third.updated = sample_now() - Duration::days(3);
+    waiting_third.quotes = vec![
+        memory_quote("5d02a8c4b1e9", 3, "run cargo fmt first", "acme/api"),
+        memory_quote("a6f31c9e7d40", 5, "you forgot to format again", "acme/api"),
+    ];
+    Rules {
+        kept: vec![first, second, third, fourth],
+        waiting: vec![waiting_first, waiting_second, waiting_third],
+        retired: vec![
+            retired_rule(
+                "01SAMPLEMEMORY0000000008",
+                "Pin Node to 20",
+                "Use Node 20 for this repository.",
+                &[web],
+                2,
+                Retirement::Undone,
+            ),
+            retired_rule(
+                "01SAMPLEMEMORY0000000009",
+                "Prefer small commits",
+                "Make small commits.",
+                &[],
+                5,
+                Retirement::Dismissed,
+            ),
+            retired_rule(
+                "01SAMPLEMEMORY0000000010",
+                "Skip the linter on docs",
+                "Do not run the linter when only docs changed.",
+                &[api],
+                9,
+                Retirement::Dismissed,
+            ),
+        ],
+    }
+}
+
+pub fn memory(s: &mut State, phase: Option<Phase>, pick: Option<&str>) {
+    let mut o = overview(|_| {});
+    o.rules = memory_rules();
+    show(s, o);
+    s.section = Section::Memory;
+    s.memory.phase = phase;
+    s.memory.selected = pick.map(str::to_owned);
+}
+
+pub fn memory_empty(s: &mut State) {
+    let mut o = overview(|_| {});
+    o.rules = Rules::default();
+    show(s, o);
+    s.section = Section::Memory;
 }
 
 pub fn rules(s: &mut State) {

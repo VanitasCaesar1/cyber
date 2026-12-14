@@ -9,6 +9,8 @@ pub mod loadout_edit;
 pub mod loadout_sheet;
 pub mod loadout_view;
 pub mod login;
+pub mod memory;
+pub mod memory_view;
 pub mod onboard;
 pub mod parts;
 pub mod prefs;
@@ -163,6 +165,8 @@ pub struct State {
     pub reread: bool,
     pub asked_read: bool,
     pub home_view: home::HomeView,
+    pub memory: memory::View,
+    pub memory_w: Cell<f32>,
     pub parts: bool,
     pub acts: actions::Actions,
     pub appearance: prefs::Appearance,
@@ -235,6 +239,8 @@ impl Default for State {
             reread: false,
             asked_read: false,
             home_view: home::HomeView::default(),
+            memory: memory::View::default(),
+            memory_w: Cell::new(0.0),
             parts: false,
             acts: actions::Actions::default(),
             appearance: prefs::Appearance::default(),
@@ -478,6 +484,7 @@ impl State {
                 }
             }
             search::Action::Go(place) => self.go_to(*place),
+            search::Action::OpenRule(id) => self.open_rule(id),
         }
     }
 
@@ -485,6 +492,7 @@ impl State {
         self.search.open = false;
         match place {
             search::Place::Home => self.go(Section::Home),
+            search::Place::Memory => self.go(Section::Memory),
             search::Place::Loadout => self.go(Section::Loadout),
             search::Place::Settings => self.go(Section::Settings),
             search::Place::Pane(pane) => {
@@ -568,11 +576,9 @@ impl State {
             self.reload();
             return true;
         }
-        if ev.is_command('2') {
-            return true;
-        }
         let section = [
             ('1', Section::Home),
+            ('2', Section::Memory),
             ('3', Section::Loadout),
             ('4', Section::Settings),
             (',', Section::Settings),
@@ -589,6 +595,9 @@ impl State {
             return true;
         }
         if self.section == Section::Home && !self.search.open && self.home_key(ev) {
+            return true;
+        }
+        if self.section == Section::Memory && !self.search.open && self.memory_key(ev) {
             return true;
         }
         if self.section == Section::Loadout && !self.search.open && self.confirm.is_none() {
@@ -1028,6 +1037,71 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Memory;
                 s.load_now();
             }),
+            ("memory-current", |s| scenes::memory(s, None, None)),
+            ("memory-in-use", |s| {
+                scenes::memory(
+                    s,
+                    Some(memory::Phase::InUse),
+                    Some("01SAMPLEMEMORY0000000001"),
+                )
+            }),
+            ("memory-waiting", |s| {
+                scenes::memory(
+                    s,
+                    Some(memory::Phase::Waiting),
+                    Some("01SAMPLEMEMORY0000000007"),
+                )
+            }),
+            ("memory-retired", |s| {
+                scenes::memory(
+                    s,
+                    Some(memory::Phase::Retired),
+                    Some("01SAMPLEMEMORY0000000008"),
+                )
+            }),
+            ("memory-evidence", |s| {
+                scenes::memory(s, None, Some("01SAMPLEMEMORY0000000001"))
+            }),
+            ("memory-edit", |s| {
+                scenes::memory(
+                    s,
+                    Some(memory::Phase::Waiting),
+                    Some("01SAMPLEMEMORY0000000007"),
+                );
+                s.start_edit("01SAMPLEMEMORY0000000007");
+            }),
+            ("memory-no-match", |s| {
+                scenes::memory(s, None, None);
+                s.memory.query = TextEdit::new("zebra");
+            }),
+            ("memory-empty", scenes::memory_empty),
+            ("memory-loading", |s| {
+                s.section = Section::Memory;
+                s.paused = true;
+                s.skeleton = true;
+                s.data = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
+            }),
+            ("memory-error", |s| failed_scene(s, Section::Memory)),
+            ("memory-toast", |s| {
+                scenes::memory(s, None, Some("01SAMPLEMEMORY0000000001"));
+                s.toast(
+                    ui::toast::Toast::undo("Undone", ui::toast::Undo::now(|_| {}))
+                        .detail("Same as cyber lessons undo 01SAMPLEMEMO\u{2026}"),
+                );
+            }),
+            ("memory-narrow", |s| {
+                scenes::memory(s, None, None);
+                s.sidebar_peek = true;
+            }),
+            ("memory-narrow-sheet", |s| {
+                scenes::memory(s, None, Some("01SAMPLEMEMORY0000000001"));
+                s.sidebar_peek = true;
+                s.acts.sheet = Some(actions::Sheet::Memory {
+                    trigger: "memory/row/01SAMPLEMEMORY0000000001".to_owned(),
+                });
+            }),
             ("loadout", |s| {
                 s.section = Section::Loadout;
                 s.load_now();
@@ -1174,6 +1248,14 @@ pub fn spec() -> AppSpec<State> {
         on_key: Some(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if let Some(change) = zoom::change_of(ev) {
                 s.change_zoom(change, tx);
+                return true;
+            }
+            if s.section == Section::Memory
+                && ev.is_command('f')
+                && !s.modal_open()
+                && !s.search.open
+            {
+                tx.focus_when_shown("memory/search".to_owned(), true);
                 return true;
             }
             let used = s.key(ev);
@@ -1335,6 +1417,16 @@ pub fn menu_for(zoom: zoom::Zoom) -> Vec<MenuItem<State>> {
         .id("go-home")
         .menu("View")
         .key_equivalent(key("cmd+1")),
+        MenuItem::new("Memory", |s: &mut State, _| {
+            if s.modal_open() {
+                return;
+            }
+            s.go(Section::Memory);
+            s.search.open = false;
+        })
+        .id("go-memory")
+        .menu("View")
+        .key_equivalent(key("cmd+2")),
         MenuItem::new("Chips", |s: &mut State, _| {
             if s.modal_open() {
                 return;
@@ -1420,7 +1512,7 @@ mod tests {
 
     #[test]
     fn the_menu_bar_holds_every_shortcut_the_window_answers() {
-        assert_eq!(menu().len(), 14);
+        assert_eq!(menu().len(), 15);
     }
     use std::time::Instant;
 
