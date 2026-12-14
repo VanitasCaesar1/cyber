@@ -726,6 +726,7 @@ pub fn welcome_ranked(s: &mut State) {
     w.estimate = Some(crate::onboard::Estimate {
         calls: 4,
         command: "claude -p".to_owned(),
+        commands: crate::onboard::Commands::default(),
         model_found: true,
         looked_for: vec!["claude".to_owned()],
         groups: Vec::new(),
@@ -734,29 +735,70 @@ pub fn welcome_ranked(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_ranked_removed(s: &mut State) {
+    welcome_ranked(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        let line = serde_json::json!({"event": "count", "files_done": 864, "files_total": 864, "sessions": 864, "corrections": 412, "removed": {"provider": 3, "email": 1, "github": 1}, "reached": "2026-06-14T09:00:00Z"});
+        w.reading.apply(&line.to_string());
+    }
+}
+
 fn sample_estimate() -> crate::onboard::Estimate {
-    crate::onboard::Estimate {
-        calls: 4,
-        command: "claude -p".to_owned(),
-        model_found: true,
-        looked_for: vec!["claude".to_owned()],
-        groups: vec![
-            crate::onboard::Group {
-                id: 0,
-                quote: "use pnpm, not npm".to_owned(),
-                sessions: 9,
-            },
-            crate::onboard::Group {
-                id: 1,
-                quote: "don't mock the database in tests".to_owned(),
-                sessions: 7,
-            },
-            crate::onboard::Group {
-                id: 2,
-                quote: "keep the diff small".to_owned(),
-                sessions: 5,
-            },
-        ],
+    let line = serde_json::json!({
+        "event": "estimate",
+        "calls": 4,
+        "command": ["claude", "-p", "--no-session-persistence"],
+        "commands": {
+            "draft": ["claude", "-p", "--no-session-persistence"],
+            "review": ["claude", "-p", "--model", "haiku", "--no-session-persistence"]
+        },
+        "model": {"found": true, "looked_for": ["claude"]},
+        "unmatched": 0,
+        "groups": [
+            {"id": 0, "quote": "use pnpm, not npm", "sessions": 9, "last": "2026-12-10T09:00:00Z",
+             "evidence": {
+                "n": 1, "kind": "correction", "sessions": 9, "profiles": ["default", "work"],
+                "evidence": [
+                    {"action": "agent: ran npm install", "quote": "no, use pnpm here, never npm", "profile": "default", "project": "web"},
+                    {"action": "agent: ran npm test", "quote": "pnpm, not npm", "profile": "work", "project": null},
+                    {"action": "agent: edited package.json", "quote": "we use pnpm in every repo", "profile": "default", "project": "api"}
+                ],
+                "notes": [{"path": "~/.claude/CLAUDE.md", "headings": ["Tooling", "Style"]}]
+             }},
+            {"id": 1, "quote": "don't mock the database in tests", "sessions": 7, "last": "2026-12-09T09:00:00Z",
+             "evidence": {
+                "n": 2, "kind": "correction", "sessions": 7, "profiles": ["default"],
+                "evidence": [
+                    {"action": "agent: wrote a mock for the store", "quote": "don't mock the database in tests", "profile": "default", "project": "api"}
+                ],
+                "notes": [],
+                "reverses": "Mock slow dependencies in tests."
+             }},
+            {"id": 2, "quote": "keep the diff small", "sessions": 5, "last": "2026-12-08T09:00:00Z",
+             "evidence": {
+                "n": 3, "kind": "correction", "sessions": 5, "profiles": ["default"],
+                "evidence": [
+                    {"action": "agent: changed 14 files", "quote": "keep the diff small, I can't review this", "profile": "default", "project": null}
+                ],
+                "notes": []
+             }}
+        ]
+    });
+    crate::onboard::Estimate::parse(&line.to_string()).expect("the sample estimate parses")
+}
+
+pub fn welcome_draft_start(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Draft);
+    w.estimate = Some(sample_estimate());
+    w.estimate_asked = true;
+    w.draft_offered = true;
+    open_welcome(s, w);
+}
+
+pub fn welcome_draft_start_all(s: &mut State) {
+    welcome_draft_start(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        w.draft_all = true;
     }
 }
 
@@ -774,6 +816,8 @@ pub fn welcome_draft(s: &mut State) {
     }
     w.estimate = Some(estimate);
     w.draft_run = Some(1);
+    w.draft_offered = true;
+    w.draft_started = true;
     open_welcome(s, w);
 }
 

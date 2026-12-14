@@ -74,7 +74,7 @@ impl Step {
     pub fn return_presses(self) -> bool {
         matches!(
             self,
-            Step::Hello | Step::Install | Step::Detect | Step::Draft | Step::Keep
+            Step::Hello | Step::Install | Step::Detect | Step::Keep
         )
     }
 
@@ -326,6 +326,9 @@ pub struct Welcome {
     pub redraft: bool,
     pub drafting: Drafting,
     pub draft_run: Option<u64>,
+    pub draft_offered: bool,
+    pub draft_started: bool,
+    pub draft_all: bool,
     pub stopping: bool,
     pub keep: KeepState,
     pub start_block: Option<String>,
@@ -396,6 +399,9 @@ impl Welcome {
             redraft: false,
             drafting: Drafting::default(),
             draft_run: None,
+            draft_offered: false,
+            draft_started: false,
+            draft_all: false,
             stopping: false,
             keep: KeepState::default(),
             start_block: None,
@@ -447,7 +453,9 @@ impl Welcome {
     }
 
     pub fn primary_writes(&self) -> bool {
-        self.step.writes() && (self.step != Step::Install || self.offers_install())
+        self.step.writes()
+            && self.step != Step::Index
+            && (self.step != Step::Install || self.offers_install())
     }
 
     pub fn engine_unusable(&self) -> bool {
@@ -491,9 +499,25 @@ impl Welcome {
     pub fn earlier(&self) -> bool {
         match self.step {
             Step::Detect | Step::Index => matches!(self.detect, Probe::Idle),
-            Step::Draft => !self.drafted(),
+            Step::Draft => !self.drafted() && !self.draft_offered,
             _ => false,
         }
+    }
+
+    pub fn can_back(&self) -> bool {
+        self.ready() && !self.busy() && !(self.step == Step::Draft && self.draft_run.is_some())
+    }
+
+    pub fn draft_pending(&self) -> bool {
+        self.step == Step::Draft && self.draft_offered && !self.draft_started
+    }
+
+    pub fn draft_sendable(&self) -> bool {
+        self.draft_pending()
+            && self
+                .estimate
+                .as_ref()
+                .is_some_and(|e| e.model_found && e.calls > 0)
     }
 
     pub fn agents_done(&self) -> bool {
@@ -591,6 +615,7 @@ impl Welcome {
                     && !self.keep.leaving
             }
             Step::Draft if self.earlier() => true,
+            Step::Draft if self.draft_pending() => self.draft_sendable(),
             Step::Draft => self.drafting.ended() && self.drafting.failed.is_none(),
             Step::Keep => {
                 self.keep.waiting.is_some()
@@ -958,8 +983,13 @@ impl State {
             return false;
         }
         let installs = w.installs();
-        let (earlier, again, drafted, agents_done) =
-            (w.earlier(), w.read_here(), w.drafted(), w.agents_done());
+        let (earlier, again, drafted, agents_done, pending) = (
+            w.earlier(),
+            w.read_here(),
+            w.drafted(),
+            w.agents_done(),
+            w.draft_pending(),
+        );
         match w.step {
             Step::Hello => self.move_to(Step::Install, false, reduced),
             Step::Install => match w.check {
@@ -978,7 +1008,8 @@ impl State {
             Step::Detect if earlier || agents_done => self.move_to(Step::Index, false, reduced),
             Step::Detect => self.confirm_read(reduced),
             Step::Index if earlier || drafted => self.move_to(Step::Draft, false, reduced),
-            Step::Index => self.start_draft(reduced),
+            Step::Index => self.open_draft(reduced),
+            Step::Draft if pending => self.start_draft(),
             Step::Draft => self.go_keep(reduced),
             Step::Keep => self.review_hooks(reduced),
             Step::Deliver => self.install_hooks_step(reduced),
@@ -1048,6 +1079,7 @@ impl State {
         match w.step {
             Step::Hello | Step::Install | Step::Detect => self.leave_by_skip(),
             Step::Index => self.skip_drafting(),
+            Step::Draft if w.draft_pending() => self.skip_drafting(),
             Step::Draft => self.stop_drafting(reduced),
             Step::Keep => return false,
             Step::Deliver => self.skip_hooks(),
@@ -1248,7 +1280,7 @@ impl State {
 
     fn drafting_is_skipped(&self) -> bool {
         self.welcome_shown().is_some_and(|w| {
-            w.step == Step::Index
+            matches!(w.step, Step::Index | Step::Draft)
                 && w.estimate
                     .as_ref()
                     .is_none_or(|e| e.calls > 0 || !e.model_found)
@@ -1269,21 +1301,40 @@ impl State {
         }
     }
 
-    fn start_draft(&mut self, reduced: bool) {
+    fn open_draft(&mut self, reduced: bool) {
+        if let Some(w) = self.welcome_mut() {
+            w.draft_offered = true;
+        }
+        self.move_to(Step::Draft, false, reduced);
+    }
+
+    fn start_draft(&mut self) {
         let Some(calls) = self
             .welcome_shown()
+            .filter(|w| w.draft_sendable())
             .and_then(|w| w.estimate.as_ref())
             .map(|e| e.calls)
         else {
             return;
         };
-        self.move_to(Step::Draft, false, reduced);
         self.run_draft(calls);
+    }
+
+    pub fn welcome_show_all(&mut self) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if !w.draft_pending() {
+            return false;
+        }
+        w.draft_all = !w.draft_all;
+        true
     }
 
     fn run_draft(&mut self, calls: usize) {
         let run = self.spawn_with(Ask::Draft, &["--calls".to_owned(), calls.to_string()]);
         if let Some(w) = self.welcome_mut() {
+            w.draft_started = true;
             w.draft_run = run;
             w.stopping = false;
             w.drafting.begin();
@@ -1918,7 +1969,7 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() || w.busy() {
+        if !w.can_back() {
             return false;
         }
         let Some(to) = w.step.back() else {
@@ -2314,7 +2365,7 @@ impl State {
             return false;
         };
         w.keep.leaving = false;
-        if matches!(w.step, Step::Index | Step::Keep) {
+        if matches!(w.step, Step::Index | Step::Draft | Step::Keep) {
             self.go_deliver(reduced);
         }
         self.reload_after_write();

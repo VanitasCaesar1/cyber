@@ -198,14 +198,15 @@ for theme in dark light; do
   # Agents, Keep, Hooks and Nightly also have the done state Back opens, with its undo.
   for scene in welcome-hello welcome-arriving welcome-install welcome-install-brew welcome-install-translocated \
     welcome-engine-old welcome-engine-broken welcome-detect welcome-detect-none \
-    welcome-counting welcome-ranked welcome-draft welcome-keep welcome-keep-rest welcome-keep-stopped \
+    welcome-counting welcome-ranked welcome-ranked-removed welcome-draft-start welcome-draft-start-all \
+    welcome-draft welcome-keep welcome-keep-rest welcome-keep-stopped \
     welcome-deliver welcome-schedule \
     welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
   for scene in welcome-hello welcome-install welcome-install-brew welcome-install-translocated \
     welcome-engine-old welcome-engine-broken welcome-detect \
-    welcome-counting welcome-ranked \
+    welcome-counting welcome-ranked welcome-ranked-removed welcome-draft-start welcome-draft-start-all \
     welcome-draft welcome-keep welcome-keep-rest welcome-keep-stopped welcome-deliver welcome-schedule \
     welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
@@ -275,9 +276,10 @@ done
 # and the two Install screens for an older Homebrew engine and an app run from Downloads, each at
 # both sizes in both appearances, 8, Hello's Reduce Motion still at both sizes, 2, Keep's confirm
 # line and its stopped line, each at both sizes in both appearances, 8, and Memory's eleven scenes
-# at the full size and four at the least size, 15 a theme, 30.
+# at the full size and four at the least size, 15 a theme, 30, and Welcome's three scenes for Read
+# with a removed line and Draft before the press, at both sizes in both appearances, 12.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

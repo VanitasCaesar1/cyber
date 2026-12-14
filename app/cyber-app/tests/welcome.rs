@@ -21,7 +21,7 @@ case "$1 $2" in
   "onboard status") cat "$dir/status.json"; echo '{"event":"end"}' ;;
   "onboard detect") cat "$dir/detect.json"; echo '{"event":"end"}' ;;
   "onboard read")
-    echo '{"event":"count","files_done":3,"files_total":9,"sessions":3,"corrections":2,"reached":"2026-11-02T09:00:00Z"}'
+    echo '{"event":"count","files_done":3,"files_total":9,"sessions":3,"corrections":2,"removed":{"provider":3,"email":1},"reached":"2026-11-02T09:00:00Z"}'
     echo '{"event":"repeated","id":1,"quote":"use pnpm, not npm","count":3,"last":"2026-12-08T10:00:00Z","agents":["claude-code"]}'
     if read line; then
       echo "$line" >> "$dir/stdin.log"
@@ -45,7 +45,7 @@ case "$1 $2" in
   "onboard draft")
     calls=$(cat "$dir/calls")
     if [ "$3" = "--estimate" ]; then
-      echo "{\"event\":\"estimate\",\"calls\":$calls,\"command\":[\"claude\",\"-p\",\"--setting-sources\"],\"groups\":[{\"id\":0,\"quote\":\"use pnpm, not npm\",\"sessions\":3},{\"id\":1,\"quote\":\"keep the diff small\",\"sessions\":2}],\"model\":{\"found\":true,\"looked_for\":[\"claude\"]}}"
+      echo "{\"event\":\"estimate\",\"calls\":$calls,\"command\":[\"claude\",\"-p\",\"--setting-sources\"],\"commands\":{\"draft\":[\"claude\",\"-p\",\"--setting-sources\"],\"review\":[\"reviewer\",\"--strict\"]},\"groups\":[{\"id\":0,\"quote\":\"use pnpm, not npm\",\"sessions\":3,\"evidence\":{\"n\":1,\"evidence\":[{\"action\":\"agent: ran npm install\",\"quote\":\"no, use pnpm here\",\"profile\":\"work\",\"project\":null}],\"notes\":[{\"path\":\"~/CLAUDE.md\",\"headings\":[\"Tooling\"]}]}},{\"id\":1,\"quote\":\"keep the diff small\",\"sessions\":2,\"evidence\":{\"n\":2,\"evidence\":[{\"action\":\"agent: changed 14 files\",\"quote\":\"split this change\",\"profile\":\"work\",\"project\":null}],\"notes\":[]}}],\"model\":{\"found\":true,\"looked_for\":[\"claude\"]}}"
       echo '{"event":"end"}'
     elif [ "$4" != "$(cat "$dir/accepts")" ]; then
       echo "{\"event\":\"error\",\"message\":\"the estimate is $(cat "$dir/accepts") model calls, not $4\"}"
@@ -475,15 +475,14 @@ fn at_estimate(w: &World, rt: &mut Runtime<State>) {
 }
 
 #[test]
-fn the_estimates_command_and_calls_fill_the_consent_note_and_draft_rules_sends_them() {
+fn read_shows_the_consent_nowhere_and_draft_opens_draft_without_sending() {
     let w = world();
     let mut rt = runtime(&w);
     open_at(&w, &mut rt, AT_INDEX);
     assert!(
         !rt.state.welcome_primary(),
-        "draft rules is off until the estimate is in"
+        "draft is off until the estimate is in"
     );
-    assert!(!ran(&w, "onboard draft --calls 2"));
     wait_for(
         &mut rt,
         "the estimate",
@@ -491,8 +490,39 @@ fn the_estimates_command_and_calls_fill_the_consent_note_and_draft_rules_sends_t
     );
     frame(&mut rt);
     let tree = names(&rt);
+    assert!(!tree.contains("redaction is pattern matching"), "{tree}");
+    assert!(!tree.contains("about 2 calls"), "{tree}");
+    assert!(has_name(&rt, "Draft"), "{tree}");
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+    std::thread::sleep(Duration::from_millis(300));
+    frame(&mut rt);
+    assert!(!ran(&w, "onboard draft --calls 2"), "{:?}", w.args());
+    assert!(
+        !w.stdin().iter().any(|l| l.contains("stop")),
+        "{:?}",
+        w.stdin()
+    );
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Drafts can be wrong, and redaction is pattern matching."),
+        "{tree}"
+    );
     assert!(tree.contains("about 2 calls"), "{tree}");
     assert!(tree.contains("claude -p"));
+    assert!(has_name(&rt, "Start drafting"));
+    assert!(has_name(&rt, "Skip drafting"));
+}
+
+#[test]
+fn start_drafting_is_the_press_that_sends_and_its_leave_becomes_stop_drafting() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert!(!ran(&w, "onboard draft --calls 2"));
     assert!(rt.state.welcome_primary());
     settle(&mut rt);
     assert_eq!(step(&rt.state), Some(Step::Draft));
@@ -510,11 +540,116 @@ fn the_estimates_command_and_calls_fill_the_consent_note_and_draft_rules_sends_t
     );
 }
 
+fn at_draft(w: &World, rt: &mut Runtime<State>) {
+    at_estimate(w, rt);
+    assert!(rt.state.welcome_primary());
+    settle(rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+}
+
+#[test]
+fn draft_shows_the_first_groups_evidence_the_two_commands_and_the_rest_on_show_all() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_draft(&w, &mut rt);
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("no, use pnpm here"), "{tree}");
+    assert!(tree.contains("ran npm install"), "{tree}");
+    assert!(tree.contains("~/CLAUDE.md"), "{tree}");
+    assert!(!tree.contains("split this change"), "{tree}");
+    assert!(tree.contains("claude -p --setting-sources"), "{tree}");
+    assert!(tree.contains("reviewer --strict"), "{tree}");
+    assert!(tree.contains("Show all 2 groups"), "{tree}");
+    let before = w.stdin().len();
+    click(&mut rt, "welcome/draft/show-all");
+    let tree = names(&rt);
+    assert!(tree.contains("split this change"), "{tree}");
+    assert_eq!(w.stdin().len(), before);
+    assert!(!ran(&w, "onboard draft --calls 2"));
+}
+
+#[test]
+fn start_drafting_is_disabled_until_the_estimate_lands() {
+    use cyber_app::onboard::Estimate;
+    let w = world();
+    let mut rt = runtime(&w);
+    let mut draft = cyber_app::welcome::Welcome::at(Step::Draft);
+    draft.draft_offered = true;
+    rt.state.welcome = Slot::Open(Box::new(draft));
+    frame(&mut rt);
+    assert!(disabled(&rt, "Start drafting"));
+    assert!(!rt.state.welcome_primary());
+    assert!(!ran(&w, "onboard draft --calls 2"));
+    let line = r#"{"event":"estimate","calls":2,"command":["claude","-p"],"commands":{"draft":["claude","-p"],"review":["claude","-p"]},"groups":[],"model":{"found":true,"looked_for":["claude"]}}"#;
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        w.estimate = Estimate::parse(line);
+    }
+    frame(&mut rt);
+    assert!(!disabled(&rt, "Start drafting"));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    wait_for(&mut rt, "the draft to start", |_| {
+        ran(&w, "onboard draft --calls 2")
+    });
+}
+
+#[test]
+fn return_presses_nothing_on_draft() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_draft(&w, &mut rt);
+    frame(&mut rt);
+    let before = w.stdin().len();
+    assert!(rt.find("welcome/primary/return").is_none());
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    std::thread::sleep(Duration::from_millis(200));
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+    assert!(!ran(&w, "onboard draft --calls 2"), "{:?}", w.args());
+    assert_eq!(w.stdin().len(), before);
+}
+
+#[test]
+fn skip_drafting_on_draft_before_the_press_records_the_skip_and_sends_nothing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_draft(&w, &mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "hooks", |s| step(s) == Some(Step::Deliver));
+    assert!(ran(&w, "onboard keep --skip-drafting"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard draft --calls 2"));
+}
+
+#[test]
+fn read_shows_the_removed_line_from_the_event_and_hides_it_when_nothing_was_removed() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the count",
+        |s| matches!(&s.welcome, Slot::Open(w) if !w.reading.removed.is_empty()),
+    );
+    frame(&mut rt);
+    assert!(
+        has_name(&rt, "Removed before indexing: 3 API keys, 1 email."),
+        "{}",
+        names(&rt)
+    );
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        w.reading.removed.clear();
+    }
+    frame(&mut rt);
+    assert!(!names(&rt).contains("Removed before indexing"));
+}
+
 #[test]
 fn a_refused_draft_shows_its_error_and_try_again_asks_for_the_estimate_again() {
     let w = world();
     let mut rt = runtime(&w);
-    at_estimate(&w, &mut rt);
+    at_draft(&w, &mut rt);
     w.put("accepts", "3");
     assert!(rt.state.welcome_primary());
     settle(&mut rt);
@@ -549,14 +684,18 @@ fn stop_drafting_sends_stop_and_goes_to_keep() {
     let w = world();
     w.put("slow", "");
     let mut rt = runtime(&w);
-    at_estimate(&w, &mut rt);
+    at_draft(&w, &mut rt);
     assert!(rt.state.welcome_primary());
     settle(&mut rt);
+    frame(&mut rt);
     wait_for(
         &mut rt,
         "the first draft",
         |s| matches!(&s.welcome, Slot::Open(w) if !w.drafting.drafts.is_empty()),
     );
+    frame(&mut rt);
+    assert!(has_name(&rt, "Stop drafting"), "{}", names(&rt));
+    assert!(!has_name(&rt, "Skip drafting"));
     assert!(rt.state.welcome_leave());
     wait_for(&mut rt, "keep", |s| step(s) == Some(Step::Keep));
     settle(&mut rt);
@@ -1478,7 +1617,7 @@ fn the_primary_shows_the_return_keycap_exactly_where_return_presses_it() {
         assert_eq!(
             matches!(
                 step,
-                Step::Hello | Step::Install | Step::Detect | Step::Draft | Step::Keep
+                Step::Hello | Step::Install | Step::Detect | Step::Keep
             ),
             step.return_presses(),
             "{name}"
@@ -2425,6 +2564,8 @@ fn walk(w: &World, rt: &mut Runtime<State>, to: Step) {
         return;
     }
     go(rt, Step::Index);
+    assert_eq!(count(w, "onboard draft --calls 2"), 0);
+    go(rt, Step::Draft);
     wait_for(
         rt,
         "the drafts",
@@ -3524,23 +3665,23 @@ fn hooks_with_every_file_unchanged_says_nothing_changes() {
 }
 
 #[test]
-fn an_engine_at_contract_four_is_too_old_for_the_app() {
+fn an_engine_at_contract_five_is_too_old_for_the_app() {
     use cyber_app::welcome::Check;
     let w = world();
     let mut rt = runtime(&w);
-    let four = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.1.0","contract":4}}"#;
-    landed_on_install(&w, &mut rt, four);
+    let five = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.1.0","contract":5}}"#;
+    landed_on_install(&w, &mut rt, five);
     assert_eq!(check_of(&rt.state), Some(Check::TooOld));
     assert!(has_name(&rt, "Cyber needs an update."));
 
     let w = world();
     let mut rt = runtime(&w);
-    let five = format!(
+    let six = format!(
         r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{{"version":"1.1.0","contract":{}}}}}"#,
         cyber_app::onboard::ONBOARD_CONTRACT
     );
-    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 5);
-    open_at(&w, &mut rt, &five);
+    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 6);
+    open_at(&w, &mut rt, &six);
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
 }
 

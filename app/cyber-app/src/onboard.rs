@@ -14,7 +14,7 @@ pub enum Phase {
     Done,
 }
 
-pub const ONBOARD_CONTRACT: u32 = 5;
+pub const ONBOARD_CONTRACT: u32 = 6;
 
 pub const INSTALL_LINE: &str =
     "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
@@ -275,19 +275,109 @@ impl Detected {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub action: String,
+    pub quote: String,
+    pub profile: Option<String>,
+    pub project: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteRef {
+    pub path: String,
+    pub headings: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Sent {
+    pub turns: Vec<Turn>,
+    pub notes: Vec<NoteRef>,
+    pub reverses: Option<String>,
+}
+
+impl Sent {
+    fn parse(v: &Value) -> Sent {
+        let text = |v: &Value| {
+            v.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        Sent {
+            turns: v["evidence"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|e| {
+                            Some(Turn {
+                                action: text(&e["action"])
+                                    .map(|a| a.trim_start_matches("agent: ").to_owned())
+                                    .unwrap_or_default(),
+                                quote: text(&e["quote"])?,
+                                profile: text(&e["profile"]),
+                                project: text(&e["project"]),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            notes: v["notes"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|n| {
+                            Some(NoteRef {
+                                path: text(&n["path"])?,
+                                headings: n["headings"]
+                                    .as_array()
+                                    .map(|h| h.iter().filter_map(text).collect())
+                                    .unwrap_or_default(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            reverses: text(&v["reverses"]),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.turns.is_empty() && self.notes.is_empty() && self.reverses.is_none()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub id: usize,
     pub quote: String,
     pub sessions: u64,
+    pub sent: Sent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Commands {
+    pub draft: Vec<String>,
+    pub review: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Estimate {
     pub calls: usize,
     pub command: String,
+    pub commands: Commands,
     pub model_found: bool,
     pub looked_for: Vec<String>,
     pub groups: Vec<Group>,
+}
+
+fn words_of(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 impl Estimate {
@@ -296,24 +386,25 @@ impl Estimate {
         if v["event"] != "estimate" {
             return None;
         }
-        let words = |v: &Value| -> Vec<String> {
-            v.as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|s| s.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default()
+        let mut commands = Commands {
+            draft: words_of(&v["commands"]["draft"]),
+            review: words_of(&v["commands"]["review"]),
         };
+        if commands.draft.is_empty() {
+            commands.draft = words_of(&v["command"]);
+        }
         Some(Estimate {
             calls: v["calls"].as_u64()? as usize,
-            command: words(&v["command"])
-                .into_iter()
+            command: commands
+                .draft
+                .iter()
                 .take(2)
+                .cloned()
                 .collect::<Vec<_>>()
                 .join(" "),
+            commands,
             model_found: v["model"]["found"].as_bool().unwrap_or(false),
-            looked_for: words(&v["model"]["looked_for"]),
+            looked_for: words_of(&v["model"]["looked_for"]),
             groups: v["groups"]
                 .as_array()
                 .map(|g| {
@@ -323,6 +414,7 @@ impl Estimate {
                                 id: g["id"].as_u64()? as usize,
                                 quote: g["quote"].as_str()?.to_owned(),
                                 sessions: g["sessions"].as_u64().unwrap_or(0),
+                                sent: Sent::parse(&g["evidence"]),
                             })
                         })
                         .collect()
@@ -386,6 +478,7 @@ pub struct Reading {
     pub sessions: u64,
     pub corrections: u64,
     pub by_agent: BTreeMap<String, u64>,
+    pub removed: BTreeMap<String, u64>,
     pub quotes: Vec<Quote>,
     pub thirty: Option<Thirty>,
     pub confirmed: bool,
@@ -414,6 +507,7 @@ impl Reading {
                 self.sessions = num("sessions").unwrap_or(self.sessions);
                 self.corrections = num("corrections").unwrap_or(self.corrections);
                 self.by_agent = by_agent(&v["by_agent"]);
+                self.removed = by_agent(&v["removed"]);
                 Change::Counted
             }
             Some("repeated") => {
@@ -475,6 +569,32 @@ impl Reading {
             }
             _ => Change::None,
         }
+    }
+
+    pub fn removed_line(&self) -> Option<String> {
+        let mut ranked: Vec<(&String, &u64)> =
+            self.removed.iter().filter(|(_, n)| **n > 0).collect();
+        ranked.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        let parts: Vec<String> = ranked
+            .into_iter()
+            .map(|(kind, n)| {
+                let (one, many) = match kind.as_str() {
+                    "pem" => ("private key", "private keys"),
+                    "aws" => ("AWS key", "AWS keys"),
+                    "github" => ("GitHub token", "GitHub tokens"),
+                    "provider" => ("API key", "API keys"),
+                    "jwt" => ("login token", "login tokens"),
+                    "auth" => ("auth header", "auth headers"),
+                    "kv" => ("password or secret", "passwords or secrets"),
+                    "email" => ("email", "emails"),
+                    "aadhaar" => ("Aadhaar number", "Aadhaar numbers"),
+                    "phone" => ("phone number", "phone numbers"),
+                    _ => ("other item", "other items"),
+                };
+                plural(*n, one, many)
+            })
+            .collect();
+        (!parts.is_empty()).then(|| format!("Removed before indexing: {}.", parts.join(", ")))
     }
 
     pub fn ranked(&self) -> Option<&Thirty> {
@@ -977,12 +1097,12 @@ mod tests {
         };
         assert!(of("1").too_old());
         assert!(of("2").too_old());
-        assert!(of("4").too_old());
-        assert!(!of("5").too_old());
+        assert!(of("5").too_old());
         assert!(!of("6").too_old());
-        assert_eq!(of("6").contract(), 6);
+        assert!(!of("7").too_old());
+        assert_eq!(of("7").contract(), 7);
         assert_eq!(of("99999999999").contract(), u32::MAX);
-        assert_eq!(ONBOARD_CONTRACT, 5);
+        assert_eq!(ONBOARD_CONTRACT, 6);
     }
 
     #[test]
@@ -1226,6 +1346,7 @@ mod tests {
             id: 0,
             quote: "q".to_owned(),
             sessions: 2,
+            sent: Sent::default(),
         }];
         let mut d = Drafting::default();
         d.apply(
@@ -1287,6 +1408,42 @@ mod tests {
             (4, "claude -p", true)
         );
         assert!(Estimate::parse("{\"event\":\"end\",\"calls\":4}").is_none());
+    }
+
+    #[test]
+    fn the_estimate_carries_both_commands_and_what_each_group_sends() {
+        let e = Estimate::parse(r#"{"event":"estimate","calls":2,"command":["claude","-p"],"commands":{"draft":["claude","-p","--x"],"review":["other","--y"]},"groups":[{"id":0,"quote":"q","sessions":3,"evidence":{"n":1,"evidence":[{"action":"agent: ran npm","quote":"use pnpm","profile":"work","project":null}],"notes":[{"path":"~/CLAUDE.md","headings":["Tooling"]}],"reverses":"old rule"}}],"model":{"found":true,"looked_for":["claude"]}}"#).unwrap();
+        assert_eq!(e.commands.draft, ["claude", "-p", "--x"]);
+        assert_eq!(e.commands.review, ["other", "--y"]);
+        assert_eq!(e.command, "claude -p");
+        let sent = &e.groups[0].sent;
+        assert_eq!(sent.turns[0].action, "ran npm");
+        assert_eq!(sent.turns[0].quote, "use pnpm");
+        assert_eq!(sent.turns[0].profile.as_deref(), Some("work"));
+        assert_eq!(sent.turns[0].project, None);
+        assert_eq!(sent.notes[0].headings, ["Tooling"]);
+        assert_eq!(sent.reverses.as_deref(), Some("old rule"));
+    }
+
+    #[test]
+    fn an_estimate_without_the_new_fields_still_parses_with_them_empty() {
+        let e = Estimate::parse(r#"{"event":"estimate","calls":2,"command":["claude","-p"],"groups":[{"id":0,"quote":"q","sessions":3}],"model":{"found":true,"looked_for":[]}}"#).unwrap();
+        assert_eq!(e.commands.draft, ["claude", "-p"]);
+        assert!(e.commands.review.is_empty());
+        assert!(e.groups[0].sent.is_empty());
+    }
+
+    #[test]
+    fn the_removed_line_counts_each_kind_with_its_own_noun() {
+        let mut r = Reading::default();
+        assert_eq!(r.removed_line(), None);
+        r.apply(r#"{"event":"count","files_done":1,"files_total":2,"sessions":1,"corrections":0,"removed":{"email":1,"provider":3,"kv":0}}"#);
+        assert_eq!(
+            r.removed_line().as_deref(),
+            Some("Removed before indexing: 3 API keys, 1 email.")
+        );
+        r.apply(r#"{"event":"count","files_done":2,"files_total":2,"sessions":2,"corrections":0}"#);
+        assert_eq!(r.removed_line(), None);
     }
 
     #[test]
