@@ -215,6 +215,10 @@ fn status(ctx: &Ctx) -> Result<Done> {
         json!(ctx.home.join("config.toml").exists()),
     );
     fields.insert(
+        "hooks_seen".to_owned(),
+        json!(onboard::hooks_seen(&ctx.home)),
+    );
+    fields.insert(
         "engine".to_owned(),
         json!({
             "version": env!("CARGO_PKG_VERSION"),

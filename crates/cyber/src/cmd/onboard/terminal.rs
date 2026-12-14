@@ -874,6 +874,12 @@ fn deliver_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
                     .collect::<Vec<_>>()
                     .join(" and ")
             ));
+            if let Some(seen) = onboard::hooks_seen(&cfg.home).iter().max_by_key(|s| s.at) {
+                io.say(&format!(
+                    "  A new session started with your {}.",
+                    plural(seen.rules as u64, "rule", "rules")
+                ));
+            }
         }
     }
     let block = onboard::preview(&cfg, ws.as_ref())?;

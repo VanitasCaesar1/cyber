@@ -126,7 +126,7 @@ Welcome shows each agent by its own mark, from LobeHub Icons (MIT), vendored wit
 |---|---|---|
 | Agents and Read | The agents read, each with its sessions | **Leave out from now on**, per agent: `cyber config add exclude_roots <folder>`. The sessions already read stay in the index; the row says so ("Its 210 sessions stay in the index"). Forgetting them is desktop.md's flow F10, not built |
 | Keep | Each rule decided | A kept rule: **Undo**, `cyber lessons undo <id>` then `cyber lessons restore <id>`, which returns it to waiting. A dismissed one: **Restore**, `cyber lessons restore <id>` |
-| Hooks | The agents hooked | **Remove hooks**, per agent: `cyber hooks uninstall --agent NAME` |
+| Hooks | The agents hooked; once a session has started with one of them, a confirmation row under it, "A new session started with your 2 rules. · just now" (C7), shown only from that evidence | **Remove hooks**, per agent: `cyber hooks uninstall --agent NAME` |
 | Nightly | The time set | **Remove schedule**: `cyber schedule uninstall` |
 
 Draft has no undo: drafts wait until they are kept or dismissed. After an undo the step can be done again; that is the step, not a redo, and there is still no redo command ([desktop.md decision 8](desktop.md#decisions)).
@@ -168,6 +168,7 @@ Every output change is additive: a new field or event that an older app ignores.
 *   **C4. The start block for a set of rules.** `preview --rules id,id` takes waiting or kept rule ids and prints the block a session outside any workspace would get with them, plus `bytes` and `budget` (the home's rules budget). An unknown id prints an `error` line naming it. It uses `preview_of` ([preview.rs](../../crates/cyber-core/src/onboard/preview.rs)), which already takes a rule set. A workspace's own `budget_bytes` shows in Memory, not here.
 *   **C5. Already in an instruction file (D6 A).** `keep --list` adds `already_in: [{file, line}]` per draft, from the match each group already records (`MemoryRef` and `has_memory`, [groups.rs](../../crates/cyber-core/src/lessons/groups.rs)). It covers user-level instruction files only, and is empty unless the person turned memory sources on, which is off by default.
 *   **C6. Repositories read.** `read`'s `count` event gains `repositories`: the number of distinct repositories among the sessions read so far, from the index's `session_scopes` table ([index.rs](../../crates/cyber-core/src/index.rs)), so a resumed Read shows it too. A repository is what Home's map counts as one ([coverage/report.rs](../../crates/cyber-core/src/coverage/report.rs), `repository_of`): a scope of kind `repository-remote` (keyed by the `origin` remote, so two clones count once) or `repository-path` (keyed by the main checkout, so a worktree counts with its repository). A bare folder or a session with no folder counts for none. A number only, never a name or a path.
+*   **C7. A hook seen working.** `onboard status` gains `hooks_seen: [{agent, profile, at, rules}]`: for each agent and profile whose hooks Hooks installed, the latest session start the hook log recorded after they went in. It reads only what the engine already writes: [the hook log](../../crates/cyber-core/src/hook_log.rs) (`logs/hooks-YYYY-MM.jsonl`), keeping lines whose `event` is `start` or `rules-only`, whose `outcome` is `delivered`, whose `agent` and `profile` match and whose `at` is not before the install time. `at` is that line's time and `rules` is the number of rule ids on it, which is the kept rules the start block carried; with a hundred or more rules a line is cut to fit its 4,096-byte limit and the count is lower. It is empty until a session has started, and nothing waits for it. Asking writes nothing. The install time is new: `onboard-state.json` gains `hooked: [{agent, profile, at}]`, written only by `deliver`, one entry per agent and profile it chose (`profile` is the Claude Code profile's name, and the agent's own name for the others). A file `deliver` finds already in place keeps the time an earlier `deliver` recorded, so a session that started in between still counts; a `deliver` replaces the list, so an agent no longer chosen stops being watched. A record's shape changes here, so this is a design change: a state file without `hooked` reads as no hooks watched, and no other writer touches the field. The session itself is the evidence, not the file on disk: an installed hook that never ran shows nothing.
 *   **The engine places itself.** `onboard install --to <dir>` copies the running binary into `<dir>` as a new file (bytes written, not cloned, so no extended attribute travels with it), sets it to 0755 and renames it into place, runs `--version` on the copy, then writes `bin-path` (`hooks::write_bin_path`, [hooks.rs](../../crates/cyber-core/src/hooks.rs)) and `install.json` with the copy's path and sha256, in the keys `install.sh` writes. Without the new record, `cyber doctor` would read the replaced binary as tampered with ([doctor/security.rs](../../crates/cyber-core/src/doctor/security.rs), `install_check`). It refuses a target that is a Homebrew path or that `install.json` doesn't record and isn't empty, using `install.sh`'s folder rule. It is the only new writer, it runs as a CLI child, and it is refused under an agent marker like every write.
 
 Each new output and input also gets its terminal face and a parity case ([cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd): "the same in every face"):
@@ -181,6 +182,7 @@ Each new output and input also gets its terminal face and a parity case ([cyber-
 | C4 | Not used | `--rules` output equals `preview_of` for the same set |
 | C5 | Keep's prompt adds "already in CLAUDE.md" | `already_in` is empty with memory sources off |
 | C6 | The summary adds "across N repositories" | Sessions in two repositories, one with two clones, count 2; a plain folder counts 0 |
+| C7 | Deliver adds "A new session started with your 2 rules." when one has, and never waits for one | After `deliver` and a real session-start hook, `hooks_seen` holds one entry with the agent, the profile, a time after the install and the rule count; a start from before the install does not count; asking writes nothing |
 | `install` | Not used; `install.sh` does this job | A copy, its mode, `bin-path`, and a clean `cyber doctor` |
 
 ### The engine in the app (D2 A)
@@ -211,6 +213,7 @@ Each new output and input also gets its terminal face and a parity case ([cyber-
           ─ draft --calls ──► drafted, verdict               ◄───── runners
  Keep     ─ keep, preview ──► queue{already_in (C5)}, block{bytes, budget} (C4)
  Hooks    ─ deliver --plan ─► files{lines, removes} (C3)     ◄───── hooks::all
+          ─ status ─────────► hooks_seen{agent, profile, at, rules} (C7) ◄── hook log
  Nightly  ─ schedule --at ──► the launchd job                ◄───── schedule
 ```
 
@@ -360,6 +363,7 @@ In desktop.md elsewhere:
 *   [Decision 8](desktop.md#decisions): Back's undos are undos; there is still no redo.
 
 In [cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), the 2026-12-12 amendment: `status`'s `engine` field, `onboard install --to`, `read`'s `removed` and `repositories`, the estimate's `evidence` and `commands`, `deliver --plan`'s `lines` and `removes`, `preview --rules` with `bytes` and `budget`, and `keep --list`'s `already_in`. "The app writes nothing itself" stands: the engine places itself.
+In [cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), the 2026-12-12 amendment: `status`'s `engine` field, `onboard install --to`, `read`'s `removed`, the estimate's `evidence` and `commands`, `deliver --plan`'s `lines` and `removes`, `preview --rules` with `bytes` and `budget`, `keep --list`'s `already_in`, and `status`'s `hooks_seen`. "The app writes nothing itself" stands: the engine places itself.
 
 In [app-system.md](app-system.md): the list of what the app's runner runs gains `onboard`'s subcommands, `config add exclude_roots`, `lessons undo`, `lessons restore`, `hooks uninstall --agent` and `schedule uninstall`.
 

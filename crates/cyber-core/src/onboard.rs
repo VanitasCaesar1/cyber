@@ -13,6 +13,7 @@ mod nightly;
 mod preview;
 mod read;
 mod scratch;
+mod seen;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ pub use nightly::{schedule, Nightly, Scheduled, Scheduler};
 pub use preview::{preview, preview_of, preview_rules, StartBlock};
 pub use read::{Handle, Outcome, Reader};
 pub use scratch::{abandon, cleanup, commit, Cleanup, Committed};
+pub use seen::{hooks_seen, HookSeen};
 pub use state::{
     declined, drafting_skipped, finish, path, reach, skip, status, Status, Step, CONTRACT,
     FILE_NAME,

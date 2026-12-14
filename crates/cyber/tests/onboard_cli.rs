@@ -341,6 +341,62 @@ impl Rig {
             .clone()
     }
 
+    fn keep_rules(&self, count: usize) {
+        let dir = self.cyber_home().join("lessons");
+        fs::create_dir_all(&dir).unwrap();
+        for n in 0..count {
+            let id = format!("01JF00000000000000000000{:02}", 60 + n);
+            let rule = format!("Rule number {n}: use pnpm, never npm.");
+            let record = json!({
+                "protocol": "CYBER_V1",
+                "id": id,
+                "kind": "correction",
+                "key": id,
+                "terms": ["rule"],
+                "title": rule,
+                "rule": rule,
+                "evidence": [],
+                "seen": {"sessions": 3, "profiles": [], "first": "2026-11-01T00:00:00Z",
+                    "last": "2026-11-05T00:00:00Z"},
+                "status": "kept",
+                "created": "2026-11-01T00:00:00Z",
+                "updated": "2026-11-02T00:00:00Z",
+                "scope": "machine",
+            });
+            fs::write(dir.join(format!("{id}.json")), record.to_string()).unwrap();
+        }
+    }
+
+    fn start_a_session(&self, profile: &str) {
+        let settings = fs::read_to_string(self.home().join(profile).join("settings.json")).unwrap();
+        let settings: Value = serde_json::from_str(&settings).unwrap();
+        let command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let args: Vec<&str> = command
+            .split_once(" hook ")
+            .map(|(_, rest)| rest.split_whitespace().collect())
+            .unwrap();
+        self.start_with(profile, &args);
+    }
+
+    fn start_with(&self, profile: &str, args: &[&str]) {
+        let transcript = self.profile(profile).join("-work-example/r1.jsonl");
+        let input = json!({
+            "session_id": format!("live-{profile}"),
+            "transcript_path": transcript,
+            "cwd": self.base,
+            "hook_event_name": "SessionStart",
+            "source": "startup",
+        });
+        let mut full = vec!["hook"];
+        full.extend(args);
+        let run = self.run(&full, &input.to_string());
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert!(run.stdout.contains("Rule number 0"), "{}", run.stdout);
+    }
+
     fn settings(&self, profile: &str) -> bool {
         self.home().join(profile).join("settings.json").exists()
     }
@@ -358,7 +414,8 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 8);
+    assert_eq!(line["engine"]["contract"], 9);
+    assert_eq!(line["hooks_seen"], json!([]));
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -983,6 +1040,86 @@ fn deliver_plan_lines_equal_what_deliver_writes_and_removes_lists_what_it_takes_
             assert_eq!(file["removes"], Value::Null);
         }
     }
+}
+
+#[test]
+fn a_session_started_after_the_hooks_went_in_is_seen_with_its_rule_count() {
+    let rig = Rig::new();
+    rig.read_all();
+    rig.keep_rules(2);
+    let kept = rig.profile(".claude").display().to_string();
+    let _ = kept;
+    let run = rig.json(&["onboard", "deliver", "--agent", "claude-code"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(rig.state()["hooks_seen"], json!([]));
+    let hooked = rig.state_file()["hooked"].as_array().unwrap().clone();
+    assert_eq!(hooked.len(), 2);
+    assert!(hooked.iter().all(|h| h["agent"] == "claude-code"));
+
+    rig.start_a_session(".claude");
+    let seen = rig.state()["hooks_seen"].as_array().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let entry = &seen[0];
+    assert_eq!(entry["agent"], "claude-code");
+    assert_eq!(entry["rules"], 2);
+    let installed = hooked
+        .iter()
+        .find(|h| h["profile"] == entry["profile"])
+        .unwrap_or_else(|| panic!("{entry} is not a profile that was hooked: {hooked:?}"));
+    let when = |v: &Value| OffsetDateTime::parse(v.as_str().unwrap(), &Rfc3339).unwrap();
+    assert!(when(&entry["at"]) >= when(&installed["at"]));
+    assert!(when(&entry["at"]) <= OffsetDateTime::now_utc());
+
+    rig.start_a_session(".claude-work");
+    let both = rig.state()["hooks_seen"].as_array().unwrap().clone();
+    assert_eq!(both.len(), 2);
+    assert!(both.iter().all(|e| e["rules"] == 2));
+}
+
+#[test]
+fn a_session_from_before_the_hooks_went_in_is_not_counted_and_asking_writes_nothing() {
+    let rig = Rig::new();
+    rig.read_all();
+    rig.keep_rules(2);
+    rig.start_with(".claude", &["session-start"]);
+    let run = rig.json(&["onboard", "deliver", "--agent", "claude-code"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let before = files_under(&rig.cyber_home());
+    let status = rig.state();
+    assert_eq!(status["hooks_seen"], json!([]));
+    assert_eq!(files_under(&rig.cyber_home()), before);
+}
+
+#[test]
+fn the_terminal_says_a_session_started_only_when_one_did_and_never_waits_for_one() {
+    let rig = Rig::new();
+    let quiet = rig.run(&["--yes"], "");
+    assert_eq!(quiet.code, Some(0), "{}{}", quiet.stdout, quiet.stderr);
+    assert!(
+        !quiet.stdout.contains("A new session started"),
+        "{}",
+        quiet.stdout
+    );
+
+    let rig = Rig::new();
+    rig.read_all();
+    rig.keep_rules(2);
+    let run = rig.json(&["onboard", "keep", "--skip-drafting"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let run = rig.json(&["onboard", "deliver", "--agent", "claude-code"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    rig.start_a_session(".claude");
+    let run = rig.json(&["onboard", "keep", "--skip-drafting"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let again = rig.run(&["--yes"], "");
+    assert_eq!(again.code, Some(0), "{}{}", again.stdout, again.stderr);
+    assert!(
+        again
+            .stdout
+            .contains("  A new session started with your 2 rules.\n"),
+        "{}",
+        again.stdout
+    );
 }
 
 #[test]

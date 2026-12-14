@@ -92,7 +92,10 @@ impl World {
     }
 
     fn state(&self) -> serde_json::Value {
-        serde_json::from_str(&fs::read_to_string(path(self.home())).unwrap()).unwrap()
+        let mut state: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(path(self.home())).unwrap()).unwrap();
+        state.as_object_mut().unwrap().remove("hooked");
+        state
     }
 }
 
@@ -337,7 +340,7 @@ fn deliver_is_idempotent() {
 #[test]
 fn declined_survives_every_other_state_write() {
     let w = World::new();
-    state::reach_declining(w.home(), Step::Schedule, &[RowAgent::Gemini]).unwrap();
+    state::reach_hooking(w.home(), Step::Schedule, &[RowAgent::Gemini], Vec::new()).unwrap();
     reach(w.home(), Step::Keep).unwrap();
     assert_eq!(declined(w.home()), [RowAgent::Gemini]);
     skip(w.home(), Step::Index).unwrap();
@@ -776,4 +779,274 @@ fn removes_in_a_mixed_group_lists_only_cybers_hook() {
         .unwrap();
     let removes = event_entries(&parsed(entry.removes.as_ref().unwrap()));
     assert_eq!(removes["SessionStart"], [user_level]);
+}
+
+fn at(text: &str) -> time::OffsetDateTime {
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap()
+}
+
+const INSTALLED: &str = "2026-12-01T10:00:00Z";
+
+fn ran(
+    w: &World,
+    when: &str,
+    agent: &str,
+    profile: &str,
+    event: crate::hook_log::Event,
+    rules: usize,
+) {
+    use crate::hook_log::{self, HookRun};
+    let mut run = HookRun::new(at(when), agent, "s1", event);
+    run.profile = Some(profile.to_owned());
+    run.rules = (0..rules)
+        .map(|n| format!("01JF000000000000000000000{n}"))
+        .collect();
+    hook_log::append(w.home(), &run, true);
+}
+
+fn profile_of(w: &World, name: &str) -> String {
+    crate::hooks::profile_name(&w.claude(name))
+}
+
+fn install_at(w: &World, listing: &Listing, agents: &[RowAgent], when: &str) {
+    super::deliver::deliver_at(w.cfg(), &w.dirs, listing, agents, at(when)).unwrap();
+}
+
+#[test]
+fn no_session_has_run_before_hooks_are_installed_and_before_the_first_one_after() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    assert!(hooks_seen(w.home()).is_empty());
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    assert!(hooks_seen(w.home()).is_empty());
+    ran(
+        &w,
+        "2026-12-01T10:05:00Z",
+        "claude-code",
+        &profile_of(&w, ""),
+        Event::Start,
+        2,
+    );
+    assert_eq!(hooks_seen(w.home()).len(), 1);
+}
+
+#[test]
+fn a_delivery_from_before_the_install_does_not_count() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    let profile = profile_of(&w, "");
+    ran(
+        &w,
+        "2026-12-01T09:59:59Z",
+        "claude-code",
+        &profile,
+        Event::Start,
+        3,
+    );
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    assert!(hooks_seen(w.home()).is_empty());
+}
+
+#[test]
+fn the_latest_delivery_after_the_install_is_reported_with_its_rule_count() {
+    use crate::hook_log::{Event, Outcome};
+    let w = World::new();
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    let main = profile_of(&w, "");
+    let work = profile_of(&w, "-work");
+    ran(
+        &w,
+        "2026-12-01T10:05:00Z",
+        "claude-code",
+        &main,
+        Event::Start,
+        1,
+    );
+    ran(
+        &w,
+        "2026-12-01T11:00:00Z",
+        "claude-code",
+        &main,
+        Event::RulesOnly,
+        2,
+    );
+    ran(
+        &w,
+        "2026-12-01T12:00:00Z",
+        "claude-code",
+        &main,
+        Event::Prompt,
+        9,
+    );
+    ran(
+        &w,
+        "2026-12-01T13:00:00Z",
+        "claude-code",
+        &work,
+        Event::Start,
+        4,
+    );
+    let mut empty = crate::hook_log::HookRun::new(
+        at("2026-12-01T14:00:00Z"),
+        "claude-code",
+        "s2",
+        Event::Start,
+    );
+    empty.profile = Some(main.clone());
+    empty.outcome = Outcome::Empty;
+    crate::hook_log::append(w.home(), &empty, true);
+    ran(
+        &w,
+        "2026-12-01T15:00:00Z",
+        "claude-code",
+        "elsewhere",
+        Event::Start,
+        7,
+    );
+    ran(
+        &w,
+        "2026-12-01T15:00:00Z",
+        "codex",
+        "codex",
+        Event::Start,
+        7,
+    );
+    let seen = hooks_seen(w.home());
+    assert_eq!(seen.len(), 2);
+    let main_seen = seen.iter().find(|s| s.profile == main).unwrap();
+    assert_eq!(main_seen.agent, RowAgent::ClaudeCode);
+    assert_eq!(main_seen.at, at("2026-12-01T11:00:00Z"));
+    assert_eq!(main_seen.rules, 2);
+    let work_seen = seen.iter().find(|s| s.profile == work).unwrap();
+    assert_eq!(
+        (work_seen.at, work_seen.rules),
+        (at("2026-12-01T13:00:00Z"), 4)
+    );
+}
+
+#[test]
+fn an_agent_gets_a_profile_named_for_itself_and_only_chosen_agents_count() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    let listing = w.with_codex(1);
+    install_at(&w, &listing, &[RowAgent::Codex], INSTALLED);
+    ran(
+        &w,
+        "2026-12-01T10:30:00Z",
+        "codex",
+        "codex",
+        Event::Start,
+        3,
+    );
+    ran(
+        &w,
+        "2026-12-01T10:31:00Z",
+        "claude-code",
+        &profile_of(&w, ""),
+        Event::Start,
+        5,
+    );
+    let seen = hooks_seen(w.home());
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        (seen[0].agent, seen[0].profile.as_str(), seen[0].rules),
+        (RowAgent::Codex, "codex", 3)
+    );
+}
+
+#[test]
+fn deliver_again_keeps_the_time_of_hooks_already_in_place() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    ran(
+        &w,
+        "2026-12-01T10:30:00Z",
+        "claude-code",
+        &profile_of(&w, ""),
+        Event::Start,
+        2,
+    );
+    install_at(
+        &w,
+        &listing,
+        &[RowAgent::ClaudeCode],
+        "2026-12-01T11:00:00Z",
+    );
+    let seen = hooks_seen(w.home());
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].at, at("2026-12-01T10:30:00Z"));
+}
+
+#[test]
+fn hooks_not_chosen_on_the_last_deliver_are_no_longer_watched() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    install_at(&w, &listing, &[], "2026-12-01T10:10:00Z");
+    ran(
+        &w,
+        "2026-12-01T10:30:00Z",
+        "claude-code",
+        &profile_of(&w, ""),
+        Event::Start,
+        2,
+    );
+    assert!(hooks_seen(w.home()).is_empty());
+}
+
+#[test]
+fn asking_writes_nothing() {
+    use crate::hook_log::Event;
+    let w = World::new();
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    ran(
+        &w,
+        "2026-12-01T10:30:00Z",
+        "claude-code",
+        &profile_of(&w, ""),
+        Event::Start,
+        2,
+    );
+    let before = tree(w.home());
+    let user = tree(w.user());
+    assert_eq!(hooks_seen(w.home()).len(), 1);
+    assert_eq!(tree(w.home()), before);
+    assert_eq!(tree(w.user()), user);
+    let bare = World::new();
+    let empty = tree(bare.home());
+    assert!(hooks_seen(bare.home()).is_empty());
+    assert_eq!(tree(bare.home()), empty);
+    assert!(!bare.home().join("onboard-state.json").exists());
+}
+
+#[test]
+fn a_state_file_from_before_hooked_reads_as_no_hooks_watched() {
+    let w = World::new();
+    fs::create_dir_all(w.home()).unwrap();
+    fs::write(
+        path(w.home()),
+        "{\"step\": \"schedule\", \"skipped\": false, \"done\": false}\n",
+    )
+    .unwrap();
+    assert!(hooks_seen(w.home()).is_empty());
+}
+
+#[test]
+fn hooked_survives_every_other_state_write() {
+    let w = World::new();
+    let listing = w.listing();
+    install_at(&w, &listing, &[RowAgent::ClaudeCode], INSTALLED);
+    let kept = state::hooked(w.home());
+    assert_eq!(kept.len(), 2);
+    reach(w.home(), Step::Keep).unwrap();
+    skip(w.home(), Step::Index).unwrap();
+    finish(w.home()).unwrap();
+    assert_eq!(state::hooked(w.home()), kept);
 }
