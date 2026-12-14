@@ -9,6 +9,7 @@ const KEY: &str = "appearance";
 const SIDEBAR_HIDDEN: &str = "sidebarHidden";
 const INTERFACE_ZOOM: &str = "interfaceZoom";
 const SIDEBAR_WIDTH: &str = "sidebarWidth";
+const MENU_BAR: &str = "menuBarItem";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Appearance {
@@ -70,9 +71,25 @@ pub trait Preferences: Send + Sync {
     fn set_zoom(&self, zoom: Zoom);
     fn sidebar_width(&self) -> f32;
     fn set_sidebar_width(&self, width: f32);
+    fn menu_bar(&self) -> bool;
+    fn set_menu_bar(&self, on: bool);
 }
 
 pub struct Defaults;
+
+fn read_menu_bar(defaults: &NSUserDefaults) -> bool {
+    let key = NSString::from_str(MENU_BAR);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+fn write_menu_bar(defaults: &NSUserDefaults, on: bool) {
+    let key = NSString::from_str(MENU_BAR);
+    if on {
+        defaults.removeObjectForKey(&key);
+    } else {
+        defaults.setBool_forKey(false, &key);
+    }
+}
 
 fn read_zoom(defaults: &NSUserDefaults) -> Zoom {
     let stored = defaults.integerForKey(&NSString::from_str(INTERFACE_ZOOM));
@@ -151,6 +168,14 @@ impl Preferences for Defaults {
     fn set_sidebar_width(&self, width: f32) {
         write_sidebar_width(&NSUserDefaults::standardUserDefaults(), width);
     }
+
+    fn menu_bar(&self) -> bool {
+        read_menu_bar(&NSUserDefaults::standardUserDefaults())
+    }
+
+    fn set_menu_bar(&self, on: bool) {
+        write_menu_bar(&NSUserDefaults::standardUserDefaults(), on);
+    }
 }
 
 struct Kept {
@@ -158,6 +183,7 @@ struct Kept {
     sidebar_hidden: bool,
     zoom: Zoom,
     sidebar_width: f32,
+    menu_bar: bool,
 }
 
 impl Default for Kept {
@@ -167,6 +193,7 @@ impl Default for Kept {
             sidebar_hidden: false,
             zoom: Zoom::default(),
             sidebar_width: crate::sidebar::WIDTH,
+            menu_bar: true,
         }
     }
 }
@@ -223,6 +250,16 @@ impl Preferences for Memory {
     fn set_sidebar_width(&self, width: f32) {
         if let Ok(mut k) = self.0.lock() {
             k.sidebar_width = width;
+        }
+    }
+
+    fn menu_bar(&self) -> bool {
+        self.0.lock().map(|k| k.menu_bar).unwrap_or(true)
+    }
+
+    fn set_menu_bar(&self, on: bool) {
+        if let Ok(mut k) = self.0.lock() {
+            k.menu_bar = on;
         }
     }
 }
@@ -313,6 +350,33 @@ mod tests {
         assert_eq!(read_sidebar_width(&defaults), crate::sidebar::WIDTH);
         write_sidebar_width(&defaults, crate::sidebar::WIDTH);
         assert_eq!(read_sidebar_width(&defaults), crate::sidebar::WIDTH);
+        defaults.removeObjectForKey(&key);
+    }
+
+    #[test]
+    fn the_menu_bar_item_is_on_until_it_is_switched_off() {
+        let kept = Memory::default();
+        assert!(kept.menu_bar());
+        kept.set_menu_bar(false);
+        assert!(!kept.menu_bar());
+        kept.set_menu_bar(true);
+        assert!(kept.menu_bar());
+    }
+
+    #[test]
+    fn the_menu_bar_item_round_trips_through_the_defaults_and_nothing_stored_reads_as_on() {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(MENU_BAR);
+        defaults.removeObjectForKey(&key);
+        assert!(read_menu_bar(&defaults), "nothing stored means on");
+        write_menu_bar(&defaults, false);
+        assert!(!read_menu_bar(&defaults));
+        write_menu_bar(&defaults, true);
+        assert!(read_menu_bar(&defaults));
+        assert!(
+            defaults.objectForKey(&key).is_none(),
+            "on removes the key, as the other defaults do"
+        );
         defaults.removeObjectForKey(&key);
     }
 }

@@ -294,7 +294,7 @@ fn general(t: &Tokens, s: &State) -> El {
             t,
             "settings/general/startup",
             "Startup",
-            vec![login_row(t, s)],
+            vec![login_row(t, s), menu_bar_row(t, s)],
             None,
         ))
         .child(group(
@@ -319,6 +319,23 @@ fn welcome_row(t: &Tokens, s: &State) -> SettingsRow {
     SettingsRow::new("settings/welcome", "Setup")
         .secondary("Go through Welcome again, from Hello.")
         .control(again, button_width("Run Welcome again", Size::Regular))
+}
+
+fn menu_bar_row(t: &Tokens, s: &State) -> SettingsRow {
+    let sw = console::toggle(
+        t,
+        "settings/menubar/switch",
+        "Menu-bar item",
+        s.menu_bar,
+        true,
+    )
+    .on_press(|s: &mut State| {
+        let on = !s.menu_bar;
+        s.set_menu_bar(on);
+    });
+    SettingsRow::new("settings/menubar", "Menu-bar item")
+        .secondary("Closing the window keeps Cyber here. Off, it quits.")
+        .control(sw, space::SWITCH_COLUMN)
 }
 
 fn login_row(t: &Tokens, s: &State) -> SettingsRow {

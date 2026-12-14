@@ -11,6 +11,7 @@ pub mod loadout_view;
 pub mod login;
 pub mod memory;
 pub mod memory_view;
+pub mod menubar;
 pub mod onboard;
 pub mod parts;
 pub mod prefs;
@@ -172,6 +173,8 @@ pub struct State {
     pub appearance: prefs::Appearance,
     pub prefs: std::sync::Arc<dyn prefs::Preferences>,
     pub login_item: std::sync::Arc<dyn login::LoginItem>,
+    pub menu_bar: bool,
+    pub bar: menubar::Bar,
     pub login: settings_edit::LoginRow,
     pub login_loader: settings_edit::LoginLoader,
     pub login_status: Latest<login::Status>,
@@ -246,6 +249,8 @@ impl Default for State {
             appearance: prefs::Appearance::default(),
             prefs: std::sync::Arc::new(prefs::Memory::default()),
             login_item: std::sync::Arc::new(login::Memory::new(login::Status::Off)),
+            menu_bar: true,
+            bar: menubar::Bar::default(),
             login: settings_edit::LoginRow::default(),
             login_loader: Latest::default(),
             login_status: Latest::default(),
@@ -278,6 +283,7 @@ impl State {
         let appearance = *FIRST_APPEARANCE.get_or_init(|| prefs::Defaults.appearance());
         s.take_mac(settings_edit::Mac::this());
         s.appearance = appearance;
+        s.menu_bar = s.prefs.menu_bar();
         s.sidebar = !s.prefs.sidebar_hidden();
         s.zoom = s.prefs.zoom();
         s.sidebar_size = s.prefs.sidebar_width();
@@ -685,6 +691,9 @@ impl State {
         self.feed.set_waker(waker.clone());
         self.set_up_actions(&waker);
         self.read_login();
+        if let Some(handle) = handle() {
+            self.put_menu_bar(handle.clone());
+        }
         if matches!(self.welcome, welcome::Slot::Unasked) {
             self.ask_welcome(false);
         }
@@ -739,6 +748,7 @@ impl State {
         if let Some(wait) = self.claude_wait() {
             tx.wake_after_key(WAKE_CLAUDE, wait);
         }
+        self.sync_bar();
         if welcome_animates {
             tx.animated();
         } else if changed {
@@ -1372,7 +1382,11 @@ pub fn run() {
                 }
             }
             false
-        });
+        })
+        .keep_running()
+        .release_gpu_when_closed()
+        .on_close(|s: &mut State, tx: &mut Tx| s.closed(tx))
+        .on_reopen(reopened);
     for item in menu_for(prefs::Defaults.zoom()) {
         app = app.menu_item(item);
     }
@@ -1381,6 +1395,21 @@ pub fn run() {
 }
 
 static MENU_HANDLE: std::sync::OnceLock<rune::AppHandle<State>> = std::sync::OnceLock::new();
+
+pub(crate) fn handle() -> Option<&'static rune::AppHandle<State>> {
+    MENU_HANDLE.get()
+}
+
+fn reopened(s: &mut State, visible: bool, _tx: &mut Tx) -> bool {
+    if visible || !s.bar.lit() {
+        return false;
+    }
+    if let Some(handle) = handle() {
+        handle.set_dock_icon(true);
+        handle.open();
+    }
+    true
+}
 
 pub(crate) fn refresh_menu(zoom: zoom::Zoom) {
     if let Some(handle) = MENU_HANDLE.get() {
