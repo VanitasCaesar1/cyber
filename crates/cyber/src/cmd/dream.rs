@@ -1,6 +1,12 @@
 use std::process::ExitCode;
 
-use cyber_core::dream;
+use cyber_core::changes::{self, Ended, Health};
+use cyber_core::config::Config;
+use cyber_core::coverage::{self, Measure};
+use cyber_core::dream::{self, report::FailureKind};
+use cyber_core::hooks::AgentDirs;
+use cyber_core::index::Index;
+use time::{Duration, OffsetDateTime};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -16,13 +22,17 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> ExitCode {
+    let mut stamp: Option<(Config, Option<String>)> = None;
     let code = match super::load_for_write() {
         Err(err) => {
             eprintln!("{err:#}");
             ExitCode::FAILURE
         }
         Ok((config, workspace)) => {
-            match dream::run(&config, &workspace, args.pass.as_deref(), args.dry_run) {
+            let ran = dream::run(&config, &workspace, args.pass.as_deref(), args.dry_run);
+            let error = ran.as_ref().err().map(|e| format!("{e:#}"));
+            stamp = Some((config, error));
+            match ran {
                 Ok(summary) => {
                     println!("{summary}");
                     if summary.proposals == 0 {
@@ -38,25 +48,68 @@ pub fn run(args: Args) -> ExitCode {
         }
     };
     if !(args.dry_run || args.pass.is_some() || args.no_lessons) {
-        lessons();
+        let lessons_error = lessons();
+        if let Some((config, error)) = stamp {
+            health(&config, error.or(lessons_error));
+        }
     }
     code
 }
 
-fn lessons() {
+fn health(config: &Config, error: Option<String>) {
+    let now = OffsetDateTime::now_utc();
+    let ended = match error {
+        None => Ended::Finished,
+        Some(text) => {
+            let offset = cyber_core::usage::local_offset_at(now);
+            match dream::report::classify(&text, now, offset).kind {
+                FailureKind::UsageLimit => Ended::UsageLimit,
+                FailureKind::Other => Ended::Failed,
+            }
+        }
+    };
+    let index = Index::open_read_only(&config.home).ok();
+    let measured = coverage::measure(
+        config,
+        index.as_ref(),
+        &AgentDirs::from_env(),
+        Duration::days(14),
+        now,
+    );
+    let cov = match measured {
+        Measure::Measured(cov) => cov,
+        Measure::NotMeasured { coverage, .. } => coverage,
+    };
+    let stamp = Health {
+        at: now,
+        eligible: cov.eligible,
+        covered: cov.covered,
+        rate: cov.rate,
+        below_target: cov.below_target(),
+        ended,
+    };
+    if let Err(err) = changes::write_health(&config.home, &stamp) {
+        eprintln!("health: {err}");
+    }
+}
+
+fn lessons() -> Option<String> {
     let Ok((config, workspace)) = super::load_for_write() else {
-        return;
+        return None;
     };
     if !workspace.lessons {
         println!("lessons: off (lessons = false in cyber.toml)");
-        return;
+        return None;
     }
     let days = cyber_core::lessons::first_scan_days(&config.home);
     match cyber_core::lessons::scan(&config, &workspace, days, false) {
-        Ok(s) => println!(
-            "lessons: {} sessions read, {} candidates, {} confirmed into the Inbox, {} model calls",
-            s.state.sessions, s.state.candidates, s.state.confirmed, s.state.model_calls
-        ),
+        Ok(s) => {
+            println!(
+                "lessons: {} sessions read, {} candidates, {} confirmed into the Inbox, {} model calls",
+                s.state.sessions, s.state.candidates, s.state.confirmed, s.state.model_calls
+            );
+            None
+        }
         Err(err) => {
             eprintln!("lessons: {err}");
             let state = cyber_core::lessons::State {
@@ -66,6 +119,7 @@ fn lessons() {
                 ..Default::default()
             };
             let _ = state.save(&config.home);
+            Some(err.to_string())
         }
     }
 }

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use cyber_core::changes::Changes;
 use cyber_core::config::Workspace;
 use cyber_core::dream::{History, RevertState};
 use cyber_core::fleet::pending::PendingRule;
@@ -359,9 +360,20 @@ pub fn build(inp: &Inputs<'_>) -> Morning {
         .filter(|l| l.status == Status::Pending)
         .map(|l| rule_card(inp, l, &notes_dir))
         .collect();
+    let changes = changes_of(inp);
+    let waiting: HashMap<Ulid, usize> = changes
+        .waiting
+        .iter()
+        .enumerate()
+        .map(|(n, w)| (w.id, n))
+        .collect();
     rules.sort_by(|a, b| {
         let last = |r: &RuleCard| r.evidence.iter().map(|e| e.at).max();
-        last(b).cmp(&last(a)).then(a.id.cmp(&b.id))
+        let place = |r: &RuleCard| waiting.get(&r.id).copied().unwrap_or(usize::MAX);
+        place(a)
+            .cmp(&place(b))
+            .then_with(|| last(b).cmp(&last(a)))
+            .then(a.id.cmp(&b.id))
     });
 
     let fixed: BTreeSet<&PathBuf> = applied
@@ -417,7 +429,7 @@ pub fn build(inp: &Inputs<'_>) -> Morning {
         lead,
         pass,
         repeats: inp.repeats.map(Repeats::of),
-        kept_for_you: kept_for_you(inp),
+        kept_for_you: kept_for_you(inp, &changes),
         pending: inp.pending.iter().map(Undecided::of).collect(),
         pending_note: (!inp.pending.is_empty()).then(|| PENDING_NOTE.to_owned()),
         figures,
@@ -427,36 +439,32 @@ pub fn build(inp: &Inputs<'_>) -> Morning {
     }
 }
 
-fn kept_for_you(inp: &Inputs<'_>) -> Vec<KeptForYou> {
+fn kept_for_you(inp: &Inputs<'_>, changes: &Changes) -> Vec<KeptForYou> {
     use cyber_core::lessons::Keeper;
-    let since = inp.now - time::Duration::days(14);
-    let mut out: Vec<(OffsetDateTime, KeptForYou)> = inp
-        .lessons
+    changes
+        .kept
         .iter()
-        .filter(|l| l.status == Status::Kept)
-        .filter_map(|l| {
-            let k = l.kept.as_ref()?;
-            let by = match k.by? {
+        .filter_map(|c| {
+            let by = match c.by? {
                 Keeper::Agent => "an agent recorded your answer",
                 Keeper::Auto => "auto_keep",
                 Keeper::Person => return None,
             };
-            (k.at >= since).then(|| {
-                (
-                    k.at,
-                    KeptForYou {
-                        id: l.id,
-                        rule: l.rule.clone(),
-                        by: by.to_owned(),
-                        at: day_hm(k.at, inp.now, inp.offset),
-                        undo: format!("cyber lessons undo {}", l.id),
-                    },
-                )
+            Some(KeptForYou {
+                id: c.id,
+                rule: c.rule.clone(),
+                by: by.to_owned(),
+                at: day_hm(c.at, inp.now, inp.offset),
+                undo: c.reverse.clone().unwrap_or_default(),
             })
         })
-        .collect();
-    out.sort_by_key(|b| std::cmp::Reverse(b.0));
-    out.into_iter().map(|(_, k)| k).collect()
+        .collect()
+}
+
+fn changes_of(inp: &Inputs<'_>) -> Changes {
+    let since = inp.now - time::Duration::days(14);
+    let until = inp.now + time::Duration::days(1);
+    Changes::build(inp.lessons, None, since, until, inp.now)
 }
 
 fn lead(f: &Figures, ran: bool) -> String {

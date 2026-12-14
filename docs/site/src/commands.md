@@ -43,6 +43,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#cyber-context) | Print the context block |
 | [`dream`](#cyber-dream) | Run the dreaming passes once |
 | [`lessons`](#cyber-lessons) | Corrections and repeated failures proposed as rules |
+| [`digest`](#cyber-digest) | What Cyber changed since you last looked, each change with its undo |
 | [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had; the Scorecard's counts |
 | [`review`](#cyber-review) | Mark applied dreaming changes as read and right |
 | [`revert`](#cyber-revert) | Undo an applied change |
@@ -961,7 +962,7 @@ A run ingests new transcripts first. If another ingest holds the lock, the run g
 
 Exit codes: 0 on success; 1 when it cannot start, because Cyber is not set up or has no notes folder (as with every command that needs one); 2 when the run fails, for example when the model cannot be reached or `--pass` names no pass. A failed run still writes its report, with `status: failed`.
 
-The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it.
+The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it. After the lessons pass of a full run, `cyber dream` also measures the last 14 days of [coverage](#cyber-doctor) and writes `state/health.json` in your home: when it ran, the delivery rate, whether that is under 99%, and whether the pass finished, failed or stopped at a usage limit. [`cyber digest`](#cyber-digest) reads it. A run with `--dry-run`, `--pass` or `--no-lessons`, or in a home with no workspace, writes none.
 
 ## cyber lessons
 
@@ -1007,6 +1008,34 @@ Each lesson the pass drafts has a **route**, and the list shows it under the rul
 | `share` | Your consent to a [shared Inbox](sharing.md#the-shared-inbox): asks for your handle, shows every file it would write, and on yes sets `member` and `share_lessons = "rules"` and shares your lessons from this workspace. You, at a terminal; refused for an agent. |
 | `markers` | Adds `<!-- cyber:lesson L-… -->` to bullets kept before 0.6.0. Prints each; writes with `--yes`, each with a receipt that `cyber revert` undoes. |
 | `propose` | Proposes a rule, or with `--note` a new note, from an Ask answer. `--miss` instead proposes a rule saying where a search that found nothing would have found its answer. |
+
+## cyber digest
+
+```text
+cyber digest [--json] [--since <date>] [--until <date>]
+```
+
+What Cyber changed in your rules, read from the lesson store, with the command that reverses each change. Each category has a heading and empty ones are left out:
+
+| Heading | Means | Reversed by |
+|---|---|---|
+| Kept | A rule was kept in the range, by you, by an agent (from your words or from your answer) or automatically. | `cyber lessons undo <id>` |
+| Undone | A kept rule was taken back. | `cyber lessons restore <id>`, then `cyber lessons keep <id>` |
+| Replaced | A newer rule took the place of this one. | `cyber lessons undo` of the newer rule, then restore and keep this one |
+| Dismissed | A waiting rule was turned down. | `cyber lessons restore <id>`, then `cyber lessons keep <id>` |
+| Retired | A rule was retired because its source was. | none; it lists the reason |
+| Declined by the reviewer | The reviewer refused a rule. | none; it lists the reviewer's reason |
+| Waiting for you | Every rule still waiting, in the order the daily ask offers them, with its reason when it waits for one. | `cyber lessons keep <id>` or `cyber lessons dismiss <id>` |
+
+Rules drafted from your instruction files, which the ask never offers, are counted on one line pointing to `cyber lessons retire-sources`. A drafter's "no lesson" is not a rule and is not listed. Last comes one line when Cyber's own health is off: its nightly pass has not run for more than 36 hours, its last pass failed or stopped at the model's usage limit, or its coverage is below 99%. The categories come from each rule's present state, not from a history, so a rule kept, undone and kept again shows only its last change, and a change that happens as the nightly pass settles a rule can show up in a range a little early or late.
+
+With no range, `cyber digest` covers everything since the last time you ran it (7 days the first time), and records that you have seen it. `--since` and `--until` take a local date (`2026-12-14`): the range starts at the start of `--since`'s day and stops at the start of `--until`'s day, and neither moves "last seen", so they are also how to look without moving it.
+
+| Option | Does |
+|---|---|
+| `--json` | Prints one object with `"version": 1`: `since` and `until` (RFC 3339), the lists `kept`, `undone`, `replaced`, `dismissed`, `retired` and `declined` (each change has `id`, `title`, `rule`, `scope`, `by`, `origin`, `at`, `reverse` and `reason`), `waiting` (`id`, `title`, `rule`, `sessions`, `origin`, `reason`), `from_sources` and `health` (`null` unless health is off). |
+| `--since <date>` | Start of the range, inclusive. |
+| `--until <date>` | End of the range, exclusive. |
 
 ## cyber stats
 
