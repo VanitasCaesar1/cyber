@@ -54,6 +54,8 @@ pub struct Button<'a> {
     out: bool,
     disclosed: Option<bool>,
     flush: bool,
+    returns: bool,
+    outlined: bool,
 }
 
 impl<'a> Button<'a> {
@@ -72,6 +74,8 @@ impl<'a> Button<'a> {
             out: false,
             disclosed: None,
             flush: false,
+            returns: false,
+            outlined: false,
         }
     }
 
@@ -87,6 +91,16 @@ impl<'a> Button<'a> {
 
     pub fn disclosure(mut self, open: bool) -> Self {
         self.disclosed = Some(open);
+        self
+    }
+
+    pub fn return_key(mut self, shown: bool) -> Self {
+        self.returns = shown;
+        self
+    }
+
+    pub fn outlined(mut self) -> Self {
+        self.outlined = true;
         self
     }
 
@@ -200,6 +214,16 @@ impl<'a> Button<'a> {
             word
         };
         words = words.child(word);
+        if self.returns {
+            let (cap_ink, cap_edge) = if primary && face.pressable {
+                (faded(t.bright_ink, 0.7), faded(t.bright_ink, 0.3))
+            } else {
+                (t.faint, t.edge)
+            };
+            words = words.gap(space::S).child(
+                console::return_keycap(cap_ink, cap_edge).key(format!("{}/return", self.key)),
+            );
+        }
         if let Some(open) = self.disclosed {
             let turn = if open {
                 std::f32::consts::FRAC_PI_2
@@ -269,6 +293,10 @@ impl<'a> Button<'a> {
                     .hover_fill(t.bright_hover)
                     .press_fill(t.bright_press),
             ),
+            Tier::Secondary if self.outlined => b
+                .border(space::HAIRLINE, t.edge_strong)
+                .hover_fill(t.button_hover)
+                .press_fill(t.button_press),
             Tier::Secondary | Tier::Destructive => super::console::lift(
                 t,
                 b.fill(t.button)

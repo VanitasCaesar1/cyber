@@ -1372,6 +1372,74 @@ fn back_sits_in_the_footer_only_where_escape_goes_back_today() {
     assert_eq!(step(&rt.state), Some(Step::Hello));
 }
 
+#[test]
+fn the_primary_shows_the_return_keycap_exactly_where_return_presses_it() {
+    for size in SIZES {
+        for (name, step, build) in SCENES {
+            let rt = scene_at(build, size);
+            let cap = rt.find("welcome/primary/return").is_some();
+            assert_eq!(cap, step.return_presses(), "{name} {size:?}");
+            if cap {
+                let p = rect(&rt, "welcome/primary").unwrap();
+                let c = rect(&rt, "welcome/primary/return").unwrap();
+                assert!(
+                    c[0] >= p[0] && c[0] + c[2] <= p[0] + p[2],
+                    "{name}: the keycap sits inside the button"
+                );
+            }
+        }
+    }
+    for (name, step, _) in SCENES {
+        assert_eq!(
+            matches!(
+                step,
+                Step::Hello | Step::Install | Step::Detect | Step::Draft | Step::Keep
+            ),
+            step.return_presses(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_top_bar_carries_the_mark_the_word_and_the_version_on_every_step() {
+    for (name, _, build) in SCENES {
+        let rt = scene_at(build, SIZES[0]);
+        let brand = rect(&rt, "welcome/brand").unwrap_or_else(|| panic!("{name}: no brand"));
+        let top = rect(&rt, "welcome/top-bar").unwrap();
+        assert!(
+            brand[1] >= top[1] && brand[1] + brand[3] <= top[1] + top[3],
+            "{name}"
+        );
+        assert!(rt.find("welcome/version").is_some(), "{name}: no version");
+        let small = scene_at(build, SIZES[1]);
+        assert!(small.find("welcome/brand").is_some(), "{name}");
+        assert!(small.find("welcome/version").is_none(), "{name}");
+    }
+}
+
+#[test]
+fn the_headline_is_one_group_of_two_lines_when_the_step_has_a_second() {
+    let rt = scene_at(cyber_app::scenes::welcome_ranked, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/headline").as_deref(),
+        Some("Your repeated corrections.")
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("143 corrections in 30 days.")
+    );
+    let rt = scene_at(cyber_app::scenes::welcome_keep, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/headline").as_deref(),
+        Some("Keep these rules?")
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/headline/then").as_deref(),
+        Some("You decide each one.")
+    );
+}
+
 const NAMES: [&str; 7] = [
     "Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly",
 ];
