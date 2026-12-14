@@ -53,7 +53,7 @@ Each one is written and reviewed before its code. The [Detailed Implementation P
 | 2 | `one-memory.md` | One home per person, with repositories as scopes; workspaces as optional notes. | 1.x | Planned |
 | 2a | `home-merge.md` | Merging today's separate homes into one, with a dry run, a snapshot and an undo. | 1.x | Planned |
 | 2b | [`rename.md`](rename.md) | The name, everywhere, in one step: the binary, the crates, the home, the formats and the MCP tools, with no compatibility with an older name. | 1.0 | In rewrite |
-| 3 | `lesson-gates.md` | Group A: the digest, the in-session keep, one set of verbs. Groups B and C: memory sources as context, and which lessons are kept without a person. | 1.x | Planned |
+| 3 | [`lesson-gates.md`](lesson-gates.md) | Group A: the digest, the in-session keep, one set of verbs. Groups B and C: memory sources as context, and which lessons are kept without a person. | 1.1 (group A) | Group A in review |
 | 4 | `first-run.md` | One command from install to the first kept rule, drafted from the history already on the machine; the same flow in the app. | 1.x | Planned |
 | 5 | [`cuts.md`](cuts.md) | Removing `cyber-feed`, the first app, `card` and `cyber view`; freezing packs and the registry. | 1.0, and `cyber view` in 1.x | Merged; built but for `cyber view` |
 | 6 | `backup.md` | Backup and restore in the restic format, the recovery key, `cyber forget`, `cyber check`, the restore drill. | 1.x | Planned |
