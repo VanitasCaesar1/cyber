@@ -26,6 +26,7 @@ pub struct Count {
     pub sessions: u64,
     pub corrections: u64,
     pub by_agent: BTreeMap<String, u64>,
+    pub removed: BTreeMap<String, u64>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub reached: Option<OffsetDateTime>,
 }

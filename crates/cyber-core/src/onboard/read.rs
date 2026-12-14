@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -133,8 +133,9 @@ impl Reader {
         let mut files = std::mem::take(&mut self.files);
         let mut done = 0u64;
         let mut skipped = 0u64;
+        let mut removed: BTreeMap<String, u64> = BTreeMap::new();
         loop {
-            if self.control(&mut files, &mut skipped, &mut tally, on)? {
+            if self.control(&mut files, &mut skipped, &mut tally, &mut removed, on)? {
                 return Ok(Outcome::Abandoned);
             }
             let Some((part, found)) = files.pop_front() else {
@@ -155,6 +156,9 @@ impl Reader {
                 None => self.scratch[*part].as_mut().expect("the part is open"),
             };
             if let Some(id) = sink.file(adapter, found)? {
+                for (kind, n) in sink.index().removed_in(&id)? {
+                    *removed.entry(kind).or_default() += n;
+                }
                 let tool = adapter.tool();
                 let origin = session_meta::origin(&id, tool.as_str(), &found.path);
                 let eligible =
@@ -178,12 +182,16 @@ impl Reader {
                 }
             }
             done += 1;
+            if files.is_empty() {
+                removed = self.removed_now()?;
+            }
             on(&Event::Count(Count {
                 files_done: done,
                 files_total: self.total - skipped,
                 sessions: tally.sessions,
                 corrections: tally.corrections,
                 by_agent: tally.by_agent(),
+                removed: removed.clone(),
                 reached: found.modified,
             }));
         }
@@ -214,6 +222,7 @@ impl Reader {
         files: &mut VecDeque<(usize, Found)>,
         skipped: &mut u64,
         tally: &mut Tally,
+        removed: &mut BTreeMap<String, u64>,
         on: &mut dyn FnMut(&Event),
     ) -> Result<bool> {
         match self.handle.take() {
@@ -262,7 +271,23 @@ impl Reader {
                 }
                 self.direct = Some((Sink::new(&self.cfg.home, index)?, keep));
                 self.committed = Some(done);
+                *removed = self.removed_now()?;
                 Ok(false)
+            }
+        }
+    }
+
+    fn removed_now(&self) -> Result<BTreeMap<String, u64>> {
+        match &self.direct {
+            Some((sink, _)) => sink.index().removed_by_kind(),
+            None => {
+                let mut all: BTreeMap<String, u64> = BTreeMap::new();
+                for sink in self.scratch.iter().flatten() {
+                    for (kind, n) in sink.index().removed_by_kind()? {
+                        *all.entry(kind).or_default() += n;
+                    }
+                }
+                Ok(all)
             }
         }
     }

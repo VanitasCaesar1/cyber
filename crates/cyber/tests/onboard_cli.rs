@@ -261,6 +261,34 @@ impl Rig {
         assert!(!run.stderr.is_empty(), "{args:?}");
     }
 
+    fn seed_secrets(&self) -> Vec<String> {
+        let aws = ["AKIA", "ABCDEFGHIJKLMNOP"].concat();
+        let github = ["ghp_", &"a1B2c3D4e5".repeat(4)].concat();
+        let email = "fake.person@example.org";
+        self.session(
+            ".claude",
+            "s1",
+            4,
+            &format!("no, use pnpm here. My key is {aws} and write to {email}"),
+        );
+        self.session(
+            ".claude-work",
+            "s2",
+            5,
+            &format!("no, never npm. Token {github} and cc {email} and {email}"),
+        );
+        vec![aws, github, email.to_owned()]
+    }
+
+    fn removed(&self, run: &Run) -> Value {
+        run.lines
+            .iter()
+            .rev()
+            .find(|l| l["event"] == "count")
+            .unwrap()["removed"]
+            .clone()
+    }
+
     fn settings(&self, profile: &str) -> bool {
         self.home().join(profile).join("settings.json").exists()
     }
@@ -278,7 +306,7 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 2);
+    assert_eq!(line["engine"]["contract"], 3);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -984,6 +1012,73 @@ fn cyber_yes_draft_drafts_with_the_fake_model_and_leaves_the_rule_to_the_person(
     assert_eq!(rig.state()["state"], "done");
     let queue = rig.json(&["onboard", "keep", "--list"]);
     assert_eq!(queue.last()["waiting"], 1);
+}
+
+#[test]
+fn read_counts_what_redaction_removed_and_never_shows_it() {
+    let rig = Rig::new();
+    let secrets = rig.seed_secrets();
+    let run = rig.read_all();
+    let counts: Vec<&Value> = run.lines.iter().filter(|l| l["event"] == "count").collect();
+    assert!(!counts.is_empty());
+    for line in &counts {
+        assert!(line["removed"].is_object(), "{line}");
+    }
+    let removed = rig.removed(&run);
+    assert_eq!(removed["aws"], 1, "{removed}");
+    assert_eq!(removed["github"], 1, "{removed}");
+    assert_eq!(removed["email"], 3, "{removed}");
+    let index = Index::open_read_only(&rig.cyber_home()).unwrap();
+    let table: Value = serde_json::to_value(index.removed_by_kind().unwrap()).unwrap();
+    assert_eq!(removed, table);
+    for secret in &secrets {
+        assert!(!run.stdout.contains(secret.as_str()), "{}", run.stdout);
+        assert!(!run.stderr.contains(secret.as_str()), "{}", run.stderr);
+    }
+    assert!(!run.stdout.contains("example.org"), "{}", run.stdout);
+    assert!(!run.stdout.contains("ghp_"), "{}", run.stdout);
+}
+
+#[test]
+fn a_resumed_read_reports_the_same_counts() {
+    let rig = Rig::new();
+    rig.seed_secrets();
+    let first = rig.read_all();
+    let before = rig.removed(&first);
+    assert!(before["email"].as_u64().unwrap() > 0, "{before}");
+    let again = rig.read_all();
+    assert_eq!(rig.removed(&again), before);
+}
+
+#[test]
+fn a_read_with_nothing_to_remove_reports_an_empty_object() {
+    let rig = Rig::new();
+    let run = rig.read_all();
+    assert_eq!(rig.removed(&run), json!({}));
+}
+
+#[test]
+fn the_terminal_prints_one_line_of_counts_after_the_read() {
+    let rig = Rig::new();
+    let secrets = rig.seed_secrets();
+    let run = rig.run(&["--yes"], "");
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout
+            .contains("Removed before indexing: 3 emails, 1 AWS key, 1 GitHub token."),
+        "{}",
+        run.stdout
+    );
+    for secret in &secrets {
+        assert!(!run.stdout.contains(secret.as_str()), "{}", run.stdout);
+    }
+    let plain = Rig::new();
+    let quiet = plain.run(&["--yes"], "");
+    assert!(
+        !quiet.stdout.contains("Removed before indexing"),
+        "{}",
+        quiet.stdout
+    );
 }
 
 #[test]

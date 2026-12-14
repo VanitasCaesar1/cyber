@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Sender};
@@ -268,6 +269,7 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     let mut thirty: Option<ThirtyDays> = None;
     let mut failure: Option<anyhow::Error> = None;
     let mut decided: Option<Choice> = None;
+    let mut removed: BTreeMap<String, u64> = BTreeMap::new();
     let mut shown = false;
     let (outcome, picked) = thread::scope(|scope| {
         let chooser = scope.spawn(|| choose(io, &listing, &labels, opts.yes, &handle, &tx));
@@ -280,6 +282,7 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
                 }
             }
             Event::Count(count) => {
+                removed.clone_from(&count.removed);
                 if decided.is_none() {
                     decided = rx.try_recv().ok();
                 }
@@ -334,6 +337,9 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
         plural(end.sessions, "session", "sessions"),
         plural(end.corrections, "message", "messages")
     ));
+    if let Some(line) = removed_line(&removed) {
+        io.say(&format!("  {line}"));
+    }
     if !committed.excluded.is_empty() {
         io.say(&format!(
             "  Left out, and left out of the nightly read: {}",
@@ -347,6 +353,31 @@ fn detect_and_read(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     }
     print_thirty(io, thirty.as_ref());
     Ok(Flow::Go)
+}
+
+fn removed_line(removed: &BTreeMap<String, u64>) -> Option<String> {
+    let mut ranked: Vec<(&String, &u64)> = removed.iter().filter(|(_, n)| **n > 0).collect();
+    ranked.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let parts: Vec<String> = ranked
+        .into_iter()
+        .map(|(kind, n)| {
+            let (one, many) = match kind.as_str() {
+                "pem" => ("private key", "private keys"),
+                "aws" => ("AWS key", "AWS keys"),
+                "github" => ("GitHub token", "GitHub tokens"),
+                "provider" => ("API key", "API keys"),
+                "jwt" => ("login token", "login tokens"),
+                "auth" => ("auth header", "auth headers"),
+                "kv" => ("password or secret", "passwords or secrets"),
+                "email" => ("email", "emails"),
+                "aadhaar" => ("Aadhaar number", "Aadhaar numbers"),
+                "phone" => ("phone number", "phone numbers"),
+                _ => ("other item", "other items"),
+            };
+            plural(*n, one, many)
+        })
+        .collect();
+    (!parts.is_empty()).then(|| format!("Removed before indexing: {}.", parts.join(", ")))
 }
 
 fn print_thirty(io: &mut Io, thirty: Option<&ThirtyDays>) {

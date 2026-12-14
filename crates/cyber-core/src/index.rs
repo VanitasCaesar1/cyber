@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -809,6 +809,28 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn removed_by_kind(&self) -> Result<BTreeMap<String, u64>> {
+        if !has_redactions(&self.conn)? {
+            return Ok(BTreeMap::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT kind, COUNT(*) FROM redactions GROUP BY kind")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn removed_in(&self, id: &str) -> Result<BTreeMap<String, u64>> {
+        if !has_redactions(&self.conn)? {
+            return Ok(BTreeMap::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT kind, COUNT(*) FROM redactions WHERE session_id = ?1 GROUP BY kind",
+        )?;
+        let rows = stmt.query_map([id], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn redactions_since(&self) -> Result<Option<String>> {
         if !has_redactions(&self.conn)? {
             return Ok(Some(String::new()));
@@ -1610,6 +1632,58 @@ mod tests {
             .collect();
         out.sort();
         out
+    }
+
+    fn hit(ordinal: u32, kind: &str) -> Redaction {
+        Redaction {
+            ordinal,
+            role: "user".to_owned(),
+            kind: kind.to_owned(),
+            example: false,
+            call: None,
+        }
+    }
+
+    #[test]
+    fn removed_sums_the_redactions_table_by_kind() {
+        let home = tempfile::tempdir().unwrap();
+        let mut index = Index::open(home.path(), true).unwrap();
+        assert!(index.removed_by_kind().unwrap().is_empty());
+        let turns = [
+            turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one"),
+            turn(1, Role::User, "2026-11-08T03:00:01Z", None, "two"),
+        ];
+        index
+            .replace_session_with(
+                &source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"),
+                &turns,
+                &[hit(0, "email"), hit(0, "email"), hit(1, "provider")],
+            )
+            .unwrap();
+        index
+            .replace_session_with(
+                &source("s2", Tool::ClaudeCode, "/t/s2.jsonl", "h2"),
+                &turns,
+                &[hit(1, "email")],
+            )
+            .unwrap();
+        let all = index.removed_by_kind().unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all["email"], 3);
+        assert_eq!(all["provider"], 1);
+        let one = index.removed_in("s1").unwrap();
+        assert_eq!(one["email"], 2);
+        assert_eq!(one["provider"], 1);
+        assert_eq!(index.removed_in("s2").unwrap()["email"], 1);
+        assert!(index.removed_in("missing").unwrap().is_empty());
+        index
+            .replace_session_with(
+                &source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h3"),
+                &turns,
+                &[],
+            )
+            .unwrap();
+        assert_eq!(index.removed_by_kind().unwrap()["email"], 1);
     }
 
     #[test]
