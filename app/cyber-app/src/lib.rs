@@ -29,6 +29,7 @@ pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
 pub mod welcome;
+pub mod welcome_look;
 pub mod welcome_name;
 pub mod welcome_view;
 pub mod words;

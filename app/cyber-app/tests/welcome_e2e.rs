@@ -638,11 +638,12 @@ fn the_whole_welcome_walk_against_the_real_engine_writes_only_inside_the_scratch
         claude_file.added() >= 1 && claude_file.taken() == 0,
         "{claude_file:?}"
     );
-    let entries_key = agents
+    let claude_row = agents
         .iter()
         .position(|a| a.agent == "claude-code")
-        .map(|i| format!("welcome/hooks/{i}/file/0/adds"))
         .unwrap();
+    press(&mut rt, &format!("welcome/hooks/{claude_row}/entries"));
+    let entries_key = format!("welcome/hooks/{claude_row}/file/0/adds");
     assert!(rt.find(&entries_key).is_some(), "{}", names(&rt));
 
     press(&mut rt, "welcome/primary");

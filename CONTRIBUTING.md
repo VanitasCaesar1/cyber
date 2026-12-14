@@ -97,6 +97,7 @@ Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unsl
 - A chain of facts joined by `·` keeps the facts a person acts on.
 - No badge, dot or "live" word that isn't drawn from real state.
 - Sentence case, plain words, no em dashes, no exclamation marks, on the type scale in [the design](docs/designs/app-console.md#type). Geist Mono is for what is literally typed: paths, commands, ids and a chip's text. Anything taken from the person's files or names (a repository, profile, chip, skill, file name, command, path or id) keeps its case.
+- Welcome is the one exception, by the founder's decision of 2026-12-14: it follows the approved prototype's console look (uppercase mono labels, square hairline panels, bracket corners on the focused button, tick meters, green done steps and the background grid), and the rest of the app does not ([design](docs/designs/app-console.md)).
 
 Behaviour:
 

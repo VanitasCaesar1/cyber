@@ -56,6 +56,8 @@ pub struct Button<'a> {
     flush: bool,
     returns: bool,
     outlined: bool,
+    console: bool,
+    filled: bool,
 }
 
 impl<'a> Button<'a> {
@@ -76,6 +78,8 @@ impl<'a> Button<'a> {
             flush: false,
             returns: false,
             outlined: false,
+            console: false,
+            filled: false,
         }
     }
 
@@ -101,6 +105,16 @@ impl<'a> Button<'a> {
 
     pub fn outlined(mut self) -> Self {
         self.outlined = true;
+        self
+    }
+
+    pub fn console(mut self) -> Self {
+        self.console = true;
+        self
+    }
+
+    pub fn filled(mut self) -> Self {
+        self.filled = true;
         self
     }
 
@@ -178,7 +192,103 @@ impl<'a> Button<'a> {
         }
     }
 
+    fn build_console(self) -> El {
+        use crate::welcome_look as look;
+        let t = self.t;
+        let face = self.face();
+        let (tier, primary) = (self.tier, self.primary || self.filled);
+        if self.primary {
+            note_primary(&self.key);
+        }
+        let small = self.size == Size::Compact;
+        let ink = if self.running {
+            t.muted
+        } else if primary {
+            t.bright_ink
+        } else if tier == Tier::Quiet {
+            t.muted
+        } else {
+            t.text
+        };
+        let mut words = row().center_y().gap(look::BUTTON_GAP);
+        if self.running {
+            words = words.child(spinner(t, ink, size_of_look(small), self.still));
+        }
+        let style = if small { look::BTN_SM } else { look::BTN };
+        let word = text(look::caps(&face.shown))
+            .font(style)
+            .color(ink)
+            .nowrap()
+            .a11y_hidden();
+        words = words.child(if tier == Tier::Quiet && face.pressable {
+            word.group_color(t.text)
+        } else {
+            word
+        });
+        if self.returns {
+            let (cap_ink, cap_edge) = if primary {
+                (faded(t.bright_ink, 0.7), faded(t.bright_ink, 0.3))
+            } else {
+                (t.faint, t.edge)
+            };
+            words = words.child(
+                console::square_return_keycap(cap_ink, cap_edge)
+                    .key(format!("{}/return", self.key)),
+            );
+        }
+        let height = if small {
+            look::BUTTON_SM_H
+        } else {
+            look::BUTTON_H
+        };
+        let pad = if small {
+            look::BUTTON_SM_PX
+        } else {
+            look::BUTTON_PX
+        };
+        let mut b = row()
+            .key(self.key)
+            .role("button")
+            .label(face.name)
+            .hit()
+            .h(height)
+            .px(if tier == Tier::Quiet && self.flush {
+                0.0
+            } else {
+                pad
+            })
+            .center();
+        if let Some(reason) = &self.reason {
+            b = b.help(reason.clone());
+        }
+        b = b.child(words);
+        if !face.pressable {
+            b = match tier {
+                Tier::Quiet => b,
+                _ if primary => b.fill(t.bright).border(space::HAIRLINE, t.bright),
+                _ => b.border(space::HAIRLINE, t.edge_strong),
+            };
+            return focusable(b.opacity(DISABLED_OPACITY).disabled(true), t);
+        }
+        let b = focusable(b, t);
+        quick(match tier {
+            _ if primary => b
+                .fill(t.bright)
+                .border(space::HAIRLINE, t.bright)
+                .hover_fill(t.bright_hover)
+                .press_fill(t.bright_press),
+            Tier::Quiet => b.hover_fill(t.raised).press_fill(t.edge),
+            Tier::Secondary | Tier::Destructive => b
+                .border(space::HAIRLINE, t.edge_strong)
+                .hover_fill(t.raised)
+                .press_fill(t.button_press),
+        })
+    }
+
     pub fn build(self) -> El {
+        if self.console {
+            return self.build_console();
+        }
         let t = self.t;
         let face = self.face();
         let (tier, size, primary) = (self.tier, self.size, self.primary);
@@ -310,6 +420,12 @@ impl<'a> Button<'a> {
     }
 }
 
+const DISABLED_OPACITY: f32 = 0.3;
+
+fn size_of_look(small: bool) -> Size {
+    if small { Size::Compact } else { Size::Regular }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
     pub shown: String,
@@ -413,6 +529,7 @@ pub struct Dismiss<'a> {
     tip: String,
     size: Size,
     reason: Option<String>,
+    square: bool,
 }
 
 impl<'a> Dismiss<'a> {
@@ -423,7 +540,13 @@ impl<'a> Dismiss<'a> {
             tip: tip.into(),
             size: Size::Regular,
             reason: None,
+            square: false,
         }
+    }
+
+    pub fn console(mut self) -> Dismiss<'a> {
+        self.square = true;
+        self
     }
 
     pub fn compact(mut self) -> Dismiss<'a> {
@@ -452,7 +575,7 @@ impl<'a> Dismiss<'a> {
             .help(self.reason.unwrap_or(self.tip))
             .hit()
             .size(side, side)
-            .radius(space::CORNER)
+            .radius(if self.square { 0.0 } else { space::CORNER })
             .continuous_corners()
             .center();
         if off {

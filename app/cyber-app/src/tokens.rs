@@ -16,6 +16,8 @@ pub struct Tokens {
     pub text: Color,
     pub muted: Color,
     pub faint: Color,
+    pub ahead: Color,
+    pub ahead_num: Color,
     pub meter_fill: Color,
     pub meter_track: Color,
     pub skeleton: Color,
@@ -166,6 +168,8 @@ impl Tokens {
             text: c("#F4F4F4"),
             muted: c("#A0A0A0"),
             faint: c("#8A8A8A"),
+            ahead: c("#555555"),
+            ahead_num: c("#444444"),
             meter_fill: c("#CFCFCF"),
             meter_track: c("#333333"),
             skeleton: c("#383838"),
@@ -205,6 +209,8 @@ impl Tokens {
             text: c("#0B0B0B"),
             muted: c("#4A4A4A"),
             faint: c("#5A5A5A"),
+            ahead: c("#8C8C8C"),
+            ahead_num: c("#A8A8A8"),
             meter_fill: c("#2A2A2A"),
             meter_track: c("#C9C9C9"),
             skeleton: c("#BEBEBE"),
@@ -337,7 +343,7 @@ pub mod space {
     pub const WELCOME_MARGIN: f32 = 48.0;
     pub const WELCOME_MARGIN_NARROW: f32 = 32.0;
     pub const WELCOME_GUTTER: f32 = 24.0;
-    pub const WELCOME_WIDE: f32 = 1100.0;
+    pub const WELCOME_WIDE: f32 = 1000.0;
     pub const WELCOME_FOOT: f32 = 72.0;
     pub const WELCOME_FACT_LABEL: f32 = 64.0;
     pub const WELCOME_UNDERLINE: f32 = 2.0;
@@ -346,6 +352,10 @@ pub mod space {
     pub const WELCOME_TICK: f32 = 16.0;
     pub const WELCOME_ROW: f32 = 52.0;
     pub const WELCOME_TEXT_W: f32 = 520.0;
+    pub const WELCOME_AGENT_W: f32 = 120.0;
+    pub const WELCOME_STATE_W: f32 = 92.0;
+    pub const WELCOME_FIELD_MAX: f32 = 176.0;
+    pub const WELCOME_SEGMENT: f32 = 40.0;
 }
 
 pub mod motion {

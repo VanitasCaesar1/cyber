@@ -654,6 +654,10 @@ fn welcome_at(step: crate::welcome::Step) -> crate::welcome::Welcome {
     w
 }
 
+fn sample_home(s: &mut State) {
+    s.dirs.user_home = Some(std::path::PathBuf::from("/Users/sample"));
+}
+
 fn open_welcome(s: &mut State, w: crate::welcome::Welcome) {
     s.person = Person::present();
     s.welcome = crate::welcome::Slot::Open(Box::new(w));
@@ -762,7 +766,7 @@ pub fn welcome_counting(s: &mut State) {
     feed(
         &mut w.reading,
         &[
-            serde_json::json!({"event": "count", "files_done": 420, "files_total": 864, "sessions": 402, "corrections": 187, "reached": "2026-11-02T09:00:00Z"}),
+            serde_json::json!({"event": "count", "files_done": 420, "files_total": 864, "sessions": 402, "corrections": 187, "by_agent": {"claude-code": 98, "codex": 61, "cursor": 28}, "reached": "2026-11-02T09:00:00Z"}),
             quote(1, "use pnpm, not npm", 6, &["claude-code", "codex"]),
             quote(2, "don't mock the database in tests", 4, &["claude-code"]),
             quote(3, "keep the diff small", 3, &["codex"]),
@@ -785,6 +789,7 @@ pub fn welcome_ranked(s: &mut State) {
             serde_json::json!({
                 "event": "thirty_days",
                 "corrections": 143,
+                "by_agent": {"claude-code": 71, "codex": 52, "cursor": 20},
                 "top": [
                     quote(1, "use pnpm, not npm", 9, &["claude-code", "codex"]),
                     quote(2, "don't mock the database in tests", 7, &["claude-code"]),
@@ -1071,6 +1076,7 @@ pub fn welcome_deliver(s: &mut State) {
         "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n- Do not mock the database in tests.\n"
             .to_owned(),
     );
+    sample_home(s);
     open_welcome(s, w);
 }
 
@@ -1128,12 +1134,11 @@ pub fn welcome_deliver_done(s: &mut State) {
     w.plan = crate::welcome::PlanState::Ready(plan);
     w.revisit = true;
     w.delivered = Some(crate::onboard::Delivered {
-        agents: vec!["claude-code".to_owned(), "codex".to_owned()],
-        chosen: vec!["Claude Code".to_owned(), "Codex".to_owned()],
+        agents: vec!["claude-code".to_owned()],
+        chosen: vec!["Claude Code".to_owned()],
         written: vec![
             "/Users/sample/.claude/settings.json".to_owned(),
             "/Users/sample/.claude-work/settings.json".to_owned(),
-            "/Users/sample/.codex/hooks.json".to_owned(),
         ],
         removed: Vec::new(),
     });
@@ -1141,6 +1146,7 @@ pub fn welcome_deliver_done(s: &mut State) {
         "rules (kept from your corrections; follow them):\n- Use pnpm, never npm, in every repository.\n- Do not mock the database in tests.\n"
             .to_owned(),
     );
+    sample_home(s);
     open_welcome(s, w);
 }
 
