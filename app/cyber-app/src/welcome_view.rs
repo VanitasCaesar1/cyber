@@ -182,10 +182,28 @@ fn words(w: &Welcome) -> Words {
 }
 
 fn install_words(w: &Welcome) -> Words {
+    let mut words = install_check_words(w);
+    if w.moved {
+        words.headline = "Move Cyber to Applications.".to_owned();
+        words.sentence =
+            "Cyber is running from Downloads. Drag it to Applications, then open it from there."
+                .to_owned();
+        words.because = Some("Move Cyber to Applications first.".to_owned());
+    }
+    words
+}
+
+fn install_check_words(w: &Welcome) -> Words {
     match &w.check {
         Check::TooOld => Words {
             headline: "Cyber needs an update.".to_owned(),
-            sentence: "The cyber on this Mac is older than this app can use. Run the update line shown, then press Check again.".to_owned(),
+            sentence: if w.offers_install() {
+                "The cyber on this Mac is older than this app can use. Update engine replaces it with the one this app carries.".to_owned()
+            } else if w.brewed() {
+                "The cyber from Homebrew is older than this app can use, and Homebrew keeps its files. Run the line shown, then press Check again.".to_owned()
+            } else {
+                "The cyber on this Mac is older than this app can use. Run the update line shown, then press Check again.".to_owned()
+            },
             primary: "Update engine",
             leave: Some("Skip setup"),
             because: None,
@@ -197,6 +215,13 @@ fn install_words(w: &Welcome) -> Words {
                 line => line,
             },
             primary: "Try again",
+            leave: Some("Skip setup"),
+            because: None,
+        },
+        Check::Fine if w.offers_install() => Words {
+            headline: "Add Cyber to your terminal.".to_owned(),
+            sentence: "It goes in one folder, and your shell finds it there.".to_owned(),
+            primary: "Add to terminal",
             leave: Some("Skip setup"),
             because: None,
         },
@@ -583,7 +608,10 @@ const fn typed(label: &'static str, value: &'static str) -> Fact {
 fn facts_of(step: Step) -> Vec<Fact> {
     match step {
         Step::Hello => Vec::new(),
-        Step::Install => Vec::new(),
+        Step::Install => vec![
+            typed("WRITES", "~/.local/bin/cyber"),
+            said("UNDO", "Delete that file"),
+        ],
         Step::Detect => vec![
             said("READS", "Session folders"),
             said("WRITES", "A scratch index, deleted unless you press Read"),
@@ -611,9 +639,9 @@ fn facts_of(step: Step) -> Vec<Fact> {
     }
 }
 
-fn facts_table(t: &Tokens, step: Step) -> Option<El> {
-    let rows = facts_of(step);
-    if rows.is_empty() {
+fn facts_table(t: &Tokens, w: &Welcome) -> Option<El> {
+    let rows = facts_of(w.step);
+    if rows.is_empty() || (w.step == Step::Install && !w.offers_install()) {
         return None;
     }
     let mut out = col()
@@ -705,7 +733,7 @@ fn words_column(t: &Tokens, w: &Welcome, width: f32, reduced: bool) -> El {
                 ),
         );
     }
-    body = body.children(facts_table(t, w.step));
+    body = body.children(facts_table(t, w));
     col().key("welcome/column").w(width).h_full().child(slide(
         w,
         format!("welcome/{}/column", w.step.name()),
@@ -734,7 +762,7 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
     if let Some(why) = &words.because {
         primary = primary.because(why.clone());
     }
-    if w.step.writes() {
+    if w.primary_writes() {
         primary = primary.writes();
     }
     let primary = primary
@@ -905,7 +933,15 @@ fn tilde(path: &std::path::Path, user: Option<&std::path::Path>) -> String {
 fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
     let user = s.dirs.user_home.as_deref();
     let mut out = col().w_full().gap(space::S);
-    match &w.engine {
+    let shown = match &w.engine {
+        Some(e) => Some((tilde(&e.path, user), e.version.clone())),
+        None if w.offers_install() => w
+            .target
+            .as_deref()
+            .map(|target| (tilde(target, user), w.bundled_version.clone())),
+        None => None,
+    };
+    match shown {
         None if matches!(w.check, Check::Broken(_)) => {}
         None => {
             return state::block(
@@ -919,8 +955,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                 BlockSize::Full,
             );
         }
-        Some(e) => {
-            let path = tilde(&e.path, user);
+        Some((path, version)) => {
             out = out
                 .child(fact(
                     t,
@@ -932,12 +967,12 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                         .grow(1.0)
                         .a11y_hidden(),
                 ))
-                .children((w.check == Check::Fine || e.version.is_some()).then(|| {
+                .children((w.check == Check::Fine || version.is_some()).then(|| {
                     fact(
                         t,
                         "welcome/engine/version",
                         "Version",
-                        text(e.version.clone().unwrap_or_else(|| "Checking".to_owned()))
+                        text(version.unwrap_or_else(|| "Checking".to_owned()))
                             .font(ty::BODY_NUMBER)
                             .color(t.text)
                             .a11y_hidden(),
@@ -992,7 +1027,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                 row().child(
                     Button::new(t, "welcome/engine/check", "Check again", Tier::Secondary)
                         .running(w.checking)
-                        .enabled(!w.checking)
+                        .enabled(!w.checking && w.installing.is_none())
                         .build()
                         .on_press(|s: &mut State| {
                             s.welcome_check_again();
@@ -1006,8 +1041,12 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
 fn update_note(t: &Tokens, w: &Welcome) -> El {
     let words = if w.checking {
         "Checking the engine."
+    } else if w.installing.is_some() {
+        "Replacing it with the one this app carries."
     } else if w.copied {
         "Copied. Run it in a terminal, then press Check again."
+    } else if w.offers_install() {
+        "Or run the line in a terminal, then press Check again."
     } else {
         "Run it in a terminal, then press Check again."
     };

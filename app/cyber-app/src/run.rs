@@ -31,6 +31,18 @@ pub fn resolve_in(home: &Path, user_home: Option<&Path>, homebrew: &[&Path]) -> 
     })
 }
 
+pub const BUNDLED_ENGINE: &str = "Helpers/cyber";
+pub const TRANSLOCATED: &str = "/AppTranslocation/";
+
+pub fn bundled_engine(exe: &Path) -> Option<PathBuf> {
+    let helper = exe.parent()?.parent()?.join(BUNDLED_ENGINE);
+    executable(&helper).then_some(helper)
+}
+
+pub fn translocated(exe: &Path) -> bool {
+    exe.to_string_lossy().contains(TRANSLOCATED)
+}
+
 fn executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -259,6 +271,7 @@ pub enum Ask {
     Schedule,
     Preview,
     Include,
+    Install,
 }
 
 impl Ask {
@@ -280,6 +293,7 @@ impl Ask {
             Ask::Schedule => &["onboard", "schedule"],
             Ask::Preview => &["onboard", "preview"],
             Ask::Include => &["config", "remove", "exclude_roots"],
+            Ask::Install => &["onboard", "install", "--to"],
         }
     }
 
@@ -470,6 +484,10 @@ impl Feed {
 mod tests {
     use super::*;
 
+    fn exe_file(path: &Path) {
+        exe(path, "#!/bin/sh\n");
+    }
+
     fn exe(path: &Path, body: &str) {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -523,6 +541,35 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_engine_is_the_helper_beside_the_executable_when_it_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("Cyber.app/Contents/MacOS/cyber-app");
+        exe_file(&exe);
+        assert_eq!(bundled_engine(&exe), None);
+        let helper = tmp.path().join("Cyber.app/Contents/Helpers/cyber");
+        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        std::fs::write(&helper, "#!/bin/sh\n").unwrap();
+        assert_eq!(bundled_engine(&exe), None, "not executable");
+        exe_file(&helper);
+        assert_eq!(bundled_engine(&exe), Some(helper));
+        assert_eq!(bundled_engine(Path::new("cyber-app")), None);
+    }
+
+    #[test]
+    fn an_app_path_through_app_translocation_is_translocated() {
+        let moved = Path::new(
+            "/private/var/folders/x/T/AppTranslocation/0F1A/d/Cyber.app/Contents/MacOS/cyber-app",
+        );
+        assert!(translocated(moved));
+        assert!(!translocated(Path::new(
+            "/Applications/Cyber.app/Contents/MacOS/cyber-app"
+        )));
+        assert!(!translocated(Path::new(
+            "/Users/x/Downloads/Cyber.app/Contents/MacOS/cyber-app"
+        )));
+    }
+
+    #[test]
     fn a_second_start_while_the_first_runs_starts_nothing() {
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join("cyber");
@@ -570,6 +617,7 @@ mod tests {
             Ask::Schedule,
             Ask::Preview,
             Ask::Include,
+            Ask::Install,
         ];
         let words: Vec<String> = all.iter().map(|a| a.words()).collect();
         assert_eq!(
@@ -591,6 +639,7 @@ mod tests {
                 "onboard schedule",
                 "onboard preview",
                 "config remove exclude_roots",
+                "onboard install --to",
             ]
         );
         assert_eq!(all.iter().filter(|a| a.takes_input()).count(), 2);

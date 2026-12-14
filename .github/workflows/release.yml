@@ -36,14 +36,22 @@ jobs:
           name: dist-macos
           path: ${{ runner.temp }}/dist/cyber-*
 
-  # Cyber.app, Apple silicon, in a zip. With a Developer ID certificate in the
-  # repository's secrets it is signed with it; without one (today) it is signed
-  # ad hoc and its name ends in -unsigned. Neither is notarised (1.x).
+  # Cyber.app, Apple silicon, in a zip, with the engine inside at
+  # Contents/Helpers/cyber (bundle.sh builds it for aarch64-apple-darwin and signs
+  # it before the app). With a Developer ID certificate in the repository's
+  # secrets both are signed with it; without one (today) both are signed ad hoc
+  # and the zip's name ends in -unsigned. Neither is notarised: that stays a
+  # manual step after this job (docs/designs/app-download.md).
   app:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # The engine, built by bundle.sh from the root workspace, uses the root's
+      # stable toolchain; the app, in app/, the one app/rust-toolchain.toml pins.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
       # app/rust-toolchain.toml pins the toolchain Rune pins; app.yml says the same.
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -51,7 +59,9 @@ jobs:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: |
+            app
+            .
       - name: Version
         id: version
         run: |
@@ -135,6 +145,8 @@ jobs:
           fi
           echo "$zips"
           codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
+          # The engine is inside, runs, speaks the app's contract, and the signature covers it.
+          app/scripts/check-bundle.sh "$zips"
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/cyber-signing.keychain-db" 2>/dev/null || true

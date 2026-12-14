@@ -1479,7 +1479,13 @@ fn the_words_and_the_evidence_follow_the_grid() {
 fn the_facts_rows_match_the_design() {
     let want: [(&str, &[(&str, &str)]); 8] = [
         ("hello", &[]),
-        ("install", &[]),
+        (
+            "install",
+            &[
+                ("WRITES", "~/.local/bin/cyber"),
+                ("UNDO", "Delete that file"),
+            ],
+        ),
         (
             "detect",
             &[
@@ -1920,4 +1926,311 @@ fn an_agent_can_still_try_again_because_checking_writes_nothing() {
     wait_for(&mut rt, "welcome to go on", |s| {
         step(s) == Some(Step::Hello)
     });
+}
+
+const BUNDLE_INSTALL: &str = r#"#!/bin/sh
+dir="$CYBER_HOME/fake"
+if [ "$1 $2 $3" = "onboard install --to" ]; then
+  if [ -e "$4/cyber" ]; then replaced=true; else replaced=false; fi
+  echo "install $4 replaced=$replaced" >> "$dir/install.log"
+  mkdir -p "$4"
+  cp "$0" "$4/cyber.new"
+  chmod 755 "$4/cyber.new"
+  mv "$4/cyber.new" "$4/cyber"
+  echo "$4/cyber" > "$CYBER_HOME/bin-path"
+  printf '{"event":"installed","path":"%s/cyber","version":"1.1.0","replaced":%s}\n' "$4" "$replaced"
+  echo '{"event":"end"}'
+  exit 0
+fi
+"#;
+
+fn bundle_script() -> String {
+    format!("{BUNDLE_INSTALL}{}", FAKE.trim_start_matches("#!/bin/sh\n"))
+}
+
+fn with_bundle(w: &World, rt: &mut Runtime<State>) -> PathBuf {
+    let path = w._tmp.path().join("Cyber.app/Contents/Helpers/cyber");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, bundle_script()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    rt.state.bundle = Some(path.clone());
+    path
+}
+
+fn no_engine(w: &World) {
+    fs::remove_file(w.user.join(".local/bin/cyber")).unwrap();
+}
+
+fn installs(w: &World) -> Vec<String> {
+    fs::read_to_string(w.fake().join("install.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn at_install_with_no_engine(w: &World, rt: &mut Runtime<State>) {
+    no_engine(w);
+    with_bundle(w, rt);
+    w.status(NOT_STARTED);
+    rt.state.ask_welcome(false);
+    wait_for(rt, "the status answer", |s| !s.welcome_asking());
+    assert_eq!(step(&rt.state), Some(Step::Hello));
+    assert!(rt.state.welcome_primary());
+    settle(rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    wait_for(
+        rt,
+        "the bundled engine's version",
+        |s| matches!(&s.welcome, Slot::Open(o) if o.bundled_version.is_some()),
+    );
+}
+
+#[test]
+fn add_to_terminal_with_no_engine_runs_the_bundled_install_and_goes_on_to_agents() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_install_with_no_engine(&w, &mut rt);
+    for name in [
+        "Add Cyber to your terminal.",
+        "Add to terminal",
+        "Skip setup",
+    ] {
+        assert!(has_name(&rt, name), "{name}: {}", names(&rt));
+    }
+    for key in [
+        "welcome/engine/path",
+        "welcome/engine/version",
+        "welcome/engine/path-line",
+        "welcome/facts",
+    ] {
+        assert!(rt.find(key).is_some(), "{key}");
+    }
+    assert!(installs(&w).is_empty());
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "Agents", |s| step(s) == Some(Step::Detect));
+    let dir = w.user.join(".local/bin");
+    assert_eq!(
+        installs(&w),
+        [format!("install {} replaced=false", dir.display())]
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("cyber")).unwrap(),
+        bundle_script()
+    );
+    assert_eq!(
+        fs::read_to_string(w.home.join("bin-path")).unwrap().trim(),
+        dir.join("cyber").to_string_lossy()
+    );
+    wait_for(
+        &mut rt,
+        "the agents",
+        |s| matches!(&s.welcome, Slot::Open(o) if matches!(o.detect, Probe::Ready(_))),
+    );
+    assert!(ran(&w, "onboard detect"), "{:?}", w.args());
+}
+
+#[test]
+fn update_engine_replaces_an_older_copy_with_the_bundled_one_and_welcome_goes_on() {
+    use cyber_app::welcome::Check;
+    let w = world();
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    with_bundle(&w, &mut rt);
+    landed_on_install(&w, &mut rt, NOT_STARTED);
+    assert_eq!(check_of(&rt.state), Some(Check::TooOld));
+    assert!(has_name(&rt, "Cyber needs an update."), "{}", names(&rt));
+    assert!(
+        name_of(&rt, "welcome/sentence")
+            .unwrap()
+            .contains("Update engine replaces it"),
+    );
+    assert!(installs(&w).is_empty());
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "Welcome to go on", |s| {
+        step(s) == Some(Step::Hello)
+    });
+    let dir = w.user.join(".local/bin");
+    assert_eq!(
+        installs(&w),
+        [format!("install {} replaced=true", dir.display())]
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("cyber")).unwrap(),
+        bundle_script()
+    );
+    assert_eq!(check_of(&rt.state), Some(Check::Fine));
+    assert!(!has_name(&rt, "Cyber needs an update."));
+}
+
+#[test]
+fn an_older_homebrew_engine_gets_the_brew_line_and_no_install_even_with_a_bundle() {
+    use cyber_app::welcome::{Check, Engine, Welcome};
+    let w = world();
+    let mut rt = runtime(&w);
+    let bundle = with_bundle(&w, &mut rt);
+    let mut brewed = Welcome::at(Step::Install);
+    brewed.engine = Some(Engine {
+        path: PathBuf::from("/opt/homebrew/bin/cyber"),
+        version: Some("cyber 1.0.1".to_owned()),
+    });
+    brewed.check = Check::TooOld;
+    brewed.bundle = Some(bundle);
+    brewed.target = Some(w.user.join(".local/bin/cyber"));
+    assert!(brewed.brewed());
+    assert!(!brewed.installs());
+    assert!(brewed.update_line().contains("brew upgrade cyber"));
+    rt.state.welcome = Slot::Open(Box::new(brewed));
+    frame(&mut rt);
+    assert!(has_name(&rt, "Cyber needs an update."), "{}", names(&rt));
+    assert!(
+        name_of(&rt, "welcome/sentence")
+            .unwrap()
+            .contains("Homebrew"),
+    );
+    assert!(rt.find("welcome/facts").is_none());
+    assert!(rt.state.welcome_primary());
+    frame(&mut rt);
+    match &rt.state.welcome {
+        Slot::Open(open) => assert!(open.copied),
+        _ => unreachable!(),
+    }
+    assert!(installs(&w).is_empty());
+    assert!(nothing_sent(&w), "{:?}", w.args());
+}
+
+#[test]
+fn under_an_agent_marker_install_refuses_and_starts_no_install() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    at_install_with_no_engine(&w, &mut rt);
+    frame(&mut rt);
+    assert!(disabled(&rt, "Add to terminal"), "{}", names(&rt));
+    assert!(!rt.state.welcome_primary());
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(installs(&w).is_empty());
+    assert!(!w.user.join(".local/bin/cyber").exists());
+}
+
+#[test]
+fn an_agent_marker_does_not_hold_back_an_engine_that_needs_no_install() {
+    let w = world();
+    let mut rt = runtime(&w);
+    as_agent(&mut rt);
+    with_bundle(&w, &mut rt);
+    open_at(&w, &mut rt, NOT_STARTED);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(!disabled(&rt, "Find agents"));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Detect));
+    assert!(installs(&w).is_empty());
+}
+
+#[test]
+fn an_engine_of_the_same_contract_is_used_as_it_is_and_nothing_is_installed() {
+    let w = world();
+    let mut rt = runtime(&w);
+    with_bundle(&w, &mut rt);
+    open_at(&w, &mut rt, NOT_STARTED);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert!(has_name(&rt, "Cyber is installed."), "{}", names(&rt));
+    assert!(has_name(&rt, "Find agents"));
+    assert!(rt.find("welcome/facts").is_none());
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "Agents", |s| step(s) == Some(Step::Detect));
+    assert!(installs(&w).is_empty());
+}
+
+#[test]
+fn an_app_run_from_downloads_asks_to_be_moved_and_its_primary_waits() {
+    let w = world();
+    let mut rt = runtime(&w);
+    rt.state.app_exe = Some(PathBuf::from(
+        "/private/var/folders/ab/T/AppTranslocation/0F1A/d/Cyber.app/Contents/MacOS/cyber-app",
+    ));
+    at_install_with_no_engine(&w, &mut rt);
+    frame(&mut rt);
+    assert!(
+        has_name(&rt, "Move Cyber to Applications."),
+        "{}",
+        names(&rt)
+    );
+    assert!(disabled(&rt, "Add to terminal"), "{}", names(&rt));
+    assert!(!rt.state.welcome_primary());
+    key(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(installs(&w).is_empty());
+}
+
+#[test]
+fn home_update_engine_runs_the_bundled_install_and_closes_when_the_engine_is_current() {
+    let w = world();
+    skipped_home(&w, "sh");
+    swap(&w, NO_ONBOARD);
+    let mut rt = runtime(&w);
+    with_bundle(&w, &mut rt);
+    rt.state.ask_welcome(false);
+    wait_for(&mut rt, "the status answer", |s| !s.welcome_asking());
+    assert_eq!(rt.state.engine_old, Some(None));
+    home_needs(&mut rt);
+    w.status(DONE);
+    click(&mut rt, "need/engine-old/act");
+    wait_for(&mut rt, "welcome to close", |s| !s.welcome_open());
+    let dir = w.user.join(".local/bin");
+    assert_eq!(
+        installs(&w),
+        [format!("install {} replaced=true", dir.display())]
+    );
+    assert_eq!(rt.state.engine_old, None);
+}
+
+#[test]
+fn a_failed_install_keeps_welcome_where_it_is_and_press_again_tries_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_install_with_no_engine(&w, &mut rt);
+    let bundle = rt.state.bundle.clone().unwrap();
+    fs::write(
+        &bundle,
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'cyber 1.1.0' ;;\n  *) echo '{\"event\":\"error\",\"message\":\"a cyber it did not place is in the way\"}'; exit 1 ;;\nesac\n",
+    )
+    .unwrap();
+    assert!(rt.state.welcome_primary());
+    wait_for(
+        &mut rt,
+        "the install to end",
+        |s| matches!(&s.welcome, Slot::Open(o) if o.installing.is_none()),
+    );
+    assert_eq!(step(&rt.state), Some(Step::Install));
+    assert!(!disabled(&rt, "Add to terminal"));
+    assert!(!w.user.join(".local/bin/cyber").exists());
+    assert!(rt.state.welcome_primary());
+}
+
+#[test]
+fn the_brew_and_downloads_scenes_say_what_to_do() {
+    for size in SIZES {
+        let rt = scene_at(cyber_app::scenes::welcome_install_brew, size);
+        let tree = names(&rt);
+        assert!(tree.contains("Cyber needs an update."), "{tree}");
+        assert!(tree.contains("Update engine"), "{tree}");
+        assert!(tree.contains("brew upgrade cyber"), "{tree}");
+        assert!(
+            name_of(&rt, "welcome/sentence")
+                .unwrap()
+                .contains("Homebrew")
+        );
+        let rt = scene_at(cyber_app::scenes::welcome_install_translocated, size);
+        let tree = names(&rt);
+        assert!(tree.contains("Move Cyber to Applications."), "{tree}");
+        assert!(disabled(&rt, "Add to terminal"), "{tree}");
+    }
 }

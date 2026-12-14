@@ -77,7 +77,7 @@ impl Step {
     }
 
     pub fn writes(self) -> bool {
-        !matches!(self, Step::Hello | Step::Install)
+        !matches!(self, Step::Hello)
     }
 
     pub fn leaves_by_skip(self) -> bool {
@@ -243,6 +243,12 @@ pub struct Welcome {
     pub heard: Heard,
     pub from_home: bool,
     pub copied: bool,
+    pub bundle: Option<PathBuf>,
+    pub bundle_run: Option<u64>,
+    pub bundled_version: Option<String>,
+    pub target: Option<PathBuf>,
+    pub installing: Option<u64>,
+    pub moved: bool,
     copy: Option<String>,
 }
 
@@ -299,8 +305,39 @@ impl Welcome {
             heard: Heard::default(),
             from_home: false,
             copied: false,
+            bundle: None,
+            bundle_run: None,
+            bundled_version: None,
+            target: None,
+            installing: None,
+            moved: false,
             copy: None,
         }
+    }
+
+    pub fn brewed(&self) -> bool {
+        self.engine
+            .as_ref()
+            .is_some_and(|e| onboard::is_homebrew(&e.path))
+    }
+
+    pub fn offers_install(&self) -> bool {
+        self.step == Step::Install
+            && self.bundle.is_some()
+            && self.target.is_some()
+            && match self.check {
+                Check::Fine => self.engine.is_none(),
+                Check::TooOld => !self.brewed(),
+                Check::Broken(_) => false,
+            }
+    }
+
+    pub fn installs(&self) -> bool {
+        self.offers_install() && !self.moved
+    }
+
+    pub fn primary_writes(&self) -> bool {
+        self.step.writes() && (self.step != Step::Install || self.offers_install())
     }
 
     pub fn engine_unusable(&self) -> bool {
@@ -314,7 +351,8 @@ impl Welcome {
     }
 
     pub fn busy(&self) -> bool {
-        self.delivering
+        self.installing.is_some()
+            || self.delivering
             || self.scheduling.is_some()
             || self.keep.deciding.is_some()
             || self.keep.leaving
@@ -368,8 +406,11 @@ impl Welcome {
     pub fn primary_enabled(&self) -> bool {
         match self.step {
             Step::Hello => true,
+            Step::Install if self.moved || self.installing.is_some() => false,
             Step::Install => match self.check {
-                Check::Fine | Check::TooOld => self.engine.is_some() && !self.checking,
+                Check::Fine | Check::TooOld => {
+                    (self.engine.is_some() || self.offers_install()) && !self.checking
+                }
                 Check::Broken(_) => !self.checking,
             },
             Step::Detect => {
@@ -551,7 +592,12 @@ impl State {
     }
 
     pub fn ask_welcome(&mut self, reopen: bool) {
-        if self.spawn(Ask::Status).is_some() {
+        let bin = self.engine_path().or_else(|| self.bundle.clone());
+        let asked = bin.map(|bin| {
+            self.feed
+                .start_with(Ask::Status, &[], bin, self.home.clone())
+        });
+        if asked.is_some() {
             self.welcome = Slot::Asking {
                 reopen,
                 heard: Heard::default(),
@@ -568,9 +614,23 @@ impl State {
         });
         let mut w = Welcome::at(step);
         w.engine = engine;
+        w.bundle = self.bundle.clone();
+        w.target = self
+            .dirs
+            .user_home
+            .as_deref()
+            .map(|u| u.join(".local/bin/cyber"));
+        w.moved = self
+            .app_exe
+            .as_deref()
+            .is_some_and(crate::run::translocated);
         w.path_on_shell = self.path_has_local_bin();
         w.focus = Some(Welcome::focus_key(step));
         w.announce = Some(w.announcement());
+        w.bundle_run = self
+            .bundle
+            .clone()
+            .map(|bin| self.feed.start(Ask::Version, bin, self.home.clone()));
         self.welcome = Slot::Open(Box::new(w));
         self.spawn(Ask::Version);
         match step {
@@ -668,12 +728,14 @@ impl State {
         if !w.ready() || !w.primary_enabled() {
             return false;
         }
-        if w.step.writes() && self.writes_refused() {
+        if w.primary_writes() && self.writes_refused() {
             return false;
         }
+        let installs = w.installs();
         match w.step {
             Step::Hello => self.move_to(Step::Install, false, reduced),
             Step::Install => match w.check {
+                Check::Fine | Check::TooOld if installs => self.start_install(),
                 Check::Fine => {
                     self.move_to(Step::Detect, false, reduced);
                     self.begin_detect();
@@ -752,7 +814,7 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() {
+        if !w.ready() || w.installing.is_some() {
             return false;
         }
         if w.check == Check::TooOld {
@@ -768,6 +830,65 @@ impl State {
         true
     }
 
+    fn start_install(&mut self) {
+        let Some(w) = self.welcome_shown() else {
+            return;
+        };
+        let (Some(bundle), Some(dir)) = (
+            w.bundle.clone(),
+            w.target
+                .as_deref()
+                .and_then(std::path::Path::parent)
+                .map(|d| d.to_string_lossy().into_owned()),
+        ) else {
+            return;
+        };
+        let run = self
+            .feed
+            .start_with(Ask::Install, &[dir], bundle, self.home.clone());
+        if let Some(w) = self.welcome_mut() {
+            w.installing = Some(run);
+            w.copied = false;
+            w.announce = Some("Adding Cyber to your terminal.".to_owned());
+        }
+    }
+
+    fn install_ended(&mut self, run: u64, code: Option<i32>, stderr: String) -> bool {
+        let why = self.details_of(run, stderr);
+        let reduced = self.reduced();
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.installing != Some(run) {
+            return false;
+        }
+        w.installing = None;
+        if code != Some(0) {
+            self.toast(run_error(Ask::Install, code, why));
+            return true;
+        }
+        let check = w.check.clone();
+        let engine = self.engine_path().map(|path| Engine {
+            path,
+            version: None,
+        });
+        if let Some(w) = self.welcome_mut() {
+            w.engine = engine;
+        }
+        self.spawn(Ask::Version);
+        match check {
+            Check::Fine => {
+                self.move_to(Step::Detect, false, reduced);
+                self.begin_detect();
+            }
+            Check::TooOld => {
+                self.welcome_check_again();
+            }
+            Check::Broken(_) => {}
+        }
+        true
+    }
+
     fn copy_update_line(&mut self) {
         if let Some(w) = self.welcome_mut() {
             w.copy = Some(w.update_line().to_owned());
@@ -780,7 +901,12 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if w.step != Step::Install || w.check == Check::Fine || w.checking || !w.ready() {
+        if w.step != Step::Install
+            || w.check == Check::Fine
+            || w.checking
+            || w.installing.is_some()
+            || !w.ready()
+        {
             return false;
         }
         let path = self.engine_path();
@@ -812,6 +938,9 @@ impl State {
         if let Some(w) = self.welcome_mut() {
             w.check = Check::TooOld;
             w.from_home = true;
+        }
+        if !self.writes_refused() && self.welcome_shown().is_some_and(Welcome::installs) {
+            self.start_install();
         }
     }
 
@@ -1215,7 +1344,7 @@ impl State {
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() {
+        if !w.ready() || w.installing.is_some() {
             return false;
         }
         let Some(to) = w.step.back() else {
@@ -1365,6 +1494,7 @@ impl State {
                         | Ask::Queue
                         | Ask::Plan
                         | Ask::Include
+                        | Ask::Install
                         | Ask::Leave
                         | Ask::SkipDrafting
                 ) =>
@@ -1378,6 +1508,12 @@ impl State {
         };
         match (m.ask, item) {
             (Ask::Version, Item::Line(line)) => {
+                if let Some(w) = self.welcome_mut()
+                    && w.bundle_run == Some(m.run)
+                {
+                    w.bundled_version = Some(line.trim().to_owned());
+                    return true;
+                }
                 if let Some(w) = self.welcome_mut()
                     && let Some(e) = w.engine.as_mut()
                     && e.version.is_none()
@@ -1485,6 +1621,11 @@ impl State {
             (Ask::Schedule, Item::Ended { code, stderr }) => {
                 self.schedule_ended(m.run, code, stderr)
             }
+            (Ask::Install, Item::Line(line)) => {
+                self.welcome_error(m.run, &line);
+                false
+            }
+            (Ask::Install, Item::Ended { code, stderr }) => self.install_ended(m.run, code, stderr),
             (Ask::Include, Item::Ended { code, stderr }) => {
                 if code == Some(0) {
                     self.reload_after_write();
