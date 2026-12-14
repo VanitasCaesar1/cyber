@@ -46,6 +46,7 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
             crate::search::Action::Copy(_) => "Copy",
             crate::search::Action::Open(_) => "Open in editor",
             crate::search::Action::Go(_) => "Go",
+            crate::search::Action::OpenRule(_) => "Open in Memory",
         });
     let modal = match verb {
         Some(verb) => modal.footer(return_hint(t, verb)),

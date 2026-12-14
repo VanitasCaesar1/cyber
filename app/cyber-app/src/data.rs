@@ -9,8 +9,10 @@ use cyber_core::error::Error;
 use cyber_core::hook_log::{self, Event, Outcome};
 use cyber_core::hooks::{AgentDirs, RowAgent, RowState};
 use cyber_core::index::Index;
-use cyber_core::lessons::{self, Keeper, Lesson, Scope, Status as LessonStatus};
-use cyber_core::records::DreamState;
+use cyber_core::lessons::{
+    self, Keeper, Kind as LessonKind, Lesson, Scope, Status as LessonStatus,
+};
+use cyber_core::records::{DreamState, Verdict};
 use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
 use time::{Date, Duration, OffsetDateTime};
@@ -75,6 +77,26 @@ pub struct Repository {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    pub session: String,
+    pub at: OffsetDateTime,
+    pub text: String,
+    pub project: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retirement {
+    Dismissed,
+    Undone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub confirmed: bool,
+    pub at: OffsetDateTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuleRow {
     pub id: String,
     pub title: String,
@@ -87,6 +109,13 @@ pub struct RuleRow {
     pub kept_at: Option<OffsetDateTime>,
     pub receipt: Option<String>,
     pub updated: OffsetDateTime,
+    pub quotes: Vec<Quote>,
+    pub sessions: usize,
+    pub from_you: bool,
+    pub kept_by: Option<Keeper>,
+    pub edited: bool,
+    pub checked: Option<Checked>,
+    pub retired: Option<Retirement>,
 }
 
 impl RuleRow {
@@ -135,6 +164,25 @@ impl RuleRow {
     }
 }
 
+pub const QUOTES_KEPT: usize = 8;
+
+fn quotes(l: &Lesson) -> Vec<Quote> {
+    let mut out: Vec<Quote> = l
+        .evidence
+        .iter()
+        .filter(|e| !e.quote.trim().is_empty())
+        .map(|e| Quote {
+            session: e.session.clone(),
+            at: e.at,
+            text: e.quote.trim().to_owned(),
+            project: e.project.clone().filter(|p| !p.trim().is_empty()),
+        })
+        .collect();
+    out.sort_by_key(|q| std::cmp::Reverse(q.at));
+    out.truncate(QUOTES_KEPT);
+    out
+}
+
 fn first_sentence_end(text: &str) -> usize {
     for (i, c) in text.char_indices() {
         if c == '\n' {
@@ -160,6 +208,7 @@ fn first_sentence_end(text: &str) -> usize {
 pub struct Rules {
     pub waiting: Vec<RuleRow>,
     pub kept: Vec<RuleRow>,
+    pub retired: Vec<RuleRow>,
 }
 
 impl Rules {
@@ -187,12 +236,26 @@ impl Rules {
         Some(self.kept.remove(at))
     }
 
+    pub fn take_retired(&mut self, id: &str) -> Option<RuleRow> {
+        let at = self.retired.iter().position(|r| r.id == id)?;
+        Some(self.retired.remove(at))
+    }
+
     pub fn put_waiting(&mut self, mut row: RuleRow) {
         row.kept_at = None;
         row.receipt = None;
+        row.retired = None;
         self.waiting.retain(|r| r.id != row.id);
         self.waiting.push(row);
         self.waiting.sort_by_key(|a| std::cmp::Reverse(a.created));
+    }
+
+    pub fn put_retired(&mut self, mut row: RuleRow, how: Retirement, at: OffsetDateTime) {
+        row.retired = Some(how);
+        row.updated = at;
+        self.retired.retain(|r| r.id != row.id);
+        self.retired.push(row);
+        self.retired.sort_by_key(|a| std::cmp::Reverse(a.updated));
     }
 
     pub fn put_kept(&mut self, mut row: RuleRow, receipt: String, at: OffsetDateTime) {
@@ -925,16 +988,23 @@ impl Inputs<'_> {
     fn rules(&self) -> Rules {
         let mut waiting = Vec::new();
         let mut kept = Vec::new();
+        let mut retired = Vec::new();
         for l in self.lessons {
             match l.status {
                 LessonStatus::Pending => waiting.push(self.rule_row(l)),
                 LessonStatus::Kept => kept.push(self.rule_row(l)),
+                LessonStatus::Dismissed => retired.push(self.rule_row(l)),
                 _ => {}
             }
         }
         waiting.sort_by_key(|a: &RuleRow| std::cmp::Reverse(a.created));
         kept.sort_by_key(|a: &RuleRow| std::cmp::Reverse(a.kept_at));
-        Rules { waiting, kept }
+        retired.sort_by_key(|a: &RuleRow| std::cmp::Reverse(a.updated));
+        Rules {
+            waiting,
+            kept,
+            retired,
+        }
     }
 
     fn rule_row(&self, l: &Lesson) -> RuleRow {
@@ -964,6 +1034,22 @@ impl Inputs<'_> {
             kept_at: l.kept.as_ref().map(|k| k.at),
             receipt: l.kept.as_ref().map(|k| k.receipt.to_string()),
             updated: l.updated,
+            quotes: quotes(l),
+            sessions: l.seen.sessions,
+            from_you: l.kind == LessonKind::Correction,
+            kept_by: l.kept.as_ref().and_then(|k| k.by),
+            edited: l.kept.as_ref().is_some_and(|k| k.edited),
+            checked: l.review.as_ref().map(|r| Checked {
+                confirmed: r.verdict == Verdict::Confirm,
+                at: r.at,
+            }),
+            retired: (l.status == LessonStatus::Dismissed).then(|| {
+                if l.kept.is_some() {
+                    Retirement::Undone
+                } else {
+                    Retirement::Dismissed
+                }
+            }),
         }
     }
 

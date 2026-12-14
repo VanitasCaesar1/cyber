@@ -144,6 +144,16 @@ for theme in dark light; do
   for scene in memory; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
+  # Memory over made-up rules (they read nothing from the home): each state, a rule's evidence,
+  # the editor, no match, the empty state, the skeleton, the error and the undo toast, then the
+  # window's least size and the narrow layout with its rule sheet.
+  for scene in memory-current memory-in-use memory-waiting memory-retired memory-evidence memory-edit \
+    memory-no-match memory-empty memory-loading memory-error memory-toast; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
+  done
+  for scene in memory-current memory-waiting memory-narrow memory-narrow-sheet; do
+    render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
+  done
   # The search sheet, Home and Settings read the demo home when there is one.
   if [ -n "$demo" ]; then
     render home "$theme" "home-$theme" "$demo/home" "$demo/profiles" --at 1
@@ -262,9 +272,10 @@ done
 # were not yet taken at the least size (Hello, Install, Detect, Draft, Schedule) 10, and the two
 # Install screens for an engine too old and an engine that did not start, each at both sizes, 4,
 # and the two Install screens for an older Homebrew engine and an app run from Downloads, each at
-# both sizes in both appearances, 8, and Hello's Reduce Motion still at both sizes, 2.
+# both sizes in both appearances, 8, Hello's Reduce Motion still at both sizes, 2, and Memory's
+# eleven scenes at the full size and four at the least size, 15 a theme, 30.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 30))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

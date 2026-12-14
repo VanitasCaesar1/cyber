@@ -252,25 +252,28 @@ fn search(t: &Tokens) -> El {
 
 fn section_icon(section: Section) -> Icon {
     match section {
+        Section::Memory => Icon::Memory,
         Section::Loadout => Icon::Loadout,
         Section::Settings => Icon::Settings,
-        _ => Icon::Home,
+        Section::Home => Icon::Home,
     }
 }
 
 fn shortcut(section: Section) -> &'static str {
     match section {
+        Section::Memory => "⌘2",
         Section::Loadout => "⌘3",
         Section::Settings => "⌘,",
-        _ => "⌘1",
+        Section::Home => "⌘1",
     }
 }
 
 fn shortcut_key(section: Section) -> &'static str {
     match section {
+        Section::Memory => "2",
         Section::Loadout => "3",
         Section::Settings => ",",
-        _ => "1",
+        Section::Home => "1",
     }
 }
 

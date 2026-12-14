@@ -191,6 +191,10 @@ def main():
                 problems += hello_name(png, tree)
         elif png.name.startswith("search"):
             needs = ('"Search"',)
+        elif png.name.startswith("memory-narrow-sheet"):
+            needs = ('"Done"',)
+        elif png.name.startswith("memory-narrow"):
+            needs = ('"Sections"', '"Search"')
         elif png.name.startswith("home-checks"):
             needs = ('"Run checks"',)
         elif png.name.startswith("home-rules"):

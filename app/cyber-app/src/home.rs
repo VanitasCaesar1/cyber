@@ -11,6 +11,7 @@ use rune_kit::Skeleton;
 
 use crate::State;
 use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
+use crate::memory::Phase as Standing;
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, motion, space};
 use crate::ui::button::{Button, Dismiss, Tier};
@@ -1989,10 +1990,15 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
         };
         return vec![waiting_block(t, "home/week", headline)];
     }
-    let count = |key: &str, name: &str, n: usize| {
-        card(t, key.to_owned(), COUNT_W)
-            .role("group")
-            .label(format!("{name}: {n}"))
+    let count = |key: &str, name: &str, n: usize, phase: Standing| {
+        console::quick(card(t, key.to_owned(), COUNT_W))
+            .label(format!("{name}: {n}. Opens Memory"))
+            .focusable(true)
+            .hit()
+            .hover_fill(t.raised)
+            .press_fill(t.edge)
+            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+            .on_press(move |s: &mut State| s.open_memory(Some(phase)))
             .child(label(t, name).a11y_hidden())
             .child(el().grow(1.0))
             .child(
@@ -2003,10 +2009,25 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             )
     };
     vec![
-        count("week/kept-by-cyber", "Kept by Cyber", w.kept_by_cyber),
-        count("week/kept-by-you", "Kept by you", w.kept_by_you),
-        count("week/dismissed", "Dismissed", w.dismissed),
-        count("week/waiting", "Waiting", w.waiting),
+        count(
+            "week/kept-by-cyber",
+            "Kept by Cyber",
+            w.kept_by_cyber,
+            Standing::InUse,
+        ),
+        count(
+            "week/kept-by-you",
+            "Kept by you",
+            w.kept_by_you,
+            Standing::InUse,
+        ),
+        count(
+            "week/dismissed",
+            "Dismissed",
+            w.dismissed,
+            Standing::Retired,
+        ),
+        count("week/waiting", "Waiting", w.waiting, Standing::Waiting),
         card(t, "week/repeats", REPEATS_W)
             .role("group")
             .label("Repeats avoided: not measured yet")

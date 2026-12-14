@@ -7,7 +7,7 @@ use rune::{Curve, Easing, El, Key, KeyEvent, Latest, Transition, col, el, row, t
 use time::OffsetDateTime;
 
 use crate::State;
-use crate::data::{RuleRow, Tone};
+use crate::data::{Retirement, RuleRow, Tone};
 use crate::fleet_edit;
 use crate::loadout_edit;
 use crate::run;
@@ -48,6 +48,9 @@ pub enum Sheet {
     Rules {
         trigger: String,
         current: Option<String>,
+    },
+    Memory {
+        trigger: String,
     },
 }
 
@@ -380,6 +383,14 @@ impl State {
     }
 
     pub fn keep_rule(&mut self, id: &str) {
+        self.keep_rule_with(id, None);
+    }
+
+    pub fn keep_edited(&mut self, id: &str, text: &str) {
+        self.keep_rule_with(id, Some(text.trim().to_owned()));
+    }
+
+    fn keep_rule_with(&mut self, id: &str, text: Option<String>) {
         if !self.write_gate() {
             return;
         }
@@ -391,9 +402,23 @@ impl State {
             return;
         };
         let now = OffsetDateTime::now_utc();
-        match lessons::keep_rule(&cfg, ws.as_ref(), lesson.id, None, None, false, now) {
+        match lessons::keep_rule(
+            &cfg,
+            ws.as_ref(),
+            lesson.id,
+            None,
+            text.as_deref(),
+            false,
+            now,
+        ) {
             Ok(kept) => {
                 let receipt = kept.receipt.to_string();
+                let (kept_rule, kept_title) = (kept.lesson.rule.clone(), kept.lesson.title.clone());
+                let (kept_by, edited) = kept
+                    .lesson
+                    .kept
+                    .as_ref()
+                    .map_or((None, false), |k| (k.by, k.edited));
                 let machine_rule = kept.note.is_none();
                 let note = kept
                     .note
@@ -409,8 +434,14 @@ impl State {
                 };
                 let (undo_id, undo_receipt) = (id.to_owned(), receipt.clone());
                 self.leave_card(id);
+                self.memory_leave(id);
                 self.patch_rules(|r, week| {
-                    if let Some(taken) = r.take_waiting(&undo_id) {
+                    if let Some(mut taken) = r.take_waiting(&undo_id) {
+                        taken.rule = kept_rule;
+                        taken.title = kept_title;
+                        taken.kept_by = kept_by;
+                        taken.edited = edited;
+                        taken.updated = now;
                         r.put_kept(taken, receipt, now);
                         week.kept();
                     }
@@ -433,7 +464,61 @@ impl State {
                 let id = id.to_owned();
                 self.toast(Toast::failure(
                     AppError::new(ErrorCode::WriteFailed, e.to_string()),
-                    Some(std::sync::Arc::new(move |s: &mut State| s.keep_rule(&id))),
+                    Some(std::sync::Arc::new(move |s: &mut State| {
+                        s.keep_rule_with(&id, text.clone())
+                    })),
+                ));
+            }
+        }
+    }
+
+    pub fn undo_rule(&mut self, id: &str) {
+        if !self.write_gate() {
+            return;
+        }
+        let Some(row) = self.rule_row(id) else { return };
+        let Some((cfg, ws)) = self.write_config() else {
+            return;
+        };
+        let Some(lesson) = find(&self.home, id) else {
+            self.toast(Toast::refused(UNDO_REFUSED));
+            return;
+        };
+        if lesson.status != LessonStatus::Kept {
+            self.toast(Toast::refused(UNDO_REFUSED));
+            return;
+        }
+        let now = OffsetDateTime::now_utc();
+        match lessons::undo(&cfg, ws.as_ref(), lesson.id, now) {
+            Ok(_) => {
+                let undo_row = row.clone();
+                self.memory_leave(id);
+                self.patch_rules(|r, week| {
+                    if let Some(taken) = r.take_kept(&undo_row.id) {
+                        r.put_retired(taken, Retirement::Undone, now);
+                        week.kept_by_you = week.kept_by_you.saturating_sub(1);
+                        week.dismissed += 1;
+                    }
+                });
+                let said = format!("Same as cyber lessons undo {}", short(&row.id, 12));
+                self.toast(
+                    Toast::undo(
+                        "Undone",
+                        Undo::now(move |s: &mut State| {
+                            if s.undo_dismiss(&undo_row, now) {
+                                s.keep_rule(&undo_row.id);
+                            }
+                        }),
+                    )
+                    .detail(said),
+                );
+                self.reload_after_write();
+            }
+            Err(e) => {
+                let id = id.to_owned();
+                self.toast(Toast::failure(
+                    AppError::new(ErrorCode::WriteFailed, e.to_string()),
+                    Some(std::sync::Arc::new(move |s: &mut State| s.undo_rule(&id))),
                 ));
             }
         }
@@ -526,7 +611,8 @@ impl State {
                 let mut taken = None;
                 self.patch_rules(|r, week| {
                     taken = r.take_kept(id);
-                    if taken.is_some() {
+                    if let Some(row) = taken.clone() {
+                        r.put_retired(row, Retirement::Undone, now);
                         week.unkept();
                         week.dismissed();
                     }
@@ -562,6 +648,7 @@ impl State {
             Ok(()) => {
                 if let Some(back) = row {
                     self.patch_rules(|r, week| {
+                        r.take_retired(&back.id);
                         r.put_waiting(back);
                         week.undismissed();
                     });
@@ -605,15 +692,19 @@ impl State {
                 let stamp = done.updated;
                 let undo_row = row.clone();
                 self.leave_card(id);
+                self.memory_leave(id);
                 self.patch_rules(|r, week| {
-                    if r.take_waiting(&undo_row.id).is_some() {
+                    if let Some(taken) = r.take_waiting(&undo_row.id) {
+                        r.put_retired(taken, Retirement::Dismissed, stamp);
                         week.dismissed();
                     }
                 });
                 self.toast(
                     Toast::undo(
                         "Rule dismissed",
-                        Undo::now(move |s: &mut State| s.undo_dismiss(&undo_row, stamp)),
+                        Undo::now(move |s: &mut State| {
+                            s.undo_dismiss(&undo_row, stamp);
+                        }),
                     )
                     .detail(short(&row.title, TOAST_CHARS)),
                 );
@@ -631,17 +722,17 @@ impl State {
         }
     }
 
-    pub fn undo_dismiss(&mut self, row: &RuleRow, stamp: OffsetDateTime) {
+    pub fn undo_dismiss(&mut self, row: &RuleRow, stamp: OffsetDateTime) -> bool {
         if !self.write_gate() {
-            return;
+            return false;
         }
         let unchanged = find(&self.home, &row.id)
             .is_some_and(|l| l.status == LessonStatus::Dismissed && l.updated == stamp);
         if !unchanged {
             self.toast(Toast::refused(UNDO_REFUSED));
-            return;
+            return false;
         }
-        self.restore_rule(&row.id, Some(row.clone()), restore_by_id);
+        self.restore_rule(&row.id, Some(row.clone()), restore_by_id)
     }
 }
 
@@ -682,6 +773,7 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
                 .focus_return(trigger.clone())
                 .build(t, layer, close);
         }
+        Sheet::Memory { trigger } => crate::memory_view::sheet(t, s, trigger, layer),
         Sheet::Rules { trigger, .. } => {
             let mut modal = console::Modal::new("rules", "Rules waiting for you", rules_body(t, s))
                 .title("Rules waiting")

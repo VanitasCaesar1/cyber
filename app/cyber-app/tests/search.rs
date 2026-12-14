@@ -132,13 +132,11 @@ fn command_k_and_the_search_button_open_the_sheet_and_escape_closes_it() {
 }
 
 #[test]
-fn command_2_stays_reserved_for_memory_and_moves_nothing() {
+fn command_2_opens_memory() {
     let mut rt = runtime();
-    rt.key(cmd('3'));
-    rt.frame(1.0 / 60.0);
     rt.key(cmd('2'));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Loadout);
+    assert_eq!(rt.state.section, Section::Memory);
 }
 
 #[test]
@@ -146,6 +144,7 @@ fn the_command_digits_switch_sections() {
     let mut rt = runtime();
     for (c, section) in [
         ('3', Section::Loadout),
+        ('2', Section::Memory),
         ('4', Section::Settings),
         ('1', Section::Home),
         (',', Section::Settings),
