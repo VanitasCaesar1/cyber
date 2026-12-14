@@ -116,6 +116,7 @@ pub type LoginLoader = Latest<LoginWrite>;
 impl State {
     pub fn use_mac(&mut self, mac: Mac) {
         self.appearance = mac.prefs.appearance();
+        self.menu_bar = mac.prefs.menu_bar();
         self.zoom = mac.prefs.zoom();
         self.sidebar_size = mac.prefs.sidebar_width();
         self.take_mac(mac);
