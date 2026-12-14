@@ -13,6 +13,7 @@ pub mod memory;
 pub mod memory_view;
 pub mod menubar;
 pub mod onboard;
+pub mod panel;
 pub mod parts;
 pub mod prefs;
 pub mod run;
@@ -175,6 +176,7 @@ pub struct State {
     pub login_item: std::sync::Arc<dyn login::LoginItem>,
     pub menu_bar: bool,
     pub bar: menubar::Bar,
+    pub panel_scene: Option<menubar::Glance>,
     pub login: settings_edit::LoginRow,
     pub login_loader: settings_edit::LoginLoader,
     pub login_status: Latest<login::Status>,
@@ -251,6 +253,7 @@ impl Default for State {
             login_item: std::sync::Arc::new(login::Memory::new(login::Status::Off)),
             menu_bar: true,
             bar: menubar::Bar::default(),
+            panel_scene: None,
             login: settings_edit::LoginRow::default(),
             login_loader: Latest::default(),
             login_status: Latest::default(),
@@ -950,6 +953,10 @@ pub fn spec() -> AppSpec<State> {
             ("home-week", |s| home_tab_scene(s, home::Tab::ThisWeek)),
             ("home-start", |s| home_tab_scene(s, home::Tab::StartBlock)),
             ("home-hooks", |s| home_tab_scene(s, home::Tab::Hooks)),
+            ("menu-panel-ok", |s| scenes::panel(s, "ok")),
+            ("menu-panel-needs", |s| scenes::panel(s, "needs")),
+            ("menu-panel-problem", |s| scenes::panel(s, "problem")),
+            ("menu-panel-fresh", |s| scenes::panel(s, "fresh")),
             ("home-needs-draft", |s| scenes::needs(s, "draft")),
             ("home-needs-model", |s| scenes::needs(s, "model")),
             ("home-empty", scenes::empty),

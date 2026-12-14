@@ -232,6 +232,77 @@ pub fn needs(s: &mut State, which: &str) {
     s.home_view.tab = Some(crate::home::Tab::NeedsYou);
 }
 
+fn panel_week(o: &mut Overview, kept: (usize, usize)) {
+    o.week = crate::data::Week {
+        kept_by_cyber: kept.0,
+        kept_by_you: kept.1,
+        dismissed: 4,
+        waiting: o.rules.waiting.len(),
+    };
+}
+
+const PANEL_DAYS: [(usize, usize, bool); 14] = [
+    (6, 0, false),
+    (9, 1, false),
+    (4, 0, false),
+    (11, 0, true),
+    (13, 0, false),
+    (12, 2, false),
+    (7, 0, false),
+    (10, 0, false),
+    (8, 0, true),
+    (14, 0, false),
+    (5, 0, false),
+    (12, 1, false),
+    (9, 0, false),
+    (10, 0, false),
+];
+
+fn panel_days() -> Vec<crate::ui::coverage::Day> {
+    PANEL_DAYS
+        .iter()
+        .map(|(sessions, missed, kept_rule)| crate::ui::coverage::Day {
+            sessions: (0..*sessions).map(|i| i >= *missed).collect(),
+            kept_rule: *kept_rule,
+        })
+        .collect()
+}
+
+pub fn panel(s: &mut State, which: &str) {
+    let mut o = match which {
+        "needs" => {
+            let mut o = overview(|_| {});
+            o.rules.waiting = waiting_rules();
+            o.draft_need = Some(crate::data::DraftNeed::Draft);
+            o
+        }
+        "problem" => {
+            let now = sample_now();
+            let e = classify_dream("the model exited 1\nsecond line", now);
+            with_code(e.code, &e.detail)
+        }
+        "fresh" => {
+            let cov = coverage_of(0, 0);
+            let scopes = std::collections::HashMap::new();
+            Inputs::new(sample_now(), &cov, &scopes).build()
+        }
+        _ => {
+            let mut o = overview(|_| {});
+            o.rules.waiting.clear();
+            o.health.clear();
+            o.draft_need = None;
+            o
+        }
+    };
+    panel_week(&mut o, if which == "fresh" { (0, 0) } else { (2, 1) });
+    if which != "fresh" {
+        o.days = panel_days();
+        o.today = o.days.len() - 1;
+    }
+    s.paused = true;
+    s.panel_scene = Some(crate::menubar::Glance::of(Some(&o)));
+}
+
 pub fn checks(s: &mut State) {
     healthy(s);
     actions::sample_checks(s);

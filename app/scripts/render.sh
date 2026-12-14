@@ -193,6 +193,12 @@ for theme in dark light; do
   for scene in search-empty search-loading search-error; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
+  # The menu-bar panel, as it hangs under the item: working, with two things that need you, a
+  # problem, and a home with no session yet. Each draws a made-up overview, so they read nothing
+  # from the home; the panel's own size, over a wallpaper and a menu bar drawn for the render.
+  for scene in menu-panel-ok menu-panel-needs menu-panel-problem menu-panel-fresh; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --size 420x440
+  done
   # Welcome, each step over made-up engine lines; no engine is run. Every step is also taken at
   # the window's least size, where the words keep their 300 points and the footer keeps its 72.
   # Agents, Keep, Hooks and Nightly also have the done state Back opens, with its undo.
@@ -278,9 +284,10 @@ done
 # line and its stopped line, each at both sizes in both appearances, 8, and Memory's eleven scenes
 # at the full size and four at the least size, 15 a theme, 30, and Welcome's three scenes for Read
 # with a removed line and Draft before the press, at both sizes in both appearances, 12, and Keep's
-# draft that is already in an instruction file, at both sizes in both appearances, 4.
+# draft that is already in an instruction file, at both sizes in both appearances, 4, and the
+# menu-bar panel's four scenes, 4 a theme, 8.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

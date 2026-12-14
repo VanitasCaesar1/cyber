@@ -39,6 +39,7 @@ pub struct Tokens {
     pub drop_near: Color,
     pub knob_drop: Color,
     pub knob_ring: Color,
+    pub glass: Color,
 }
 
 fn c(s: &str) -> Color {
@@ -124,6 +125,30 @@ pub fn app_icon() -> AppIcon {
 
 pub const CLEAR: Color = Color::TRANSPARENT;
 
+const GLASS_ALPHA: f32 = 0.84;
+
+pub struct Wallpaper {
+    pub ground: Color,
+    pub glow: Color,
+    pub bar: Color,
+}
+
+pub fn wallpaper(dark: bool) -> Wallpaper {
+    if dark {
+        Wallpaper {
+            ground: c("#0C0C0C"),
+            glow: c("#25361C"),
+            bar: c("#141414").alpha(0.72),
+        }
+    } else {
+        Wallpaper {
+            ground: c("#B9C2B0"),
+            glow: c("#E3EBD9"),
+            bar: c("#F2F2F2").alpha(0.72),
+        }
+    }
+}
+
 pub fn faded(c: Color, alpha: f32) -> Color {
     c.alpha(alpha)
 }
@@ -164,6 +189,7 @@ impl Tokens {
             drop_near: Color::BLACK.alpha(0.35),
             knob_drop: Color::BLACK.alpha(0.45),
             knob_ring: Color::BLACK.alpha(0.30),
+            glass: c("#111111").alpha(GLASS_ALPHA),
         }
     }
 
@@ -202,6 +228,7 @@ impl Tokens {
             drop_near: Color::BLACK.alpha(0.08),
             knob_drop: Color::BLACK.alpha(0.18),
             knob_ring: Color::BLACK.alpha(0.12),
+            glass: c("#FAFAFA").alpha(GLASS_ALPHA),
         }
     }
 

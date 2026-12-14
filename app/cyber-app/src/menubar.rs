@@ -1,17 +1,26 @@
-use rune::{AppHandle, Shortcut, Tray, TrayError, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use rune::{
+    AppHandle, OverlayHandle, Shortcut, Tray, TrayError, TrayEvent, TrayIcon, TrayItem, TraySpec,
+};
 
 use crate::State;
-use crate::data::{Headline, Overview, WINDOW_DAYS};
+use crate::data::{Headline, Overview, Tone, WINDOW_DAYS};
 use crate::home::Tab;
 use crate::memory::Phase;
+use crate::panel::{self, Gate, Out, Panel, Press};
+use crate::prefs::Appearance;
 use crate::shell::Section;
+use crate::tokens::motion;
+use crate::ui::coverage::Day;
 use crate::ui::state::Loadable;
 
 const MARK: &str = include_str!("../../../brand/cyber-mark-16.svg");
 const GRID: u32 = 16;
-const DOT_AT: (f32, f32) = (13.0, 3.0);
-const DOT_RADIUS: f32 = 2.4;
-const RING_RADIUS: f32 = 3.6;
+pub(crate) const DOT_AT: (f32, f32) = (13.0, 3.0);
+pub(crate) const DOT_RADIUS: f32 = 2.4;
+pub(crate) const RING_RADIUS: f32 = 3.6;
 const SAMPLES: u32 = 4;
 const ID: &str = "dev.cyber.app.status";
 
@@ -61,6 +70,15 @@ pub struct Glance {
     pub attention: bool,
     pub coverage: Option<usize>,
     pub counts: Option<Counts>,
+    pub tone: Option<Tone>,
+    pub field: Option<Field>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub days: Vec<Day>,
+    pub today: usize,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +96,8 @@ impl Glance {
                 attention: false,
                 coverage: None,
                 counts: None,
+                tone: None,
+                field: None,
             };
         };
         let needs = o.needs_count();
@@ -91,6 +111,12 @@ impl Glance {
                 kept: o.week.kept_by_cyber + o.week.kept_by_you,
                 waiting: o.week.waiting,
             }),
+            tone: o.status.tone,
+            field: Some(Field {
+                days: o.days.clone(),
+                today: o.today,
+                name: o.field_name.clone(),
+            }),
         }
     }
 
@@ -101,6 +127,8 @@ impl Glance {
             attention: true,
             coverage: None,
             counts: None,
+            tone: Some(Tone::Bad),
+            field: None,
         }
     }
 
@@ -176,7 +204,7 @@ fn tail() -> Vec<TrayItem> {
     ]
 }
 
-fn mark_rects() -> Vec<(u32, u32, u32, u32)> {
+pub(crate) fn mark_rects() -> Vec<(u32, u32, u32, u32)> {
     let mut rects = Vec::new();
     let Some(start) = MARK.find(" d=\"") else {
         return rects;
@@ -266,38 +294,192 @@ pub fn icon(dot: bool) -> TrayIcon {
 
 pub trait Surface {
     fn show(&self, glance: &Glance);
+
+    fn look(&self, _appearance: Appearance) {}
+}
+
+struct Control {
+    gate: Arc<Gate>,
+    tray: Mutex<Option<Tray>>,
+    panel: OverlayHandle<Panel>,
+    size: Mutex<(f32, f32)>,
+}
+
+impl Control {
+    fn press(&self) {
+        match self.gate.press(Instant::now()) {
+            Press::Open => self.open(),
+            Press::Close => self.close(false),
+            Press::Ignore => {}
+        }
+    }
+
+    fn open(&self) {
+        let size = *self.size.lock().unwrap_or_else(|e| e.into_inner());
+        let rect = {
+            let guard = self.tray.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(tray) = guard.as_ref() else {
+                return;
+            };
+            tray.rect()
+        };
+        let at = rect.and_then(|rect| panel::slot(rect, &rune::displays(), size));
+        self.panel.resize(size);
+        self.panel.set_placement(at.map(panel::Slot::placement));
+        self.panel.update(|p, tx| {
+            p.open = true;
+            p.heard = false;
+            tx.animated();
+        });
+        if self.gate.reduced() {
+            self.panel.show();
+        } else {
+            self.panel
+                .fade_in(Duration::from_secs_f32(motion::SHEET_IN));
+        }
+        self.panel.request_keys();
+        if let Some(tray) = self.tray.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            tray.set_highlighted(true);
+        }
+        self.gate.opened();
+    }
+
+    fn close(&self, away: bool) {
+        if !self.gate.closed(away, Instant::now()) {
+            return;
+        }
+        self.panel.update(|p, tx| {
+            p.open = false;
+            tx.animated();
+        });
+        if self.gate.reduced() {
+            self.panel.hide();
+        } else {
+            self.panel
+                .fade_out(Duration::from_secs_f32(motion::SHEET_OUT));
+        }
+        if let Some(tray) = self.tray.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            tray.set_highlighted(false);
+        }
+    }
+
+    fn resize(&self, glance: &Glance) {
+        let size = panel::size(glance);
+        *self.size.lock().unwrap_or_else(|e| e.into_inner()) = size;
+        if self.gate.is_open() {
+            self.panel.resize(size);
+        }
+    }
 }
 
 pub struct Native {
-    tray: Tray,
+    control: Arc<Control>,
 }
 
 impl Native {
-    pub fn open(handle: AppHandle<State>, glance: &Glance) -> Result<Native, TrayError> {
+    pub fn open(
+        handle: AppHandle<State>,
+        glance: &Glance,
+        appearance: Appearance,
+    ) -> Result<Native, TrayError> {
+        let gate = Arc::new(Gate::default());
+        let size = panel::size(glance);
+        let control = Arc::new_cyclic(|weak: &Weak<Control>| {
+            let out: panel::Sink = {
+                let (weak, handle) = (weak.clone(), handle.clone());
+                Arc::new(move |out| match out {
+                    Out::Pick(pick) => {
+                        if let Some(control) = weak.upgrade() {
+                            control.close(false);
+                        }
+                        picked(&handle, pick);
+                    }
+                    Out::Away => {
+                        if let Some(control) = weak.upgrade() {
+                            control.close(true);
+                        }
+                    }
+                    Out::Dismiss => {
+                        if let Some(control) = weak.upgrade() {
+                            control.close(false);
+                        }
+                    }
+                })
+            };
+            let (shown, gate_for_panel) = (glance.clone(), gate.clone());
+            let panel = handle.overlay(move || {
+                (
+                    panel::spec(&shown),
+                    Panel::new(shown, appearance, out, gate_for_panel),
+                )
+            });
+            Control {
+                gate: gate.clone(),
+                tray: Mutex::new(None),
+                panel,
+                size: Mutex::new(size),
+            }
+        });
         let spec = TraySpec::new(ID, glance.title(), glance.icon())
             .tooltip(glance.label())
-            .menu(glance.items())
-            .menu_on_primary_click(true);
-        let tray = Tray::new(spec, move |event| {
-            if let TrayEvent::Menu(id) = event
-                && let Some(pick) = Pick::parse(&id)
-            {
-                picked(&handle, pick);
+            .menu(glance.items());
+        let (weak, menu_handle) = (Arc::downgrade(&control), handle);
+        let tray = Tray::new(spec, move |event| match event {
+            TrayEvent::Activate { .. } => {
+                if let Some(control) = weak.upgrade() {
+                    control.press();
+                }
             }
+            TrayEvent::MenuOpened => {
+                if let Some(control) = weak.upgrade() {
+                    control.close(false);
+                }
+            }
+            TrayEvent::Menu(id) => {
+                if let Some(pick) = Pick::parse(&id) {
+                    picked(&menu_handle, pick);
+                }
+            }
+            _ => {}
         })?;
-        let native = Native { tray };
+        *control.tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray);
+        let native = Native { control };
         native.show(glance);
         Ok(native)
     }
 }
 
+impl Drop for Native {
+    fn drop(&mut self) {
+        self.control.panel.close();
+        self.control
+            .tray
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+}
+
 impl Surface for Native {
     fn show(&self, glance: &Glance) {
-        let _ = self.tray.set_icon(glance.icon());
-        self.tray.set_title(glance.title());
-        self.tray.set_tooltip(glance.label());
-        self.tray.set_accessibility_label(glance.label());
-        self.tray.set_menu(glance.items());
+        let tray = self.control.tray.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tray) = tray.as_ref() {
+            let _ = tray.set_icon(glance.icon());
+            tray.set_title(glance.title());
+            tray.set_tooltip(glance.label());
+            tray.set_accessibility_label(glance.label());
+            tray.set_menu(glance.items());
+        }
+        drop(tray);
+        self.control.resize(glance);
+        let glance = glance.clone();
+        self.control.panel.update(move |p, _| p.glance = glance);
+    }
+
+    fn look(&self, appearance: Appearance) {
+        self.control
+            .panel
+            .update(move |p, _| p.appearance = appearance);
     }
 }
 
@@ -317,6 +499,7 @@ fn picked(handle: &AppHandle<State>, pick: Pick) {
 pub struct Bar {
     surface: Option<Box<dyn Surface>>,
     shown: Option<Glance>,
+    looked: Option<Appearance>,
 }
 
 impl Bar {
@@ -327,11 +510,24 @@ impl Bar {
     pub fn put(&mut self, surface: Box<dyn Surface>) {
         self.surface = Some(surface);
         self.shown = None;
+        self.looked = None;
     }
 
     pub fn take_down(&mut self) {
         self.surface = None;
         self.shown = None;
+        self.looked = None;
+    }
+
+    pub fn look(&mut self, appearance: Appearance) {
+        let Some(surface) = &self.surface else {
+            return;
+        };
+        if self.looked == Some(appearance) {
+            return;
+        }
+        surface.look(appearance);
+        self.looked = Some(appearance);
     }
 
     pub fn sync(&mut self, glance: &Glance) {
@@ -373,13 +569,14 @@ impl State {
         }
         let glance = self.glance();
         self.bar.sync(&glance);
+        self.bar.look(self.appearance);
     }
 
     pub fn put_menu_bar(&mut self, handle: AppHandle<State>) {
         if !self.menu_bar || self.bar.lit() || rune::is_headless() {
             return;
         }
-        if let Ok(native) = Native::open(handle, &self.glance()) {
+        if let Ok(native) = Native::open(handle, &self.glance(), self.appearance) {
             self.bar.put(Box::new(native));
         }
     }
@@ -598,6 +795,8 @@ mod tests {
             attention: true,
             coverage: None,
             counts: None,
+            tone: None,
+            field: None,
         };
         assert_eq!(g.needs_words().as_deref(), Some("1 needs you"));
         let g = Glance { needs: 2, ..g };

@@ -17,6 +17,7 @@ WINDOW = (1280, 760)
 # Home's collapsed layout is rendered at the window's least size (880 by 600).
 SMALL = (880, 600)
 PARTS = (1440, 1000)
+PANEL = (420, 440)
 
 
 def png_size(data):
@@ -153,7 +154,14 @@ def main():
     for png in pngs:
         data = png.read_bytes()
         size = png_size(data)
-        want = SMALL if png.name.startswith("home-small") or "-small-" in png.name else PARTS if png.name.startswith("parts") else WINDOW
+        if png.name.startswith("menu-panel"):
+            want = PANEL
+        elif png.name.startswith("home-small") or "-small-" in png.name:
+            want = SMALL
+        elif png.name.startswith("parts"):
+            want = PARTS
+        else:
+            want = WINDOW
         if size != (want[0] * scale, want[1] * scale):
             problems.append(f"{png.name}: size {size}")
         if distinct_colours(data) < 8:
@@ -193,6 +201,8 @@ def main():
             problems += welcome_frame(png, tree, want, scale)
             if png.name.startswith("welcome-hello"):
                 problems += hello_name(png, tree)
+        elif png.name.startswith("menu-panel"):
+            needs = ('"Open Cyber"', '"Quit Cyber"')
         elif png.name.startswith("search"):
             needs = ('"Search"',)
         elif png.name.startswith("memory-narrow-sheet"):
