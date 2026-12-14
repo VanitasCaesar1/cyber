@@ -334,6 +334,7 @@ pub struct Welcome {
     pub start_block: Option<String>,
     pub plan: PlanState,
     pub agent_ticks: Vec<bool>,
+    pub entries_open: Vec<bool>,
     pub delivering: bool,
     pub delivered: Option<Delivered>,
     pub night: TextEdit,
@@ -407,6 +408,7 @@ impl Welcome {
             start_block: None,
             plan: PlanState::Idle,
             agent_ticks: Vec::new(),
+            entries_open: Vec::new(),
             delivering: false,
             delivered: None,
             night: TextEdit::new(DEFAULT_NIGHT.to_owned()),
@@ -1491,6 +1493,7 @@ impl State {
         if let Some(w) = self.welcome_mut() {
             w.plan = PlanState::Loading;
             w.agent_ticks.clear();
+            w.entries_open.clear();
             w.delivered = None;
             w.delivering = false;
         }
@@ -1704,6 +1707,20 @@ impl State {
             }
             None => false,
         }
+    }
+
+    pub fn welcome_toggle_entries(&mut self, i: usize) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.step != Step::Deliver {
+            return false;
+        }
+        if w.entries_open.len() <= i {
+            w.entries_open.resize(i + 1, false);
+        }
+        w.entries_open[i] = !w.entries_open[i];
+        true
     }
 
     fn install_hooks_step(&mut self, reduced: bool) {
@@ -2507,6 +2524,7 @@ impl State {
                 return false;
             };
             w.agent_ticks = agents.iter().map(|a| a.default).collect();
+            w.entries_open = vec![false; agents.len()];
             w.plan = PlanState::Ready(agents);
             w.appeared = true;
             return true;

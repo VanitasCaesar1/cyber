@@ -1774,50 +1774,48 @@ fn the_facts_rows_match_the_design() {
         (
             "install",
             &[
-                ("WRITES", "~/.local/bin/cyber"),
-                ("UNDO", "Delete that file"),
+                ("Writes", "~/.local/bin/cyber"),
+                ("Undo", "Delete that file"),
             ],
         ),
         (
             "detect",
             &[
-                ("READS", "Session folders"),
-                ("WRITES", "A scratch index, deleted unless you press Read"),
-                ("UNDO", "Untick"),
+                ("Reads", "Session folders"),
+                ("Writes", "A scratch index, deleted unless you press Read"),
+                ("Undo", "Untick"),
             ],
         ),
         (
             "index",
             &[
-                ("READS", "Sessions of the agents you ticked"),
-                ("WRITES", "The index"),
+                ("Sessions", "864"),
+                ("Agents", "3"),
+                ("Leaves this Mac", "Nothing"),
             ],
         ),
         (
             "draft",
             &[
-                ("SENDS", "Redacted turns to the draft and review commands"),
-                ("WRITES", "Drafts that wait for you"),
-                ("UNDO", "Stop drafting"),
+                ("Model", "claude -p"),
+                ("Calls", "About 4"),
+                ("Checked by", "A second call"),
             ],
         ),
-        (
-            "keep",
-            &[("WRITES", "The rules you keep"), ("UNDO", "Memory")],
-        ),
+        ("keep", &[]),
         (
             "deliver",
             &[
-                ("WRITES", "The files listed"),
-                ("UNDO", "cyber hooks uninstall --agent NAME"),
+                ("Writes", "The files listed"),
+                ("Undo", "cyber hooks uninstall --agent NAME"),
             ],
         ),
         (
             "schedule",
             &[
-                ("WRITES", "A launchd job"),
-                ("NEEDS", "This Mac awake then"),
-                ("UNDO", "Settings \u{203a} Schedule"),
+                ("Writes", "A launchd job"),
+                ("Needs", "This Mac awake then"),
+                ("Undo", "Settings \u{203a} Schedule"),
             ],
         ),
     ];
@@ -2917,6 +2915,7 @@ fn under_an_agent_marker_every_undo_is_refused_and_nothing_is_spawned() {
     let w = world();
     with_plist(&w);
     let mut rt = runtime(&w);
+    let user_home = rt.state.dirs.user_home.clone();
 
     cyber_app::scenes::welcome_detect_done(&mut rt.state);
     as_agent(&mut rt);
@@ -2950,6 +2949,7 @@ fn under_an_agent_marker_every_undo_is_refused_and_nothing_is_spawned() {
     );
 
     rt.state.person = Person::present();
+    rt.state.dirs.user_home = user_home;
     cyber_app::scenes::welcome_keep_done(&mut rt.state);
     assert!(
         rt.state.welcome_undo_rule("R1"),
@@ -3659,6 +3659,9 @@ fn hooks_shows_each_files_entries_and_none_for_an_unchanged_file() {
     let w = world();
     let mut rt = runtime(&w);
     at_deliver(&w, &mut rt);
+    assert!(rt.find("welcome/hooks/0/file/0/adds").is_none());
+    click(&mut rt, "welcome/hooks/0/entries");
+    click(&mut rt, "welcome/hooks/1/entries");
     assert!(rt.find("welcome/hooks/0/file/0/adds").is_some());
     assert!(rt.find("welcome/hooks/0/file/0/takes").is_none());
     assert!(
@@ -3676,6 +3679,22 @@ fn hooks_shows_each_files_entries_and_none_for_an_unchanged_file() {
     );
     assert!(tree.contains("/sample/cyber hook SessionEnd"), "{tree}");
     assert!(tree.contains("Takes out:"), "{tree}");
+}
+
+#[test]
+fn hooks_entries_open_one_agent_at_a_time_and_close_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    click(&mut rt, "welcome/hooks/1/entries");
+    assert!(rt.find("welcome/hooks/1/files").is_some());
+    assert!(rt.find("welcome/hooks/0/files").is_none());
+    assert_eq!(
+        name_of(&rt, "welcome/hooks/1/entries").as_deref(),
+        Some("Hide entries")
+    );
+    click(&mut rt, "welcome/hooks/1/entries");
+    assert!(rt.find("welcome/hooks/1/files").is_none());
 }
 
 #[test]
@@ -3783,7 +3802,8 @@ fn keeps_line_sits_just_over_the_fixed_footer_and_nothing_in_it_overflows() {
 }
 
 #[test]
-fn keeps_scenes_show_the_queue_chips_and_the_block_size_inside_the_evidence_panel() {
+fn keeps_scenes_show_the_queue_chips_in_the_evidence_panel_and_the_block_size_in_the_words_column()
+{
     for size in SIZES {
         for build in [
             cyber_app::scenes::welcome_keep as Scene,
@@ -3792,12 +3812,16 @@ fn keeps_scenes_show_the_queue_chips_and_the_block_size_inside_the_evidence_pane
         ] {
             let rt = scene_at(build, size);
             let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+            let words = rect(&rt, "welcome/column").unwrap();
             let tree = rt.accessibility_json();
-            for key in ["welcome/keep/queue", "welcome/block/meter"] {
+            for (key, frame) in [
+                ("welcome/keep/queue", panel),
+                ("welcome/block/meter", words),
+            ] {
                 let b = rect(&rt, key).unwrap_or_else(|| panic!("{key} at {size:?}"));
                 assert!(
-                    b[0] >= panel[0] && b[0] + b[2] <= panel[0] + panel[2] + 0.5,
-                    "{key} at {size:?} stays in the panel"
+                    b[0] >= frame[0] && b[0] + b[2] <= frame[0] + frame[2] + 0.5,
+                    "{key} at {size:?} stays in its column"
                 );
             }
             assert!(names_of_tree(&tree).contains("of 2\u{202f}000 bytes"));
@@ -3812,7 +3836,10 @@ fn names_of_tree(tree: &Value) -> String {
 #[test]
 fn hooks_entries_wrap_inside_the_evidence_panel_at_the_least_size() {
     for size in SIZES {
-        let rt = scene_at(cyber_app::scenes::welcome_deliver, size);
+        let mut rt = scene_at(cyber_app::scenes::welcome_deliver, size);
+        assert!(rt.state.welcome_toggle_entries(0));
+        assert!(rt.state.welcome_toggle_entries(1));
+        frame(&mut rt);
         let panel = rect(&rt, "welcome/evidence-panel").unwrap();
         let tree = rt.accessibility_json();
         let mut seen = Vec::new();
