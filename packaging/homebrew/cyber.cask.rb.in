@@ -1,0 +1,37 @@
+# The Homebrew cask for Cyber.app. scripts/release.sh fills the version and the
+# checksum and writes cyber.cask.rb into the dist folder, for a tap's Casks/cyber.rb.
+# It is written only when the release's zip is signed with a Developer ID,
+# notarised and stapled; an unsigned or un-notarised release gets no cask.
+cask "cyber" do
+  arch arm: "aarch64-apple-darwin"
+
+  version "@VERSION@"
+  sha256 "@SHA@"
+
+  url "https://github.com/VanitasCaesar1/cyber/releases/download/v#{version}/Cyber-#{version}-#{arch}.zip"
+  name "Cyber"
+  desc "Desktop app for Cyber, one brain for many agents"
+  homepage "https://github.com/VanitasCaesar1/cyber"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :big_sur"
+
+  app "Cyber.app"
+
+  uninstall quit: "dev.cyber.app"
+
+  caveats <<~EOS
+    Cyber.app carries its own `cyber`. Welcome's Install step adds it to
+    ~/.local/bin when you press Add to terminal, and agent hooks name that
+    copy, not the app. If you added it, run
+
+      cyber hooks uninstall --all
+
+    before you remove the app.
+  EOS
+end

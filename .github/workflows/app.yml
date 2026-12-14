@@ -159,3 +159,15 @@ jobs:
           zips=$(ls "$RUNNER_TEMP"/dist/Cyber-*.zip)
           [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
           app/scripts/check-bundle.sh "$zips"
+      # The notarise script is for a release and a maintainer's Mac; the check
+      # needs no secret, and only confirms it refuses to start without its inputs.
+      - name: The notarise script refuses without its inputs
+        run: |
+          set -eu
+          zips=$(ls "$RUNNER_TEMP"/dist/Cyber-*.zip)
+          if out=$(env -u CYBER_SIGN_IDENTITY -u CYBER_NOTARY_KEY -u CYBER_NOTARY_KEY_ID -u CYBER_NOTARY_ISSUER app/scripts/notarise.sh "$zips" 2>&1); then
+            echo "notarise.sh ran without its inputs" >&2
+            exit 1
+          fi
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -qx 'notarise.sh: not set: CYBER_SIGN_IDENTITY CYBER_NOTARY_KEY CYBER_NOTARY_KEY_ID CYBER_NOTARY_ISSUER'

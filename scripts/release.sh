@@ -12,7 +12,12 @@
 # folder of that name holding cyber, LICENSE and README.md) and a .sha256
 # beside it, into $CYBER_DIST_DIR, else <repository>/../cyber-dist/<version>.
 # When all four tarballs are there, it fills the Homebrew formula
-# (packaging/homebrew/cyber.rb.in) into the same folder.
+# (packaging/homebrew/cyber.rb.in) into the same folder. When the folder also
+# holds Cyber-<version>-aarch64-apple-darwin.zip, the app's zip under its plain
+# name, which app/scripts/notarise.sh and the release's app job give only to a
+# bundle that is signed with a Developer ID, notarised and stapled, it fills the
+# Homebrew cask (packaging/homebrew/cyber.cask.rb.in) as cyber.cask.rb. A zip
+# named -unsigned or -not-notarised gets no cask.
 
 set -eu
 
@@ -162,6 +167,21 @@ if [ "$build" = yes ]; then
     (cd "$dist" && sha256 "$name.tar.gz" >"$name.tar.gz.sha256")
     echo "wrote $dist/$name.tar.gz ($(wc -c <"$bin" | tr -d ' ') bytes unpacked)"
   done
+fi
+
+# The Homebrew cask, only for a notarised app zip.
+app_zip=Cyber-$version-aarch64-apple-darwin.zip
+if [ -f "$dist/$app_zip" ] && [ -f "$dist/$app_zip.sha256" ]; then
+  app_hash=$(cut -d ' ' -f 1 "$dist/$app_zip.sha256")
+  [ "$app_hash" = "$(sha256 "$dist/$app_zip" | cut -d ' ' -f 1)" ] || die "$app_zip.sha256 does not match $app_zip"
+  sed -e "s|@VERSION@|$version|g;s|@SHA@|$app_hash|g" "$root/packaging/homebrew/cyber.cask.rb.in" >"$dist/cyber.cask.rb"
+  if grep -q '@[A-Z_]*@' "$dist/cyber.cask.rb"; then
+    die "a placeholder is left in $dist/cyber.cask.rb"
+  fi
+  echo "wrote $dist/cyber.cask.rb"
+else
+  rm -f "$dist/cyber.cask.rb"
+  echo "cask not written: no notarised $app_zip"
 fi
 
 # The Homebrew formula, once all four are there.
