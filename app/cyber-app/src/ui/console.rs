@@ -117,6 +117,18 @@ pub fn keycap(ink: Color, edge: Color, key: &str) -> El {
 const RETURN_GLYPH: f32 = 10.0;
 
 pub fn return_keycap(ink: Color, edge: Color) -> El {
+    return_keycap_with(ink, edge, space::XS)
+}
+
+pub fn square_return_keycap(ink: Color, edge: Color) -> El {
+    return_keycap_with(ink, edge, 0.0)
+}
+
+pub fn square_keycap(ink: Color, edge: Color, key: &str) -> El {
+    crate::welcome_look::kbd(ink, edge, key)
+}
+
+fn return_keycap_with(ink: Color, edge: Color, radius: f32) -> El {
     let glyph = canvas_with(move |_, _| {
         Shape::new()
             .stroke(vec![[10.0, 1.5], [10.0, 7.0], [2.5, 7.0]], 1.2, ink)
@@ -130,7 +142,7 @@ pub fn return_keycap(ink: Color, edge: Color) -> El {
         .min_w(space::KEYCAP)
         .px(space::XS)
         .center()
-        .radius(space::XS)
+        .radius(radius)
         .continuous_corners()
         .border(space::HAIRLINE, edge)
         .child(glyph)

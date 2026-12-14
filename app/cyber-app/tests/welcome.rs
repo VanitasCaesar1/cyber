@@ -1467,6 +1467,15 @@ const DONE_SCENES: [(&str, Step, Scene); 4] = [
 
 const SIZES: [(f32, f32); 2] = [(1280.0, 760.0), (880.0, 600.0)];
 
+fn column_inner(width: f32) -> f32 {
+    let margin = if width >= 1000.0 { 48.0 } else { 32.0 };
+    (width - 2.0 * margin).clamp(0.0, 928.0)
+}
+
+fn column_right(width: f32) -> f32 {
+    (width + column_inner(width)) / 2.0
+}
+
 fn scene_at(build: Scene, size: (f32, f32)) -> Runtime<State> {
     let mut state = State {
         home: "/nonexistent-cyber-home".into(),
@@ -1537,10 +1546,7 @@ fn the_footer_and_its_buttons_sit_at_the_same_frame_on_every_step() {
                 "{name}"
             );
         }
-        assert_eq!(
-            primary.map(|p| p[0] + p[2]),
-            Some(size.0 - if size.0 >= 1100.0 { 48.0 } else { 32.0 })
-        );
+        assert_eq!(primary.map(|p| p[0] + p[2]), Some(column_right(size.0)));
     }
 }
 
@@ -1560,10 +1566,7 @@ fn back_sits_in_the_footer_on_every_step_after_hello() {
             let foot = rect(&rt, "welcome/foot").unwrap();
             assert_eq!(foot, [0.0, size.1 - 72.0, size.0, 72.0], "{name} {size:?}");
             let p = rect(&rt, "welcome/primary").unwrap();
-            assert_eq!(
-                p[0] + p[2],
-                size.0 - if size.0 >= 1100.0 { 48.0 } else { 32.0 }
-            );
+            assert_eq!(p[0] + p[2], column_right(size.0));
             assert_eq!(
                 name_of(&rt, "welcome/resume").as_deref(),
                 Some("Quit any time. Cyber picks up here."),
@@ -1737,33 +1740,30 @@ fn no_step_shows_a_label_above_its_headline() {
 #[test]
 fn the_words_and_the_evidence_follow_the_grid() {
     for (name, step, build) in SCENES {
-        let rt = scene_at(build, (1280.0, 760.0));
-        let words = rect(&rt, "welcome/column").unwrap();
-        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
-        let column = (1280.0 - 96.0 - 11.0 * 24.0) / 12.0;
-        let span = |n: f32| n * column + (n - 1.0) * 24.0;
-        let leading = if step == Step::Hello {
-            span(6.0)
-        } else {
-            span(5.0)
-        };
-        assert_eq!(words[0], 48.0, "{name}");
-        assert!((words[2] - leading).abs() < 0.5, "{name}: {}", words[2]);
-        assert!((panel[0] - (48.0 + leading + 24.0)).abs() < 0.5, "{name}");
-        assert!(
-            (panel[0] + panel[2] - (1280.0 - 48.0)).abs() < 0.5,
-            "{name}"
-        );
-
-        let rt = scene_at(build, (880.0, 600.0));
-        let words = rect(&rt, "welcome/column").unwrap();
-        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
-        assert_eq!(words[0], 32.0, "{name}");
-        if step != Step::Hello {
-            assert_eq!(words[2], 300.0, "{name}");
+        for size in SIZES {
+            let rt = scene_at(build, size);
+            let words = rect(&rt, "welcome/column").unwrap();
+            let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+            let inner = column_inner(size.0);
+            let k = inner / 928.0;
+            let side = (size.0 - inner) / 2.0;
+            let leading = if step == Step::Hello { 500.0 } else { 372.0 } * k;
+            assert!((words[0] - side).abs() < 0.5, "{name} {size:?}");
+            assert!(
+                (words[2] - leading).abs() < 0.5,
+                "{name} {size:?}: {}",
+                words[2]
+            );
+            assert!(
+                (panel[0] - (side + leading + 24.0)).abs() < 1.5,
+                "{name} {size:?}"
+            );
+            assert!(
+                (panel[0] + panel[2] - column_right(size.0)).abs() < 0.5,
+                "{name} {size:?}"
+            );
+            assert!(panel[2] >= 340.0, "{name} {size:?}: {}", panel[2]);
         }
-        assert!((panel[0] + panel[2] - (880.0 - 32.0)).abs() < 0.5, "{name}");
-        assert!(panel[2] >= 396.0, "{name}: {}", panel[2]);
     }
 }
 

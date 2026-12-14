@@ -1,6 +1,6 @@
 use rune::{
-    Align, AnimExt, Color, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row,
-    text, text_input,
+    Align, AnimExt, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text,
+    text_input,
 };
 
 use crate::State;
@@ -18,7 +18,17 @@ use crate::welcome::{
     CAPSULE, Check, How, KeepState, Moving, PlanState, Probe, ReadState, Rest, Step, Verdict,
     Welcome, counting_sentence, first_line,
 };
+use crate::welcome_look as look;
 use crate::welcome_name::STILL;
+
+fn btn<'a>(
+    t: &'a Tokens,
+    key: impl Into<String>,
+    label: impl Into<console::Label>,
+    tier: Tier,
+) -> Button<'a> {
+    Button::new(t, key, label, tier).console()
+}
 
 const CLOCK_SENTENCE: &str = crate::settings_edit::CLOCK_SENTENCE;
 
@@ -31,7 +41,8 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
         return page.child(top_bar(t, None, leading, window_w >= space::WELCOME_WIDE));
     };
     let grid = Grid::of(window_w, w.step);
-    page.child(top_bar(t, Some(w), leading, grid.wide))
+    page.child(look::grid(t, w.step == Step::Hello))
+        .child(top_bar(t, Some(w), leading, grid.wide))
         .children(
             s.person
                 .notice()
@@ -43,80 +54,84 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .px(grid.margin)
-                .py(space::XL)
-                .gap(space::WELCOME_GUTTER)
-                .child(words_column(t, w, grid.words, grid.wide, reduced))
+                .px(grid.side)
+                .pt(if w.step == Step::Hello {
+                    look::HERO_TOP_PAD
+                } else {
+                    look::TOP_PAD
+                })
+                .pb(space::XL)
+                .gap(look::GUTTER)
+                .child(words_column(t, w, &grid, reduced))
                 .child(evidence(t, s, w, reduced)),
         )
-        .children(rest_line(t, w, grid.margin))
-        .child(foot(t, w, &words(w), grid.margin, reduced))
+        .children(rest_line(t, w, grid.side))
+        .child(foot(t, w, &words(w), grid.side, reduced))
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Grid {
     wide: bool,
-    margin: f32,
+    side: f32,
     words: f32,
+    small: bool,
 }
 
 impl Grid {
     fn of(window_w: f32, step: Step) -> Grid {
         let wide = window_w >= space::WELCOME_WIDE;
         let margin = if wide {
-            space::WELCOME_MARGIN
+            look::MARGIN
         } else {
-            space::WELCOME_MARGIN_NARROW
+            look::MARGIN_NARROW
         };
-        let gutter = space::WELCOME_GUTTER;
-        let inner = (window_w - 2.0 * margin).max(0.0);
-        let column = (inner - 11.0 * gutter) / 12.0;
-        let span = |n: f32| n * column + (n - 1.0) * gutter;
+        let inner = (window_w - 2.0 * margin).clamp(0.0, look::STAGE_W);
+        let k = inner / look::STAGE_W;
         let words = if step == Step::Hello {
-            span(6.0)
-        } else if wide {
-            span(5.0)
+            look::HERO_WORDS_W * k
         } else {
-            space::WELCOME_COLUMN
+            look::WORDS_W * k
         };
         Grid {
             wide,
-            margin,
+            side: (window_w - inner) / 2.0,
             words,
+            small: k < 1.0,
         }
     }
 }
 
-const BRAND_ICON: f32 = 22.0;
-
 fn brand(t: &Tokens, wide: bool) -> El {
     row()
         .key("welcome/brand")
-        .gap(space::SNUG)
+        .gap(space::M)
         .center_y()
-        .child(console::app_icon(t, BRAND_ICON))
+        .child(look::mark(t.text))
         .child(
-            text("Cyber".to_owned())
-                .font(ty::HEADING)
-                .color(t.text)
-                .a11y_hidden(),
-        )
-        .children(wide.then(|| {
             row()
-                .key("welcome/version")
-                .h(space::PILL_H)
-                .px(space::SNUG)
-                .center()
-                .radius(space::CORNER)
-                .continuous_corners()
-                .border(space::HAIRLINE, t.edge)
+                .gap(space::COZY)
+                .center_y()
                 .child(
-                    text(env!("CARGO_PKG_VERSION").to_owned())
-                        .font(ty::MONO)
-                        .color(t.muted)
+                    text("CYBER".to_owned())
+                        .font(look::BRAND)
+                        .color(t.text)
                         .a11y_hidden(),
                 )
-        }))
+                .children(wide.then(|| {
+                    row()
+                        .key("welcome/version")
+                        .px(look::VERSION_PX)
+                        .py(look::VERSION_PY)
+                        .center()
+                        .border(space::HAIRLINE, t.edge)
+                        .child(
+                            text(env!("CARGO_PKG_VERSION").to_owned())
+                                .font(look::VERSION)
+                                .color(t.muted)
+                                .a11y_hidden(),
+                        )
+                })),
+        )
 }
 
 fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32, wide: bool) -> El {
@@ -125,8 +140,8 @@ fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32, wide: bool) -> El {
         .w_full()
         .h(TOP_BAR)
         .center_y()
-        .fill(t.frame)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+        .fill(t.canvas)
+        .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
         .window_drag()
         .child(
             row()
@@ -146,8 +161,7 @@ fn step_bar(t: &Tokens, w: &Welcome) -> El {
         .key("welcome/capsule")
         .role("list")
         .label("Setup steps")
-        .h(TOP_BAR)
-        .gap(space::L);
+        .h(TOP_BAR);
     for (i, name) in CAPSULE.iter().enumerate() {
         let current = at == Some(i);
         let done = at.is_some_and(|a| i < a);
@@ -161,38 +175,32 @@ fn step_bar(t: &Tokens, w: &Welcome) -> El {
             })
             .a11y_selected(current)
             .h(TOP_BAR)
-            .gap(space::SNUG)
-            .center_y()
-            .border_sides(
-                [0.0, 0.0, space::WELCOME_UNDERLINE, 0.0],
-                if current {
-                    t.bright
-                } else if done {
-                    t.edge_strong
-                } else {
-                    CLEAR
-                },
-            );
-        if done {
-            item = item.child(state::dot(t, Tone::Ok));
+            .px(look::STEP_PAD)
+            .gap(look::STEP_GAP)
+            .center_y();
+        if current || done {
+            item = item.child(look::underline(
+                if current { t.text } else { t.edge_strong },
+                look::STEP_PAD,
+            ));
         }
-        let ink = if current {
-            t.text
+        let (ink, number) = if current {
+            (t.text, t.muted)
         } else if done {
-            t.muted
+            (t.faint, state::tone_color(t, Tone::Ok))
         } else {
-            t.faint
+            (t.ahead, t.ahead_num)
         };
         list = list.child(
             item.child(
                 text(format!("{:02}", i + 1))
-                    .font(ty::READING)
-                    .color(if current { t.muted } else { ink })
+                    .font(look::STEP)
+                    .color(number)
                     .a11y_hidden(),
             )
             .child(
-                text((*name).to_owned())
-                    .font(ty::TITLE)
+                text(look::caps(name))
+                    .font(look::STEP)
                     .color(ink)
                     .a11y_hidden(),
             ),
@@ -848,12 +856,13 @@ fn facts_table(t: &Tokens, w: &Welcome) -> Option<El> {
         .role("group")
         .label("What this step does")
         .w_full()
+        .mt(look::FACTS_EXTRA)
         .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge);
     for f in rows {
         let key = format!("welcome/facts/{}", f.label.to_lowercase().replace(' ', "-"));
         let label = format!("{}, {}", f.label, f.value);
         let value = text(f.value)
-            .font(if f.code { ty::MONO } else { ty::BODY_NUMBER })
+            .font(if f.code { look::FACT_CODE } else { look::FACT })
             .color(t.text)
             .wrap()
             .align(Align::End)
@@ -866,18 +875,11 @@ fn facts_table(t: &Tokens, w: &Welcome) -> Option<El> {
                 .role("group")
                 .label(label)
                 .w_full()
-                .min_h(space::ROW_REGULAR)
-                .py(space::S)
+                .py(look::FACT_PY)
                 .gap(space::L)
                 .center_y()
                 .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
-                .child(
-                    text(f.label.to_owned())
-                        .font(ty::BODY)
-                        .color(t.muted)
-                        .nowrap()
-                        .a11y_hidden(),
-                )
+                .child(look::fact_label(t, f.label))
                 .child(value),
         );
     }
@@ -1010,11 +1012,12 @@ fn entries_line(n: usize) -> String {
     }
 }
 
-fn headline(t: &Tokens, w: &Welcome, first: &str, wide: bool, reduced: bool) -> El {
-    let style = if wide {
-        ty::DISPLAY
-    } else {
-        ty::DISPLAY_NARROW
+fn headline(t: &Tokens, w: &Welcome, first: &str, grid: &Grid, reduced: bool) -> El {
+    let style = match (w.step == Step::Hello, grid.small) {
+        (true, false) => look::H1,
+        (true, true) => look::H1_SMALL,
+        (false, false) => look::H2,
+        (false, true) => look::H2_SMALL,
     };
     let mut lines = col()
         .key("welcome/headline")
@@ -1079,7 +1082,8 @@ fn typed_name(t: &Tokens, w: &Welcome, style: TextStyle) -> El {
         )
 }
 
-fn words_column(t: &Tokens, w: &Welcome, width: f32, wide: bool, reduced: bool) -> El {
+fn words_column(t: &Tokens, w: &Welcome, grid: &Grid, reduced: bool) -> El {
+    let width = grid.words;
     let words = words(w);
     let sentence = words.sentence.clone();
     let mut body = col()
@@ -1087,14 +1091,14 @@ fn words_column(t: &Tokens, w: &Welcome, width: f32, wide: bool, reduced: bool) 
         .grow(1.0)
         .min_h(0.0)
         .gap(space::L)
-        .child(headline(t, w, &words.headline, wide, reduced))
+        .child(headline(t, w, &words.headline, grid, reduced))
         .child(arriving(
             w,
             1,
             reduced,
             text(sentence)
                 .key("welcome/sentence")
-                .font(ty::LEDE)
+                .font(look::LEDE)
                 .color(t.muted)
                 .wrap(),
         ));
@@ -1129,10 +1133,11 @@ fn words_column(t: &Tokens, w: &Welcome, width: f32, wide: bool, reduced: bool) 
     ))
 }
 
-fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> El {
+fn foot(t: &Tokens, w: &Welcome, words: &Words, side: f32, reduced: bool) -> El {
     let leave = words.leave.map(|label| {
-        let mut b = Button::new(t, "welcome/leave", label, Tier::Secondary)
+        let mut b = btn(t, "welcome/leave", label, Tier::Secondary)
             .outlined()
+            .console()
             .enabled(!w.busy());
         if w.estimate_pending() {
             b = b.because("Cyber is working out the calls.");
@@ -1140,13 +1145,12 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
         if !w.engine_unusable() {
             b = b.writes();
         }
-        b.build()
-            .w(space::WELCOME_LEAVE_W)
-            .on_press(|s: &mut State| {
-                s.welcome_leave();
-            })
+        b.build().w(look::LEAVE_W).on_press(|s: &mut State| {
+            s.welcome_leave();
+        })
     });
     let mut primary = screen_primary(t, "welcome/primary", words.primary)
+        .console()
         .running(w.busy() || w.checking)
         .return_key(w.step.return_presses() && w.keep.rest.is_none());
     if let Some(why) = &words.because {
@@ -1155,12 +1159,18 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
     if w.primary_writes() {
         primary = primary.writes();
     }
+    let live = words.because.is_none() && !w.busy() && !w.checking;
     let primary = primary
         .build()
-        .w(space::WELCOME_PRIMARY_W)
+        .w(look::PRIMARY_W)
         .on_press(|s: &mut State| {
             s.welcome_primary();
         });
+    let primary = if live {
+        look::brackets(t, primary)
+    } else {
+        primary
+    };
     let back = w.step.back().map(|_| {
         row()
             .key("welcome/back-group")
@@ -1178,7 +1188,8 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
                             .a11y_hidden(),
                     )
                     .child(
-                        Button::new(t, "welcome/back", "Back", Tier::Quiet)
+                        btn(t, "welcome/back", "Back", Tier::Quiet)
+                            .console()
                             .flush()
                             .enabled(w.can_back())
                             .build()
@@ -1187,38 +1198,39 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
                             }),
                     ),
             )
-            .child(console::keycap(t.muted, t.edge, "esc"))
+            .child(console::square_keycap(t.faint, t.edge, "esc"))
     });
-    let divider = w.step.back().map(|_| {
-        el().w(space::HAIRLINE)
-            .h(space::L)
-            .fill(t.edge)
-            .a11y_hidden()
-    });
+    let resume = text("Quit any time. Cyber picks up here.".to_owned())
+        .key("welcome/resume")
+        .font(look::NOTE)
+        .color(t.faint)
+        .wrap()
+        .min_w(0.0);
+    let resume = if back.is_some() {
+        row()
+            .grow(1.0)
+            .min_w(0.0)
+            .pl(look::RESUME_PL)
+            .border_sides([0.0, 0.0, 0.0, space::HAIRLINE], t.edge)
+            .child(resume)
+    } else {
+        row().grow(1.0).min_w(0.0).child(resume)
+    };
     row()
         .key("welcome/foot")
         .w_full()
         .h(space::WELCOME_FOOT)
-        .px(margin)
-        .gap(space::M)
+        .px(side)
+        .gap(space::L)
         .center_y()
-        .fill(t.frame)
+        .fill(t.canvas)
         .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
         .children(back)
-        .children(divider)
-        .child(
-            text("Quit any time. Cyber picks up here.".to_owned())
-                .key("welcome/resume")
-                .font(ty::CAPTION)
-                .color(t.faint)
-                .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
+        .child(resume)
         .child(
             row()
                 .key("welcome/foot/actions")
-                .gap(space::S)
+                .gap(space::M)
                 .center_y()
                 .children(leave.map(|l| arriving(w, 2, reduced, l)))
                 .child(arriving(w, 2, reduced, primary)),
@@ -1226,16 +1238,7 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
 }
 
 fn head_aside(t: &Tokens, words: &str, tone: Option<Tone>) -> El {
-    row()
-        .gap(space::SNUG)
-        .center_y()
-        .children(tone.map(|tone| state::dot(t, tone)))
-        .child(
-            text(words.to_owned())
-                .font(ty::PILL)
-                .color(t.muted)
-                .a11y_hidden(),
-        )
+    look::tiny(t, words, tone)
 }
 
 fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
@@ -1284,41 +1287,24 @@ fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
     }
 }
 
-fn field_fill(t: &Tokens) -> Color {
-    if t.dark { t.well } else { t.canvas }
-}
-
 fn bare(w: &Welcome) -> bool {
     !w.earlier()
         && match w.step {
             Step::Index => true,
+            Step::Detect => matches!(w.detect, Probe::Ready(_)) && !w.agents_done(),
             Step::Keep => !w.keep_done(),
             Step::Deliver => matches!(&w.plan, PlanState::Ready(a) if !a.is_empty()),
+            Step::Schedule => true,
             _ => false,
         }
 }
 
 fn flush(w: &Welcome) -> bool {
-    !w.earlier() && w.step == Step::Draft
+    !w.earlier() && matches!(w.step, Step::Draft | Step::Hello)
 }
 
 fn panel_head_row(t: &Tokens, key: &str, title: &str, aside: Option<El>) -> El {
-    row()
-        .key(key.to_owned())
-        .w_full()
-        .h(space::TITLE_ROW)
-        .px(space::L)
-        .center_y()
-        .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
-        .child(
-            text(title.to_owned())
-                .font(ty::ROW)
-                .color(t.text)
-                .nowrap()
-                .a11y_hidden(),
-        )
-        .child(el().grow(1.0))
-        .children(aside)
+    look::head(t, key, title, aside)
 }
 
 fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
@@ -1352,20 +1338,19 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             body.w_full(),
             reduced,
         ));
-    if framed && !flush(w) {
-        scroll = scroll.padding(space::L);
+    if framed {
+        scroll = scroll.fill(t.well);
+        if !flush(w) {
+            scroll = scroll.px(look::OUT_PX).py(look::OUT_PY);
+        }
     }
     let panel = if framed {
         let (title, aside) = panel_head(t, w);
-        console::rounded_panel(col())
+        look::panel(t)
             .key("welcome/evidence-panel")
             .w_full()
             .min_w(0.0)
             .min_h(0.0)
-            .fill(t.frame)
-            .border(1.0, t.edge)
-            .clip_rounded(space::CORNER_PANEL)
-            .padding(space::HAIRLINE)
             .child(panel_head_row(t, "welcome/evidence-head", title, aside))
             .child(scroll)
     } else {
@@ -1401,11 +1386,10 @@ fn hello_evidence(t: &Tokens, reduced: bool) -> El {
         example(2, "run the migrations first", 7, &["Claude Code"]),
         example(3, "don't push to main", 5, &["Codex"]),
     ];
-    let mut list = console::inset(t)
+    let mut list = look::out(t)
         .key("welcome/hello/example")
         .role("group")
         .label("An example of what Cyber finds")
-        .w_full()
         .gap(space::TIGHT);
     for (i, q) in rows.iter().enumerate() {
         list = list.child(
@@ -1413,12 +1397,10 @@ fn hello_evidence(t: &Tokens, reduced: bool) -> El {
                 .key(format!("welcome/hello/quote/{}", q.id)),
         );
     }
-    col().w_full().gap(space::M).child(list).child(
-        text("An example, in made-up words.".to_owned())
-            .font(ty::CAPTION)
-            .color(t.muted)
-            .a11y_hidden(),
-    )
+    col()
+        .w_full()
+        .child(list)
+        .child(look::caption(t, "An example, in made-up words."))
 }
 
 fn fact(t: &Tokens, key: &str, label: &str, value: El) -> El {
@@ -1430,13 +1412,7 @@ fn fact(t: &Tokens, key: &str, label: &str, value: El) -> El {
         .min_h(space::ROW_COMPACT)
         .gap(space::L)
         .center_y()
-        .child(
-            text(label.to_owned())
-                .font(ty::BODY)
-                .color(t.muted)
-                .w(space::FACT_LABEL)
-                .a11y_hidden(),
-        )
+        .child(look::fact_label(t, label).w(space::FACT_LABEL))
         .child(value)
 }
 
@@ -1449,7 +1425,7 @@ fn tilde(path: &std::path::Path, user: Option<&std::path::Path>) -> String {
 
 fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
     let user = s.dirs.user_home.as_deref();
-    let mut out = console::inset(t).w_full().padding(space::L).gap(space::M);
+    let mut out = col().w_full().gap(space::M);
     let shown = match &w.engine {
         Some(e) => Some((tilde(&e.path, user), e.version.clone())),
         None if w.offers_install() => w
@@ -1515,7 +1491,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
                                 .a11y_hidden(),
                         )
                         .child(
-                            Button::new(t, "welcome/engine/copy", "Copy line", Tier::Quiet)
+                            btn(t, "welcome/engine/copy", "Copy line", Tier::Quiet)
                                 .compact()
                                 .build()
                                 .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
@@ -1542,7 +1518,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             .child(update_note(t, w))
             .child(
                 row().child(
-                    Button::new(t, "welcome/engine/check", "Check again", Tier::Secondary)
+                    btn(t, "welcome/engine/check", "Check again", Tier::Secondary)
                         .running(w.checking)
                         .enabled(!w.checking && w.installing.is_none())
                         .build()
@@ -1581,7 +1557,7 @@ fn broken_details(t: &Tokens, w: &Welcome, why: &str) -> Option<El> {
     }
     let mut details = col().key("welcome/details").w_full().gap(space::S).child(
         row().child(
-            Button::new(t, "welcome/details/open", "Details", Tier::Quiet)
+            btn(t, "welcome/details/open", "Details", Tier::Quiet)
                 .compact()
                 .flush()
                 .disclosure(w.details_open)
@@ -1604,14 +1580,13 @@ fn broken_details(t: &Tokens, w: &Welcome, why: &str) -> Option<El> {
 }
 
 fn tick_box(t: &Tokens, on: bool) -> El {
-    let b = console::rounded(el())
-        .size(space::WELCOME_TICK, space::WELCOME_TICK)
-        .center();
+    let b = el().size(look::BOX, look::BOX).center();
     if on {
-        b.fill(t.bright)
+        b.fill(t.text)
+            .border(look::RULE, t.text)
             .child(icons::icon(Icon::Done, t.bright_ink, space::MARK).a11y_hidden())
     } else {
-        b.border(1.0, t.edge_strong)
+        b.border(look::RULE, t.edge_strong)
     }
 }
 
@@ -1631,7 +1606,7 @@ fn skeleton(t: &Tokens) -> El {
 
 fn probe_block(t: &Tokens, w: &Welcome) -> Option<El> {
     let again = || {
-        Button::new(t, "welcome/look-again", "Look again", Tier::Secondary)
+        btn(t, "welcome/look-again", "Look again", Tier::Secondary)
             .build()
             .on_press(|s: &mut State| {
                 s.welcome_look_again();
@@ -1688,12 +1663,10 @@ fn detect_evidence(t: &Tokens, w: &Welcome) -> El {
             }
         }
         Probe::Ready(d) => {
-            let out = col().w_full().gap(space::L);
-            let mut rows = console::inset(t)
-                .key("welcome/agents")
-                .w_full()
-                .gap(space::TIGHT);
-            for (i, (agent, folder)) in d.folders().into_iter().enumerate() {
+            let folders = d.folders();
+            let count = folders.len();
+            let mut cells = Vec::new();
+            for (i, (agent, folder)) in folders.into_iter().enumerate() {
                 let on = w.ticks.get(i).copied().unwrap_or(false);
                 let name = agent_name(&agent.tool);
                 let shown = if folder.profile.is_empty() || folder.profile == "default" {
@@ -1709,46 +1682,100 @@ fn detect_evidence(t: &Tokens, w: &Welcome) -> El {
                     ),
                     _ => onboard::plural(folder.files, "session", "sessions"),
                 };
-                let r = row()
+                let (ink, sub) = if on {
+                    (t.text, t.faint)
+                } else {
+                    (t.faint, t.faint)
+                };
+                let state_words = if !on {
+                    "Left out"
+                } else if folder.protected {
+                    "After you confirm"
+                } else {
+                    "Read"
+                };
+                let right = i % 2 == 0 && i + 1 < count;
+                let bottom = i + 2 < count + (count % 2);
+                let cell = row()
                     .key(format!("welcome/row/{i}"))
                     .role("checkbox")
                     .label(format!("{shown}, {span}"))
                     .checked(on)
                     .hit()
-                    .w_full()
-                    .min_h(space::WELCOME_ROW)
-                    .px(space::S)
-                    .gap(space::M)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .px(look::CELL_PX)
+                    .py(look::CELL_PY)
+                    .gap(look::CELL_GAP)
                     .center_y()
-                    .radius(space::CORNER)
-                    .continuous_corners()
+                    .fill(if on { t.frame } else { t.canvas })
                     .hover_fill(t.raised)
+                    .border_sides(
+                        [
+                            0.0,
+                            if right { space::HAIRLINE } else { 0.0 },
+                            if bottom { space::HAIRLINE } else { 0.0 },
+                            0.0,
+                        ],
+                        t.edge,
+                    )
                     .child(tick_box(t, on))
                     .child(
                         col()
                             .grow(1.0)
                             .min_w(0.0)
-                            .gap(space::TIGHT)
-                            .child(text(shown).font(ty::ROW).color(t.text).a11y_hidden())
+                            .gap(space::XS)
                             .child(
-                                text(span)
-                                    .font(ty::BODY_NUMBER)
-                                    .color(t.muted)
+                                text(shown)
+                                    .font(look::NAME)
+                                    .color(ink)
+                                    .truncate()
                                     .a11y_hidden(),
+                            )
+                            .child(
+                                text(look::caps(&onboard::plural(
+                                    folder.files,
+                                    "session",
+                                    "sessions",
+                                )))
+                                .font(look::TINY)
+                                .color(sub)
+                                .nowrap()
+                                .a11y_hidden(),
                             ),
                     )
-                    .children(folder.protected.then(|| {
-                        text("Read after you confirm".to_owned())
-                            .font(ty::CAPTION)
-                            .color(t.muted)
-                            .a11y_hidden()
-                    }))
+                    .child(
+                        row()
+                            .gap(space::S)
+                            .center_y()
+                            .max_w(look::STATE_MAX)
+                            .children(on.then(|| look::dot(t, Tone::Ok)))
+                            .child(
+                                text(look::caps(state_words))
+                                    .font(look::TINY)
+                                    .color(t.muted)
+                                    .a11y_hidden(),
+                            )
+                            .a11y_hidden(),
+                    )
                     .on_press(move |s: &mut State| {
                         s.welcome_toggle(i);
                     });
-                rows = rows.child(console::quick(console::focusable(r, t)));
+                cells.push(console::quick(console::focusable(cell, t)));
             }
-            out.child(rows)
+            let mut grid = col()
+                .key("welcome/agents")
+                .w_full()
+                .border(space::HAIRLINE, t.edge)
+                .padding(space::HAIRLINE);
+            let mut it = cells.into_iter();
+            while let Some(first) = it.next() {
+                let second = it
+                    .next()
+                    .unwrap_or_else(|| el().grow(1.0).min_w(0.0).fill(t.canvas).a11y_hidden());
+                grid = grid.child(row().w_full().child(first).child(second));
+            }
+            col().w_full().gap(space::L).child(grid)
         }
     }
 }
@@ -1794,35 +1821,39 @@ fn quote_row(t: &Tokens, q: &Quote, most: u64, line: bool, reduced: bool) -> El 
                 .gap(space::TIGHT)
                 .child(
                     text(format!("“{}”", q.quote))
-                        .font(ty::MONO)
+                        .font(look::OUT)
                         .color(t.text)
                         .wrap()
                         .a11y_hidden(),
                 )
                 .child(
                     text(meta)
-                        .font(ty::CAPTION)
-                        .color(t.muted)
+                        .font(look::OUT_SMALL)
+                        .color(t.faint)
                         .wrap()
                         .a11y_hidden(),
                 ),
         )
-        .child(console::meter(
-            t,
-            console::Meter::of(q.count as f64, most as f64),
-        ))
-        .child(
-            text(q.count.to_string())
-                .font(ty::NUMBER)
-                .color(t.text)
-                .align(Align::End)
-                .w(space::XL)
-                .a11y_hidden(),
-        );
+        .child(mini_count(t, q.count, most))
+        .child(count_number(t, q.count));
     appear(r, reduced)
 }
 
-fn quote_line(t: &Tokens, q: &Quote, most: u64, reduced: bool) -> El {
+fn mini_count(t: &Tokens, count: u64, most: u64) -> El {
+    let on = ((count as f64 / most.max(1) as f64) * look::MINI_TICKS as f64).round() as usize;
+    look::mini_ticks(t, on.clamp(1, look::MINI_TICKS), look::MINI_TICKS)
+}
+
+fn count_number(t: &Tokens, count: u64) -> El {
+    text(count.to_string())
+        .font(look::OUT)
+        .color(t.text)
+        .align(Align::End)
+        .w(space::XL)
+        .a11y_hidden()
+}
+
+fn quote_line(t: &Tokens, q: &Quote, most: u64, top: bool, reduced: bool) -> El {
     let r = row()
         .key(format!("welcome/quote/{}", q.id))
         .role("group")
@@ -1832,30 +1863,32 @@ fn quote_line(t: &Tokens, q: &Quote, most: u64, reduced: bool) -> El {
             onboard::plural(q.count, "time", "times")
         ))
         .w_full()
-        .min_h(space::ROW_COMPACT)
+        .h(look::ROW_H)
         .gap(space::M)
         .center_y()
         .child(
-            text(format!("“{}”", q.quote))
-                .font(ty::MONO)
-                .color(t.text)
-                .wrap()
+            row()
                 .grow(1.0)
                 .min_w(0.0)
-                .a11y_hidden(),
+                .gap(space::S)
+                .center_y()
+                .children(top.then(|| {
+                    text("\u{25b8}".to_owned())
+                        .font(look::OUT)
+                        .color(state::tone_color(t, Tone::Ok))
+                        .a11y_hidden()
+                }))
+                .child(
+                    text(format!("“{}”", q.quote))
+                        .font(look::OUT)
+                        .color(t.text)
+                        .truncate()
+                        .min_w(0.0)
+                        .a11y_hidden(),
+                ),
         )
-        .child(console::meter(
-            t,
-            console::Meter::of(q.count as f64, most as f64),
-        ))
-        .child(
-            text(q.count.to_string())
-                .font(ty::NUMBER)
-                .color(t.text)
-                .align(Align::End)
-                .w(space::XL)
-                .a11y_hidden(),
-        );
+        .child(mini_count(t, q.count, most))
+        .child(count_number(t, q.count));
     appear(r, reduced)
 }
 
@@ -1864,18 +1897,14 @@ fn quote_table(t: &Tokens, key: &str, title: &str, quotes: &[Quote], reduced: bo
     let mut rows = col()
         .key(key.to_owned())
         .w_full()
-        .padding(space::L)
-        .gap(space::S)
-        .fill(field_fill(t));
-    for q in quotes {
-        rows = rows.child(quote_line(t, q, most, reduced));
+        .px(look::OUT_PX)
+        .py(space::S)
+        .fill(t.well);
+    for (i, q) in quotes.iter().enumerate() {
+        rows = rows.child(quote_line(t, q, most, i == 0, reduced));
     }
-    console::rounded_panel(col())
+    look::panel(t)
         .w_full()
-        .fill(t.frame)
-        .border(space::HAIRLINE, t.edge)
-        .clip_rounded(space::CORNER_PANEL)
-        .padding(space::HAIRLINE)
         .child(panel_head_row(
             t,
             &format!("{key}/head"),
@@ -1885,29 +1914,34 @@ fn quote_table(t: &Tokens, key: &str, title: &str, quotes: &[Quote], reduced: bo
         .child(rows)
 }
 
-fn tile(t: &Tokens, s: &State, key: &str, n: u64, caption: &str) -> El {
+fn tile(t: &Tokens, s: &State, key: &str, n: u64, caption: &str, last: bool) -> El {
     let kit = t.kit();
-    console::rounded_panel(col())
+    col()
         .key(format!("welcome/tile/{key}"))
         .role("group")
         .label(format!("{} {caption}", onboard::number(n)))
         .grow(1.0)
         .min_w(0.0)
-        .padding(space::L)
+        .px(look::TILE_PX)
+        .pt(look::TILE_TOP)
+        .pb(look::TILE_BOTTOM)
         .gap(space::S)
         .fill(t.frame)
-        .border(space::HAIRLINE, t.edge)
+        .border_sides(
+            [0.0, if last { 0.0 } else { space::HAIRLINE }, 0.0, 0.0],
+            t.edge,
+        )
         .child(console::rolling(
             &kit,
             format!("welcome/tile/{key}/n"),
             onboard::number(n),
-            ty::TILE,
+            look::TILE,
             t.text,
             s.home_view.reduce_motion.get(),
         ))
         .child(
             text(caption.to_owned())
-                .font(ty::BODY)
+                .font(look::NOTE)
                 .color(t.muted)
                 .wrap()
                 .a11y_hidden(),
@@ -1924,15 +1958,25 @@ fn tiles(t: &Tokens, s: &State, r: &Reading) -> El {
         Some(th) => (th.corrections, "corrections in 30 days"),
         None => (r.corrections, "corrections found"),
     };
+    let third = third_tile(r);
     row()
         .key("welcome/tiles")
         .w_full()
-        .gap(space::M)
-        .child(tile(t, s, "corrections", n, caption))
-        .child(tile(t, s, "sessions", r.sessions, "sessions read"))
+        .border(space::HAIRLINE, t.edge)
+        .padding(space::HAIRLINE)
+        .child(tile(t, s, "corrections", n, caption, false))
+        .child(tile(
+            t,
+            s,
+            "sessions",
+            r.sessions,
+            "sessions read",
+            third.is_none(),
+        ))
         .children(
-            third_tile(r)
-                .map(|(n, one, many)| tile(t, s, "agents", n, if n == 1 { one } else { many })),
+            third.map(|(n, one, many)| {
+                tile(t, s, "agents", n, if n == 1 { one } else { many }, true)
+            }),
         )
 }
 
@@ -1950,17 +1994,19 @@ fn progress(t: &Tokens, r: &Reading) -> Option<El> {
             onboard::number(r.files_total)
         )
     };
+    let share = if r.ended || r.files_total == 0 {
+        1.0
+    } else {
+        (done as f64 / r.files_total as f64) as f32
+    };
     Some(
         row()
             .key("welcome/older")
             .role("group")
             .label(label)
             .w_full()
-            .center_y()
-            .child(console::meter_wide(
-                t,
-                console::Meter::of(done as f64, r.files_total as f64),
-            )),
+            .mb(space::XS)
+            .child(look::ticks_of(t, share)),
     )
 }
 
@@ -1976,7 +2022,7 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             Tone::Bad,
             &first_line(why),
             Some(
-                Button::new(t, "welcome/index/retry", "Try again", Tier::Quiet)
+                btn(t, "welcome/index/retry", "Try again", Tier::Quiet)
                     .build()
                     .on_press(|s: &mut State| {
                         s.welcome_retry_index();
@@ -1984,7 +2030,7 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             ),
         ));
     }
-    let mut out = col().w_full().gap(space::L).child(tiles(t, s, r));
+    let mut out = col().w_full().gap(space::M).child(tiles(t, s, r));
     out = out.children(progress(t, r));
     out = match r.ranked() {
         Some(ranked) if ranked.top.is_empty() => out.child(state::block(
@@ -2056,10 +2102,10 @@ fn verdict_of(d: &Drafted) -> (Option<Tone>, &'static str) {
 
 fn log_lead(t: &Tokens, words: String) -> El {
     text(words)
-        .font(ty::BODY_NUMBER)
-        .color(t.muted)
+        .font(look::OUT)
+        .color(t.faint)
         .nowrap()
-        .w(space::FACT_LABEL)
+        .w(look::LOG_LEAD)
         .a11y_hidden()
 }
 
@@ -2079,19 +2125,21 @@ fn draft_row(
         at.1
     );
     let mut verdict = row()
+        .grow(1.0)
+        .min_w(0.0)
         .gap(space::SNUG)
         .center_y()
         .child(state::dot_of(t, tone))
         .child(
-            text(word.to_owned())
-                .font(ty::BODY)
+            text(word.to_lowercase())
+                .font(look::OUT)
                 .color(t.text)
                 .nowrap()
                 .a11y_hidden(),
         )
         .child(
             text(d.title.clone())
-                .font(ty::BODY)
+                .font(look::OUT)
                 .color(t.muted)
                 .truncate()
                 .min_w(0.0)
@@ -2104,7 +2152,7 @@ fn draft_row(
     {
         verdict = verdict.child(
             text(format!("· {}", v.reason))
-                .font(ty::BODY)
+                .font(look::OUT)
                 .color(t.muted)
                 .truncate()
                 .min_w(0.0)
@@ -2120,7 +2168,7 @@ fn draft_row(
         .child(
             row().w_full().gap(space::M).child(log_lead(t, lead)).child(
                 text(format!("“{quote}”"))
-                    .font(ty::MONO)
+                    .font(look::OUT)
                     .color(t.text)
                     .wrap()
                     .wrap_anywhere()
@@ -2133,7 +2181,7 @@ fn draft_row(
             row()
                 .w_full()
                 .gap(space::M)
-                .child(el().w(space::FACT_LABEL))
+                .child(el().w(look::LOG_LEAD))
                 .child(verdict),
         );
     appear(r, reduced)
@@ -2149,7 +2197,7 @@ fn waiting_row(t: &Tokens, id: usize, at: (usize, usize), quote: &str) -> El {
         .child(log_lead(t, format!("Waiting {} of {}", at.0, at.1)))
         .child(
             text(format!("\u{201c}{quote}\u{201d}"))
-                .font(ty::MONO)
+                .font(look::OUT)
                 .color(t.muted)
                 .wrap()
                 .wrap_anywhere()
@@ -2184,7 +2232,7 @@ fn sent_turn(t: &Tokens, key: String, turn: &onboard::Turn) -> El {
         .gap(space::TIGHT)
         .child(
             text(format!("\u{201c}{}\u{201d}", turn.quote))
-                .font(ty::MONO)
+                .font(look::OUT)
                 .color(t.text)
                 .wrap()
                 .wrap_anywhere()
@@ -2195,7 +2243,7 @@ fn sent_turn(t: &Tokens, key: String, turn: &onboard::Turn) -> El {
     if !meta.is_empty() {
         body = body.child(
             text(meta.join(" \u{b7} "))
-                .font(ty::CAPTION)
+                .font(look::OUT_SMALL)
                 .color(t.muted)
                 .wrap()
                 .a11y_hidden(),
@@ -2221,9 +2269,9 @@ fn sent_group(t: &Tokens, g: &onboard::Group, n: usize) -> El {
                 .gap(space::M)
                 .center_y()
                 .child(
-                    text(format!("Group {n}"))
-                        .font(ty::ROW)
-                        .color(t.text)
+                    text(look::caps(&format!("Group {n}")))
+                        .font(look::FACT_LABEL)
+                        .color(t.faint)
                         .a11y_hidden(),
                 )
                 .child(el().grow(1.0))
@@ -2232,7 +2280,7 @@ fn sent_group(t: &Tokens, g: &onboard::Group, n: usize) -> El {
                         "Repeated in {}",
                         onboard::plural(g.sessions, "session", "sessions")
                     ))
-                    .font(ty::CAPTION)
+                    .font(look::OUT_SMALL)
                     .color(t.muted)
                     .a11y_hidden(),
                 ),
@@ -2253,7 +2301,7 @@ fn sent_group(t: &Tokens, g: &onboard::Group, n: usize) -> El {
         card = card.child(
             text(format!("Could go in: {} ({headings})", note.path))
                 .key(format!("welcome/sent/{}/note/{i}", g.id))
-                .font(ty::CAPTION)
+                .font(look::OUT_SMALL)
                 .color(t.muted)
                 .wrap()
                 .wrap_anywhere()
@@ -2265,7 +2313,7 @@ fn sent_group(t: &Tokens, g: &onboard::Group, n: usize) -> El {
         card = card.child(
             text(format!("A draft would replace: \u{201c}{old}\u{201d}"))
                 .key(format!("welcome/sent/{}/reverses", g.id))
-                .font(ty::CAPTION)
+                .font(look::OUT_SMALL)
                 .color(t.muted)
                 .wrap()
                 .w_full()
@@ -2300,15 +2348,15 @@ fn commands_table(t: &Tokens, e: &onboard::Estimate) -> El {
                 t.edge,
             )
             .child(
-                text(label.to_owned())
-                    .font(ty::BODY)
-                    .color(t.muted)
+                text(look::caps(label))
+                    .font(look::FACT_LABEL)
+                    .color(t.faint)
                     .w(space::FACT_LABEL)
                     .a11y_hidden(),
             )
             .child(
                 text(shown)
-                    .font(if argv.is_empty() { ty::BODY } else { ty::MONO })
+                    .font(if argv.is_empty() { ty::BODY } else { look::OUT })
                     .color(t.text)
                     .wrap()
                     .wrap_anywhere()
@@ -2336,11 +2384,7 @@ fn commands_table(t: &Tokens, e: &onboard::Estimate) -> El {
 }
 
 fn dark_field(t: &Tokens) -> El {
-    col()
-        .w_full()
-        .padding(space::L)
-        .gap(space::M)
-        .fill(field_fill(t))
+    look::out(t).gap(space::M)
 }
 
 fn sent_evidence(t: &Tokens, w: &Welcome) -> El {
@@ -2367,7 +2411,7 @@ fn sent_evidence(t: &Tokens, w: &Welcome) -> El {
         };
         groups = groups.child(
             row().w_full().child(
-                Button::new(t, "welcome/draft/show-all", label, Tier::Quiet)
+                btn(t, "welcome/draft/show-all", label, Tier::Quiet)
                     .flush()
                     .build()
                     .on_press(|s: &mut State| {
@@ -2393,7 +2437,7 @@ fn draft_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
             Tone::Bad,
             &first_line(why),
             Some(
-                Button::new(t, "welcome/draft/retry", "Try again", Tier::Quiet)
+                btn(t, "welcome/draft/retry", "Try again", Tier::Quiet)
                     .writes()
                     .build()
                     .on_press(|s: &mut State| {
@@ -2468,10 +2512,10 @@ fn evidence_line(t: &Tokens, e: &onboard::Evidence) -> El {
     };
     row()
         .w_full()
-        .gap(space::M)
+        .gap(space::COZY)
         .child(
             text(format!("\u{201c}{}\u{201d}", e.quote))
-                .font(ty::MONO)
+                .font(look::OUT)
                 .color(t.text)
                 .wrap()
                 .wrap_anywhere()
@@ -2480,8 +2524,8 @@ fn evidence_line(t: &Tokens, e: &onboard::Evidence) -> El {
         )
         .children((!meta.is_empty()).then(|| {
             text(meta)
-                .font(ty::CAPTION)
-                .color(t.muted)
+                .font(look::OUT_SMALL)
+                .color(t.faint)
                 .wrap()
                 .grow(1.0)
                 .min_w(0.0)
@@ -2505,7 +2549,9 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     };
     let mut body = col()
         .w_full()
-        .padding(space::L)
+        .px(look::CARD_PX)
+        .pt(space::L)
+        .pb(space::M)
         .gap(space::S)
         .child(
             row()
@@ -2514,7 +2560,7 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
                 .center_y()
                 .child(
                     text(r.title.clone())
-                        .font(ty::ITEM)
+                        .font(look::CARD_TITLE)
                         .color(t.text)
                         .wrap()
                         .grow(1.0)
@@ -2526,16 +2572,10 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
                         .key("welcome/keep/verdict")
                         .role("group")
                         .label("Confirmed by the reviewer")
-                        .gap(space::SNUG)
+                        .gap(space::S)
                         .center_y()
-                        .child(state::dot(t, Tone::Ok))
-                        .child(
-                            text("Confirmed".to_owned())
-                                .font(ty::BODY)
-                                .color(t.muted)
-                                .nowrap()
-                                .a11y_hidden(),
-                        ),
+                        .child(look::dot(t, Tone::Ok))
+                        .child(look::label(t, "Confirmed")),
                 ),
         )
         .child(
@@ -2548,8 +2588,8 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     if let Some(note) = r.reviewer.as_ref().filter(|n| !n.is_empty()) {
         body = body.child(
             text(format!("Reviewer: {note}"))
-                .font(ty::CAPTION)
-                .color(t.muted)
+                .font(look::NOTE)
+                .color(t.faint)
                 .wrap()
                 .a11y_hidden(),
         );
@@ -2558,26 +2598,30 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
         body = body.child(
             text(line)
                 .key(format!("{key}/already-in"))
-                .font(ty::CAPTION)
-                .color(t.muted)
+                .font(look::NOTE)
+                .color(t.faint)
                 .wrap()
                 .a11y_hidden(),
         );
     }
     let dismiss = Dismiss::new(t, "welcome/keep/dismiss", "Dismiss")
+        .console()
         .writes()
         .build()
         .on_press(|s: &mut State| {
             s.welcome_decide(How::Dismiss);
         });
-    let edit = Button::new(t, "welcome/keep/edit", "Edit", Tier::Secondary)
+    let edit = btn(t, "welcome/keep/edit", "Edit", Tier::Secondary)
+        .compact()
         .enabled(!busy)
         .writes()
         .build()
         .on_press(|s: &mut State| {
             s.welcome_edit();
         });
-    let keep = Button::new(t, "welcome/keep/keep", "Keep", Tier::Secondary)
+    let keep = btn(t, "welcome/keep/keep", "Keep", Tier::Secondary)
+        .compact()
+        .filled()
         .enabled(k.rest.is_none())
         .running(matches!(k.deciding, Some((_, How::Keep, _))) && !k.keeping_rest())
         .writes()
@@ -2588,16 +2632,16 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     let foot = row()
         .key("welcome/keep/actions")
         .w_full()
-        .px(space::L)
-        .py(space::M)
+        .px(look::CAP_PX)
+        .py(look::CARD_FOOT_PY)
         .gap(space::S)
         .center_y()
         .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
         .child(
             text(place.clone())
                 .key("welcome/keep/position")
-                .font(ty::BODY_NUMBER)
-                .color(t.muted)
+                .font(look::POSITION)
+                .color(t.faint)
                 .nowrap()
                 .role("status")
                 .label(format!("Rule {place}")),
@@ -2606,29 +2650,27 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
         .child(edit)
         .child(dismiss)
         .child(keep);
-    let mut card = console::rounded_panel(col())
+    let mut card = look::panel(t)
         .key(key.clone())
         .role("group")
         .label(label)
-        .w_full()
-        .fill(t.frame)
-        .border(space::HAIRLINE, t.edge)
-        .clip_rounded(space::CORNER_PANEL)
-        .padding(space::HAIRLINE);
+        .w_full();
     if !r.evidence.is_empty() {
         let mut from = col()
             .key(format!("{key}/evidence"))
             .w_full()
-            .padding(space::L)
-            .gap(space::S)
-            .fill(field_fill(t))
+            .px(look::CARD_PX)
+            .py(look::CARD_PY)
+            .gap(space::XS)
+            .fill(t.well)
+            .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
             .child(
-                text(format!(
+                text(look::caps(&format!(
                     "You said this in {}",
                     onboard::plural(r.sessions.max(1), "session", "sessions")
-                ))
-                .font(ty::CAPTION)
-                .color(t.muted)
+                )))
+                .font(look::TINY)
+                .color(t.faint)
                 .a11y_hidden(),
             );
         for e in r.evidence.iter().take(EVIDENCE_SHOWN) {
@@ -2636,7 +2678,7 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
         }
         card = card.child(from);
     }
-    appear(card.child(body).child(foot), reduced)
+    look::brackets_wide(t, appear(card.child(body).child(foot), reduced))
 }
 
 struct SizeReading {
@@ -2659,26 +2701,23 @@ fn size_row(t: &Tokens, r: &SizeReading) -> El {
         onboard::number(r.kept),
         onboard::number(r.budget)
     );
+    let m = console::Meter::of(r.kept as f64, r.budget as f64);
     let mut out = col()
         .key("welcome/block/size")
         .w_full()
-        .gap(space::XS)
+        .gap(space::S)
         .child(
-            row()
+            col()
                 .key("welcome/block/meter")
                 .role("group")
                 .label(format!("Start block size, {number}"))
                 .w_full()
-                .gap(space::M)
-                .center_y()
-                .child(console::meter_wide(
-                    t,
-                    console::Meter::of(r.kept as f64, r.budget as f64),
-                ))
+                .gap(space::S)
+                .child(look::ticks_of(t, m.share))
                 .child(
-                    text(number)
-                        .font(ty::READING)
-                        .color(t.text)
+                    text(look::caps(&number))
+                        .font(look::TINY)
+                        .color(t.muted)
                         .nowrap()
                         .a11y_hidden(),
                 ),
@@ -2692,8 +2731,8 @@ fn size_row(t: &Tokens, r: &SizeReading) -> El {
         out = out.child(
             text(line)
                 .key("welcome/block/with")
-                .font(ty::READING)
-                .color(t.muted)
+                .font(look::NOTE)
+                .color(t.faint)
                 .wrap()
                 .w_full(),
         );
@@ -2705,37 +2744,29 @@ fn block_text(t: &Tokens, text_of: Option<&str>) -> El {
     match text_of.map(str::trim_end).filter(|b| !b.is_empty()) {
         Some(b) => text(b.to_owned())
             .key("welcome/block/text")
-            .font(ty::MONO)
+            .font(look::OUT)
             .color(t.text)
             .wrap()
             .w_full(),
         None => text("Rules you keep appear here.".to_owned())
             .key("welcome/block/text")
-            .font(ty::BODY)
-            .color(t.muted)
+            .font(look::OUT)
+            .color(t.faint)
             .wrap()
             .w_full(),
     }
 }
 
 fn block_card(t: &Tokens, text_of: Option<&str>, size: Option<&SizeReading>) -> El {
-    console::inset(t)
+    look::out(t)
         .key("welcome/block")
         .role("group")
         .label("Start block")
-        .w_full()
-        .padding(space::L)
         .gap(space::S)
         .child(
             text("Start block".to_owned())
                 .font(ty::HEADING)
                 .color(t.text)
-                .a11y_hidden(),
-        )
-        .child(
-            text("What the next session starts with.".to_owned())
-                .font(ty::CAPTION)
-                .color(t.muted)
                 .a11y_hidden(),
         )
         .children(size.map(|r| size_row(t, r)))
@@ -2751,30 +2782,35 @@ fn block_panel(t: &Tokens, w: &Welcome) -> Option<El> {
     let size = size_of(k);
     let field = col()
         .w_full()
+        .min_h(space::WELCOME_FIELD_MAX)
         .max_h(space::WELCOME_FIELD_MAX)
-        .padding(space::L)
-        .fill(field_fill(t))
+        .px(look::OUT_PX)
+        .py(look::OUT_PY)
+        .fill(t.well)
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(space::SCROLL_FADE)
         .child(block_text(t, w.start_block.as_deref()));
     Some(
-        console::rounded_panel(col())
+        look::panel(t)
             .key("welcome/block")
             .role("group")
             .label("Start block")
             .w_full()
-            .fill(t.frame)
-            .border(space::HAIRLINE, t.edge)
-            .clip_rounded(space::CORNER_PANEL)
-            .padding(space::HAIRLINE)
             .child(panel_head_row(
                 t,
                 "welcome/block/head",
-                "What the next session starts with",
-                None,
+                "Start block",
+                Some(head_aside(t, "Next session", None)),
             ))
             .child(field)
-            .children(size.map(|r| col().w_full().padding(space::L).child(size_row(t, &r)))),
+            .children(size.map(|r| {
+                col()
+                    .w_full()
+                    .px(look::OUT_PX)
+                    .py(look::OUT_PY)
+                    .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
+                    .child(size_row(t, &r))
+            })),
     )
 }
 
@@ -2787,7 +2823,7 @@ fn keep_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
             Tone::Bad,
             why,
             Some(
-                Button::new(t, "welcome/keep/retry", "Try again", Tier::Quiet)
+                btn(t, "welcome/keep/retry", "Try again", Tier::Quiet)
                     .build()
                     .on_press(|s: &mut State| {
                         s.welcome_retry_keep();
@@ -2832,20 +2868,18 @@ fn queue_chip(t: &Tokens, key: String, title: &str, current: bool) -> El {
             title.to_owned()
         })
         .h(space::WELCOME_SEGMENT)
-        .px(space::M)
-        .gap(space::SNUG)
+        .px(look::CHIP_PX)
+        .gap(space::S)
         .center_y()
         .grow(1.0)
         .min_w(0.0)
-        .radius(space::CORNER)
-        .continuous_corners()
-        .fill(if current { t.edge } else { t.frame })
-        .border(space::HAIRLINE, t.edge)
-        .child(state::dot_of(t, None))
+        .fill(t.frame)
+        .border(space::HAIRLINE, if current { t.text } else { t.edge })
+        .child(look::dot_off(t))
         .child(
-            text(title.to_owned())
-                .font(ty::ROW)
-                .color(if current { t.text } else { t.muted })
+            text(look::caps(title))
+                .font(look::CHIP)
+                .color(if current { t.text } else { t.faint })
                 .truncate()
                 .min_w(0.0)
                 .a11y_hidden(),
@@ -2886,7 +2920,7 @@ fn rest_action(t: &Tokens, w: &Welcome) -> Option<El> {
     let n = k.waiting.as_ref().map_or(0, Vec::len);
     (n >= 2 && k.rest.is_none()).then(|| {
         row().w_full().child(
-            Button::new(
+            btn(
                 t,
                 "welcome/keep/rest",
                 format!("Keep the other {n}"),
@@ -2951,7 +2985,7 @@ fn rest_line(t: &Tokens, w: &Welcome, margin: f32) -> Option<El> {
     let sentence = rest_sentence(w)?;
     let waiting = k.waiting.as_deref().unwrap_or_default();
     let n = rest.left(waiting).len();
-    let cancel = Button::new(t, "welcome/keep/rest/cancel", "Cancel", Tier::Quiet)
+    let cancel = btn(t, "welcome/keep/rest/cancel", "Cancel", Tier::Quiet)
         .enabled(!k.keeping_rest())
         .build()
         .on_press(|s: &mut State| {
@@ -2961,7 +2995,7 @@ fn rest_line(t: &Tokens, w: &Welcome, margin: f32) -> Option<El> {
         Rest::Stopped(_) => ("welcome/keep/rest/retry", "Try again".to_owned()),
         _ => ("welcome/keep/rest/go", format!("Keep {n}")),
     };
-    let go = Button::new(t, key, label, Tier::Secondary)
+    let go = btn(t, key, label, Tier::Secondary)
         .running(k.keeping_rest())
         .writes()
         .build()
@@ -3051,7 +3085,12 @@ fn entries_block(t: &Tokens, s: &State, key: String, caption: &str, json: &str) 
             .join("; "),
         None => json.split_whitespace().collect::<Vec<_>>().join(" "),
     };
-    let mut inset = console::inset(t).w_full().padding(space::M).gap(space::S);
+    let mut inset = col()
+        .w_full()
+        .padding(space::M)
+        .gap(space::S)
+        .fill(t.well)
+        .border(space::HAIRLINE, t.edge);
     match rows {
         Some(rows) => {
             for (event, what) in rows {
@@ -3059,10 +3098,10 @@ fn entries_block(t: &Tokens, s: &State, key: String, caption: &str, json: &str) 
                     col()
                         .w_full()
                         .gap(space::TIGHT)
-                        .child(text(event).font(ty::CAPTION).color(t.muted).a11y_hidden())
+                        .child(text(event).font(look::NOTE).color(t.faint).a11y_hidden())
                         .child(
                             text(what)
-                                .font(ty::MONO)
+                                .font(look::OUT_SMALL)
                                 .color(t.text)
                                 .wrap()
                                 .wrap_anywhere()
@@ -3150,10 +3189,11 @@ fn hook_cells(t: &Tokens, on: bool, lines: &[HookLine]) -> El {
             row()
                 .w_full()
                 .gap(space::M)
+                .center_y()
                 .child(
                     text(l.path.clone())
-                        .font(ty::MONO)
-                        .color(if on { t.text } else { t.muted })
+                        .font(look::OUT_SMALL)
+                        .color(if on { t.text } else { t.faint })
                         .wrap()
                         .wrap_anywhere()
                         .grow(1.0)
@@ -3162,12 +3202,15 @@ fn hook_cells(t: &Tokens, on: bool, lines: &[HookLine]) -> El {
                 .child(
                     row()
                         .w(space::WELCOME_STATE_W)
-                        .gap(space::SNUG)
+                        .gap(space::S)
                         .center_y()
-                        .child(state::dot_of(t, l.tone))
+                        .child(match l.tone {
+                            Some(tone) => look::dot(t, tone),
+                            None => look::dot_off(t),
+                        })
                         .child(
-                            text(l.word.to_owned())
-                                .font(ty::CAPTION)
+                            text(look::caps(l.word))
+                                .font(look::TINY)
                                 .color(t.muted)
                                 .nowrap()
                                 .a11y_hidden(),
@@ -3180,20 +3223,21 @@ fn hook_cells(t: &Tokens, on: bool, lines: &[HookLine]) -> El {
 
 fn hooks_head(t: &Tokens) -> El {
     let cell = |words: &str| {
-        text(words.to_owned())
-            .font(ty::CAPTION)
-            .color(t.muted)
+        text(look::caps(words))
+            .font(look::TINY)
+            .color(t.faint)
             .a11y_hidden()
     };
     row()
         .key("welcome/hooks/head")
         .w_full()
-        .h(space::TITLE_ROW)
-        .px(space::L)
+        .px(look::TABLE_PX)
+        .py(look::TABLE_PY)
         .gap(space::M)
         .center_y()
+        .fill(t.canvas)
         .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
-        .child(el().w(space::WELCOME_TICK))
+        .child(el().w(look::BOX))
         .child(cell("Agent").w(space::WELCOME_AGENT_W))
         .child(
             row()
@@ -3224,8 +3268,8 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
         .child(tick_box(t, on))
         .child(
             text(a.name.clone())
-                .font(ty::ROW)
-                .color(if on { t.text } else { t.muted })
+                .font(look::FACT)
+                .color(if on { t.text } else { t.faint })
                 .wrap()
                 .w(space::WELCOME_AGENT_W)
                 .a11y_hidden(),
@@ -3237,8 +3281,8 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
         .label(format!("{}, {sessions}", a.name))
         .checked(on)
         .w_full()
-        .px(space::L)
-        .py(space::M)
+        .px(look::TABLE_PX)
+        .py(look::TABLE_PY)
         .child(cells);
     if !done {
         main = main
@@ -3258,7 +3302,7 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
             t.edge,
         )
         .child(console::quick(console::focusable(main, t)));
-    let indent = space::L + space::WELCOME_TICK + space::M + space::WELCOME_AGENT_W + space::M;
+    let indent = look::TABLE_PX + look::BOX + space::M + space::WELCOME_AGENT_W + space::M;
     let action = if done {
         let id = a.agent.clone();
         let idle = w.undoing.is_none();
@@ -3285,7 +3329,7 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
             entries_count_words(entries)
         };
         Some(
-            Button::new(t, format!("welcome/hooks/{i}/entries"), label, Tier::Quiet)
+            btn(t, format!("welcome/hooks/{i}/entries"), label, Tier::Quiet)
                 .compact()
                 .flush()
                 .build()
@@ -3340,15 +3384,11 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
 }
 
 fn hooks_table(t: &Tokens, s: &State, w: &Welcome, agents: &[AgentPlan]) -> El {
-    let mut table = console::rounded_panel(col())
+    let mut table = look::panel(t)
         .key("welcome/hooks")
         .role("group")
         .label("Hooks")
         .w_full()
-        .fill(t.frame)
-        .border(space::HAIRLINE, t.edge)
-        .clip_rounded(space::CORNER_PANEL)
-        .padding(space::HAIRLINE)
         .child(hooks_head(t));
     let gone: Vec<HookLine> = w
         .delivered
@@ -3373,14 +3413,14 @@ fn hooks_table(t: &Tokens, s: &State, w: &Welcome, agents: &[AgentPlan]) -> El {
             row()
                 .key("welcome/delivered/gone")
                 .w_full()
-                .px(space::L)
-                .py(space::M)
+                .px(look::TABLE_PX)
+                .py(look::TABLE_PY)
                 .gap(space::M)
-                .child(el().w(space::WELCOME_TICK))
+                .child(el().w(look::BOX))
                 .child(
                     text("Folders you left out".to_owned())
-                        .font(ty::ROW)
-                        .color(t.muted)
+                        .font(look::FACT)
+                        .color(t.faint)
                         .wrap()
                         .w(space::WELCOME_AGENT_W),
                 )
@@ -3399,7 +3439,7 @@ fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
             Tone::Bad,
             &first_line(why),
             Some(
-                Button::new(t, "welcome/deliver/retry", "Try again", Tier::Quiet)
+                btn(t, "welcome/deliver/retry", "Try again", Tier::Quiet)
                     .build()
                     .on_press(|s: &mut State| {
                         s.welcome_retry_plan();
@@ -3436,7 +3476,7 @@ fn command_line(t: &Tokens, key: &str, command: &str) -> El {
                 .wrap_anywhere(),
         )
         .child(
-            Button::new(t, format!("{key}/copy"), "Copy", Tier::Quiet)
+            btn(t, format!("{key}/copy"), "Copy", Tier::Quiet)
                 .compact()
                 .build()
                 .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
@@ -3444,33 +3484,33 @@ fn command_line(t: &Tokens, key: &str, command: &str) -> El {
 }
 
 fn day_strip(t: &Tokens, hour: Option<usize>) -> El {
-    let mut ticks = row().w_full().gap(space::TIGHT);
+    let mut ticks = row().w_full().gap(look::TICK_GAP);
     for h in 0..24 {
-        ticks = ticks.child(el().grow(1.0).h(console::MARK_H).fill(if hour == Some(h) {
-            t.bright
+        let tick = el().grow(1.0).h(look::TICK_H);
+        ticks = ticks.child(if hour == Some(h) {
+            tick.fill(t.text).child(look::outline(t.text))
         } else {
-            t.meter_track
-        }));
+            tick.fill(t.meter_track)
+        });
     }
     let mut marks = row().w_full().justify_between();
     for label in ["00", "06", "12", "18", "24"] {
-        marks = marks.child(text(label.to_owned()).font(ty::READING).color(t.faint));
+        marks = marks.child(text(label.to_owned()).font(look::TINY).color(t.faint));
     }
     col()
         .key("welcome/night/day")
         .role("group")
         .label("The hour the run starts, on a 24-hour day")
         .w_full()
-        .gap(space::S)
+        .gap(look::DAY_GAP)
         .child(ticks.a11y_hidden())
         .child(marks.a11y_hidden())
 }
 
 fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
-    let time = input_box(
+    let time = look::clock(
         t,
-        space::TIME_FIELD,
-        text_input(&w.night, ty::NUMBER)
+        text_input(&w.night, look::CLOCK)
             .key("welcome/night/input")
             .label("Nightly run time")
             .color(t.text)
@@ -3480,7 +3520,7 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
     );
     let mut details = col().key("welcome/details").w_full().gap(space::S).child(
         row().child(
-            Button::new(t, "welcome/details/open", "Details", Tier::Quiet)
+            btn(t, "welcome/details/open", "Details", Tier::Quiet)
                 .compact()
                 .flush()
                 .disclosure(w.details_open)
@@ -3513,7 +3553,14 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
         .w_full()
         .gap(space::L)
         .children(w.scheduled.as_ref().map(|at| schedule_set(t, w, at)))
-        .child(fact(t, "welcome/night", "Time", time))
+        .child(
+            row()
+                .key("welcome/night")
+                .role("group")
+                .label("Time")
+                .w_full()
+                .child(time),
+        )
         .child(day_strip(
             t,
             w.night_valid()
@@ -3541,7 +3588,7 @@ fn undo_button<'a>(
     running: bool,
     enabled: bool,
 ) -> Button<'a> {
-    Button::new(t, key, label, Tier::Quiet)
+    btn(t, key, label, Tier::Quiet)
         .compact()
         .running(running)
         .enabled(enabled)
@@ -3730,7 +3777,7 @@ fn keep_done_evidence(t: &Tokens, w: &Welcome) -> El {
 fn schedule_set(t: &Tokens, w: &Welcome, at: &str) -> El {
     let running = matches!(&w.undoing, Some((_, crate::welcome::Undo::Schedule)));
     let caption = format!("Every night at {at}, while this Mac is awake.");
-    console::inset(t)
+    look::panel(t)
         .key("welcome/scheduled")
         .role("group")
         .label(format!("Schedule set. {caption}"))
@@ -3822,7 +3869,7 @@ pub fn sheet(t: &Tokens, s: &State, layer: &mut Vec<El>) {
         .child(title)
         .child(text("Rule".to_owned()).font(ty::BODY).color(t.muted))
         .child(rule);
-    let cancel = Button::new(t, "welcome/edit/cancel", "Cancel", Tier::Quiet)
+    let cancel = btn(t, "welcome/edit/cancel", "Cancel", Tier::Quiet)
         .build()
         .on_press(|s: &mut State| {
             s.welcome_close_edit();
