@@ -50,6 +50,35 @@ pub enum Command {
         #[arg(long)]
         this_machine: bool,
     },
+    #[command(
+        about = "Apply a bundle file as this node's local copy and install the guard and start hooks; never run as root"
+    )]
+    Apply {
+        #[arg(help = "The bundle file (JSON Lines) that `cyber fleet bundle` wrote")]
+        #[arg(required_unless_present = "remove")]
+        #[arg(conflicts_with = "remove")]
+        file: Option<PathBuf>,
+        #[arg(
+            help = "On a first apply: this node runs without a person (a sandbox, a VM, a build)"
+        )]
+        #[arg(long, conflicts_with_all = ["attended", "remove"])]
+        unattended: bool,
+        #[arg(
+            help = "On a first apply: a person works on this node. Moving an unattended node to attended needs --replace"
+        )]
+        #[arg(long, conflicts_with = "remove")]
+        attended: bool,
+        #[arg(
+            help = "Take loosenings and lesson changes, the other fleet's id or a changed attended pin (needs a terminal; refuses under an agent)"
+        )]
+        #[arg(long, conflicts_with = "remove")]
+        replace: bool,
+        #[arg(
+            help = "Delete the local copy (fleet/local/) and nothing else (needs a terminal; refuses under an agent)"
+        )]
+        #[arg(long)]
+        remove: bool,
+    },
     #[command(about = "Rules you kept that the fleet question has not been answered for")]
     Rules {
         #[command(subcommand)]
@@ -179,6 +208,28 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Some(Command::Rules {
             command: RulesCommand::Pending { json },
         }) => admin::pending(json),
+        Some(Command::Apply {
+            file,
+            unattended,
+            attended,
+            replace,
+            remove,
+        }) => {
+            if remove {
+                admin::apply_remove()
+            } else {
+                let attended = match (attended, unattended) {
+                    (true, _) => Some(true),
+                    (_, true) => Some(false),
+                    _ => None,
+                };
+                admin::apply(
+                    &file.expect("clap requires a file unless --remove"),
+                    attended,
+                    replace,
+                )
+            }
+        }
         Some(Command::Flush { out }) => admin::flush(out.as_deref()),
         Some(Command::Status { json }) => admin::status(json),
     }

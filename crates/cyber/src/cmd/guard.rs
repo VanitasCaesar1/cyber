@@ -431,6 +431,21 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn install_present() -> Result<Vec<&'static str>> {
+    let dirs = hooks::AgentDirs::from_env();
+    let mut installed = Vec::new();
+    for agent in GuardAgent::ALL {
+        if cyber_core::guard::install::targets(&dirs, &[agent]).is_empty() {
+            continue;
+        }
+        if install(agent, true, false)? != ExitCode::SUCCESS {
+            anyhow::bail!("the guard for {} was not installed", agent.name());
+        }
+        installed.push(agent.name());
+    }
+    Ok(installed)
+}
+
 fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
     let dirs = hooks::AgentDirs::from_env();
     if dirs.user_home.is_none() {

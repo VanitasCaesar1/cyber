@@ -195,6 +195,19 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
+pub fn install_user_level() -> Result<AllReport> {
+    let ctx = Ctx::load()?;
+    let opts = ctx.opts(Vec::new(), true, false);
+    Ok(hooks::install_all(
+        &ctx.home,
+        &ctx.dirs,
+        &ctx.cfg,
+        ctx.rollup.as_ref(),
+        ctx.index.as_ref(),
+        &opts,
+    )?)
+}
+
 fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> Result<ExitCode> {
     let ctx = Ctx::load()?;
     let opts = ctx.opts(agents.clone(), yes, dry_run);
