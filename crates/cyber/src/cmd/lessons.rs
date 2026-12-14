@@ -176,6 +176,15 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+fn person_decides_shared(id: &str, verb: &str) -> Result<()> {
+    if let Some((var, agent)) = cyber_core::accept::agent_marker(|name| std::env::var(name).ok()) {
+        anyhow::bail!(
+            "{id}: cyber lessons {verb} of a teammate's shared lesson is for the person, not an agent: {var} is set, so {agent} is running this. cyber never asks about a shared lesson, so there is no answer to record. Run it yourself in a terminal."
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn agent_may_decide(cfg: &cyber_core::config::Config, id: &str) -> Result<()> {
     if lessons::keeper() != lessons::Keeper::Agent {
         return Ok(());
@@ -278,6 +287,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             note,
         }) => {
             if id.starts_with("L-") {
+                person_decides_shared(&id, "keep")?;
                 let (cfg, ws) = load_for_write()?;
                 let kept = lessons::keep_shared(
                     &cfg,
@@ -352,6 +362,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Dismiss { id, reason, of }) if id.starts_with("L-") => {
+            person_decides_shared(&id, "dismiss")?;
             let (cfg, ws) = load_for_write()?;
             lessons::dismiss_shared(
                 &cfg,

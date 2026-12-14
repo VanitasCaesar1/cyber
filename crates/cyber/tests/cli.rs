@@ -3339,6 +3339,34 @@ fn a_bad_id_says_what_an_id_is_and_what_lists_them() {
 }
 
 #[test]
+fn an_agent_may_not_keep_or_dismiss_a_teammates_shared_lesson() {
+    let cyber = Cyber::init();
+    let shared = "L-01JF0000000000000000000009";
+    for verb in ["keep", "dismiss"] {
+        for marker in ["CLAUDECODE", "CODEX_THREAD_ID"] {
+            let out = cyber.run_env(&["lessons", verb, shared], None, &[(marker, "1")]);
+            fails_with(
+                &out,
+                1,
+                &[
+                    &format!(
+                        "cyber lessons {verb} of a teammate's shared lesson is for the person"
+                    ),
+                    marker,
+                ],
+            );
+            assert!(
+                !stderr(&out).contains("no shared lesson"),
+                "{}",
+                stderr(&out)
+            );
+        }
+        let out = cyber.run(&["lessons", verb, shared], None);
+        fails_with(&out, 1, &["no shared lesson"]);
+    }
+}
+
+#[test]
 fn a_lesson_that_is_missing_or_in_the_wrong_state_is_not_an_invalid_proposal() {
     let cyber = Cyber::init();
     let id = "01JF0000000000000000000001";
