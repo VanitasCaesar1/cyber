@@ -23,7 +23,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 |---|---|
 | [`ask`](#cyber-ask) | Has any agent already solved this? Ranked sources, and an answer that cites them |
 | [`recall`](#cyber-recall) | Search every indexed turn |
-| [`fleet`](#cyber-fleet) | Today's sessions and headroom per profile |
+| [`fleet`](#cyber-fleet) | Today's sessions and headroom per profile; rules and a count of unguarded calls for machines nobody watches |
 | [`incidents`](#cyber-incidents) | What went wrong, which agent did it, at which step |
 | [`xray`](#cyber-xray) | What context a session was given and used |
 | [`show`](#cyber-show) | Print a session, a day, a proposal or a note's receipts |
@@ -191,6 +191,39 @@ cyber fleet [--json]
 ```
 
 Today's sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names `cyber show day <date>`. `--json` prints one JSON object; its `recent` lists the last five finished sessions, each with one line on how it ended (`Merged #212.`, `Done. "Typecheck is clean." has no run behind it.`) and a `mark` (`ok`, `unverified`, `bad` or empty), as `cyber fleet` shows them.
+
+```text
+cyber fleet bundle --out <file>
+cyber fleet mark <--fleet|--this-machine> <id>
+cyber fleet rules pending [--json]
+cyber fleet apply [<file>] [--unattended|--attended] [--replace] [--remove]
+cyber fleet flush [--out <file>]
+cyber fleet status [--json]
+```
+
+The subcommands are for machines where agents run with nobody watching: a sandbox, a VM, a build. One machine of yours, the primary, marks the rules and lessons that go to the fleet and writes them to a bundle file. Each other machine, a node, applies the file. There is no hub in this version, so you carry the file yourself, in an image or by a boot script. What a node does with the rules is in [Security and privacy](security.md#unattended-nodes) and [Architecture](architecture.md#the-fleet-rule-set).
+
+| Subcommand | Does |
+|---|---|
+| `bundle` | Writes the rules and lessons you marked for the fleet to the JSON Lines file `--out` names. A rule measured on fewer than 200 calls goes out as `warn`. A rule or lesson that cannot go (a folder as its `repo`, an `[allow]` entry, text a redaction pattern matches) is left out and listed with its reason. On a machine that is not a primary it says nothing is marked. |
+| `mark <id>` | Decides whether a kept rule or lesson goes to the fleet (`--fleet`) or stays on this machine (`--this-machine`). `<id>` is the id `cyber fleet rules pending` or `cyber lessons` shows, or enough of it to be unique. The first `--fleet` makes this machine the primary. Needs a terminal. |
+| `rules pending` | Lists the kept rules the fleet question has not been answered for, oldest first, with the days each has waited and how many of this machine's automated and sub-agent calls in 30 days it would have matched. `cyber lessons keep` asks the question at a terminal, and the app asks it after a keep. |
+| `apply <file>` | Applies a bundle as this node's local copy, then installs the start hook and the guard at user level, never as root. The first apply takes `--unattended` (no person works here; the guard is installed failing closed) or `--attended`. A later bundle that only adds or raises rules applies as it is. A record the check keeps out is listed with its reason, and the command exits 1. |
+| `apply --replace` | Takes what a later apply holds back: a rule removed or lowered, a lesson added or changed, a bundle from another fleet, or a change from unattended to attended. Needs a terminal. |
+| `apply --remove` | Deletes the local copy and nothing else. Needs a terminal. |
+| `flush` | Reads the day's sessions, counts the calls that ran without the guard and writes one JSON Lines row per agent and day, to the file `--out` names or to standard output. It is meant as the last line of a job's script on a machine that is thrown away. It names sessions whose count does not add up and agents it did not read. |
+| `status` | This machine's standing: its pins (node id, attended or not, fleet id), the local copy's sequence and hash, records kept out of the last apply, undecided marks, and today's unguarded calls by agent and reason. |
+
+`mark`, `apply --replace` and `apply --remove` are for a person: each needs a terminal, refuses when an agent's marker is set, and the guard refuses an agent's call to it. A first `apply` also refuses under an agent marker, and on a machine whose index already holds interactive sessions unless you run it at a terminal, because a bundle's lessons go into every agent's context. `bundle`, `rules pending`, `flush` and `status` report; `bundle` and `flush` write only the file you name.
+
+```sh
+cyber fleet mark ab12cd34 --fleet
+cyber fleet bundle --out fleet.jsonl
+cyber fleet apply fleet.jsonl --unattended
+cyber fleet flush --out unguarded.jsonl
+```
+
+What the count does not see is in [Limits and known gaps](limits.md#the-unguarded-count).
 
 ## cyber incidents
 
@@ -867,6 +900,8 @@ There is one `model` row per runner a role uses (`model | ok | work: replied "ok
 
 The `coverage` row is the share of sessions over the last 14 days that got their memory, and it warns while a gap is open. It reads `coverage 94% of 212 sessions` when nothing is open, `coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: cyber hooks install --agent claude-code` when something is, and `coverage: measuring` until the window holds 20 sessions. With no rollup yet it reads `coverage: not measured yet (run cyber ingest)`, and with a rollup from another version `coverage: not measured yet (the rollup is from another version; run cyber ingest)`; a hook that is broken, or missing where Cyber put it, still warns then. `cyber doctor --coverage` prints the whole report.
 
+On a machine with a fleet copy, or a primary with marks, `doctor` adds `fleet` rows, and none on any other machine. `fleet` names the node, whether it is attended and each copy's sequence and record count. `fleet kept out` warns about records the last `cyber fleet apply` kept out. `fleet undecided` names `cyber fleet rules pending`. `fleet unguarded` warns about today's calls that ran without the guard, with the main reason. `fleet count` and `fleet unread` warn about a count that does not add up and about agents whose sessions were not read. On an unattended node, `fleet managed hooks` gives each agent's managed-hook row and warns when it is not installed or the policy does not allow it.
+
 The `home` row names your home, the folder Cyber keeps its data in, and which rule chose it: `CYBER_HOME` when it is set, else `~/.cyber`.
 
 Five rows check what keeps Cyber's data and hooks private ([Security and privacy](security.md#what-is-written-where)):
@@ -885,7 +920,7 @@ The `git` row reads git (it never writes through it): when the workspace is in a
 
 Prints the coverage report alone: of the sessions Cyber could have briefed, how many were. It looks back 14 days (`--days <n>` for 1 to 91), but never before Cyber began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.
 
-A session counts when it is a person's top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent's session never counts. An automated one (Agent SDK runs of Claude Code, `codex exec`, a session in a temporary folder) is rated on its own line. Cursor sessions are counted outside the target (its hook's session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace's block was due. The share is the exact ratio, floored: 98.6% shows as 98%.
+A session counts when it is a person's top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent's session never counts. An automated one (Agent SDK runs of Claude Code, `codex exec`, a session in a temporary folder) is rated on its own line. On an unattended node ([`cyber fleet`](#cyber-fleet)) automated sessions are the work, so they count toward the target and the line says so. Cursor sessions are counted outside the target (its hook's session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace's block was due. The share is the exact ratio, floored: 98.6% shows as 98%.
 
 When a folder or profile has a [`loadout_defaults`](configuration.md) entry, the report adds `loadouts   started without a loadout: 1 of 4 sessions in a folder or profile with a default`: the Claude Code and Codex sessions such an entry applies to, and how many of them the hook log shows without a loadout, which is the share the launcher never reached. `--json` has it as `"without_loadout": {"sessions", "without"}`, left out when there is no `loadout_defaults` entry.
 

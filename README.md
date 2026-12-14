@@ -102,6 +102,8 @@ This is version 1.0.0. It is one person's project, used daily on macOS on Apple 
 
 Loadouts, which start an agent with only the skills one kind of work needs, are new and not yet in a release: `cyber claude --loadout <name>` works with Claude Code only, and the five first-party loadouts (web, ios, backend, data and writing) are written from other people's open-licensed skills and reviewed, but nobody has measured that they make an agent better. Cyber.app is new and narrow: it is signed ad hoc, not with a Developer ID, and not notarised. Scheduling is launchd on macOS; elsewhere `cyber schedule install` prints cron and systemd lines. No pack by another author exists yet. The full list is in [Limits and known gaps](docs/site/src/limits.md); what comes next is in the [roadmap](ROADMAP.md).
 
+The fleet work of 1.3.0 is on `main`, not yet in a release. 1.3 promises one set of rules and one stop for every machine your agents run on, whoever makes the agents, and a count of what ran without the guard; containment is your sandbox's job. 1.3.0 is the part that needs no hub: mark rules for the fleet on your own machine, write them to a bundle, and apply it on a machine nobody watches, where the guard fails closed and acts at once; `cyber fleet status` and `cyber fleet flush` count the calls that ran without the guard. There is no hub or stop yet, and the root step that installs the managed hooks (`sudo cyber fleet hooks install`) is not written. The guard checks the text of a call and is not a boundary: in the bypass set, 8 of 21 scripted ways around it went unseen, and Muse and Command Code have no guard hook ([what the count does not see](docs/site/src/limits.md#the-unguarded-count)).
+
 ## Links
 
 | | |

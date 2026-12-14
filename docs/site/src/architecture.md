@@ -85,6 +85,14 @@ The prompt hook also records what the person types, for `cyber remember`. For an
 
 Ingest, separately, stores each session's resolved scope in the index (`session_scopes`). `cyber doctor --coverage` joins four things over a window: the sessions in the rollup, the hook log, what `cyber hooks status` finds installed now, and the install record, and says which sessions got their block and why the others did not ([the report](commands.md#the-coverage-report)). A session joins its hook line by id: the hook writes the id ingest gives the session (`codex-<id>`, `gemini-<id>`, and so on). Nothing in the report is stored: it is computed from those files each time.
 
+## The fleet rule set
+
+A node is a machine that runs Cyber for agents nobody watches. `cyber fleet apply` writes a bundle of the person's rules and lessons as its local copy under `fleet/local/` in the home, one `manifest.json` replaced in one rename, with the pins (node id, fleet id, attended or not) in `fleet/node.toml`. Each record is read, compiled with the guard's own compiler and checked against the copy before it joins it; one that fails is kept out with a reason and the others still apply. A record that loosens the copy (a rule removed or lowered, a lesson added or changed) is kept out until a person applies the bundle with `--replace`. Nothing is signed yet, so every loosening is held.
+
+The guard compiles the copy's rules into their own set, beside the rules in force and apart from the built-ins, `machine.toml`, the guard note and the packs. The set is not in the accept: it is not in the candidate the measuring gate holds, not in the baseline and not in the accepted hash, and `cyber accept` does not list it. Each call is checked against both sets and the stricter action wins. A fleet rule acts as published, because it was measured on the primary before it was bundled. A node's start block takes the copy's lessons after your kept rules, inside the same size limit, newest dropped first.
+
+In 1.3.0 a node has no hub and no network code: the bundle is a file you carry, and the local copy is the only fleet source. The guard also adds one byte per answered call to a file for the session under `guard/calls/`, and the unguarded count sets that against each session's transcript calls ([limits](limits.md#the-unguarded-count)).
+
 ## Context
 
 `cyber context` (and the `session-start` and `prompt` hooks) build the injected block from the entry note, the required notes, a session line, up to five relevant notes for the task, and linter counts, within `budget_bytes`. Optional parts are left out whole when they do not fit; when the required parts alone do not fit, the command fails rather than grow silently ([Concepts](concepts.md#the-context-budget)). `cyber brief` builds a start block for any agent, adding past sessions that already did part of the task.

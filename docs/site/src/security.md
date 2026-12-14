@@ -131,6 +131,24 @@ The agent sees `cyber guard asks: <kind> in an installed session: <what matched>
 
 **It is not a security boundary.** It reads a call's text, not what the call does. A script written to a file and then run, a command decoded from base64, or an edit through a language runtime pass unseen, and anything that controls the machine can remove the hook. It makes the common agent paths to these mistakes visible, and the injected-by-text case fail visibly.
 
+## Unattended nodes
+
+An unattended node is a machine where agents run with nobody watching, one you applied a fleet bundle to with `cyber fleet apply --unattended` ([commands](commands.md#cyber-fleet)). The guard there fails closed and acts at once:
+
+- **A failure refuses the call.** When the guard cannot load its rules, or a check fails or times out, the call is refused, whatever `[guard] fail` says. A `fleet/node.toml` that cannot be read counts as unattended. `cyber guard install` writes each agent's own fail-closed setting (Claude Code's `onFailure: "block"`) when it can; Codex and Gemini CLI have none, so a missing Cyber still fails open there.
+- **`ask` is a `block`.** Every call on an unattended node is treated as one nobody can answer.
+- **Built-in kinds act from the first call.** The 200-call measurement that holds a new rule at `warn` on your own machine needs history a fresh node does not have. A rule from the fleet acts as published: it was measured on the primary before it went out.
+- **The stricter action wins.** Each call is checked against the fleet's rules and against the node's own, and the stricter answer stands.
+
+Self-protection grows to cover what these settings rest on. The guard refuses an agent's call to:
+
+- read or write the fleet folder in your home (`fleet/`), which holds the node's pins and copy;
+- run a fleet command meant for a person: `cyber fleet mark`, `apply --replace`, `apply --remove` and `leave`, and the others the design reserves (`stop`, `settings`, `primary`, `key`, `keys`, `revoke`, `sign`, `override`, `recover`, `init`, `hooks install` and `hooks uninstall`);
+- run a `cyber-sync` subcommand other than `run`, `send` and `join`;
+- write the managed files on any machine: the node map under `/opt/cyber/`, Claude Code's managed-settings drop-in for Cyber, and Codex's `/etc/codex/hooks.json` and `requirements.toml`.
+
+A person-only command also needs a terminal and refuses when an agent's marker is set. dsh, Muse Code and Command Code set no marker, so the guard's refusal is what stops them there. This keeps out mistakes and misled agents. It does not contain an agent with a shell running as you, which can still reach these files by a path the guard cannot resolve from the call's text; see [what the count does not see](limits.md#the-unguarded-count) for what goes unseen.
+
 ## The accept rule
 
 Shared settings in `.cyber/cyber.toml` have many writers: every teammate with push access, and every agent that can edit files in the workspace. So a setting that makes Cyber stricter applies at once, and one that makes it looser waits until you accept it on your machine.
