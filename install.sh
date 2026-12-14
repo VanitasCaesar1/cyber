@@ -19,8 +19,11 @@
 #   CYBER_INSTALL_OS, CYBER_INSTALL_ARCH
 #                           stand in for uname -s and uname -m, for testing
 #
-# --app is accepted and does nothing: the desktop app is a separate download
-# on the release page.
+# --app also installs Cyber.app on macOS, by running the new binary's
+# `cyber app install` (with --version when CYBER_VERSION is set, and
+# CYBER_BASE_URL passed through), reading answers from /dev/tty when it can be
+# opened. A refused or failed app step is reported and the script still exits
+# 0, because the CLI is installed. On Linux, --app installs the CLI only.
 
 set -eu
 
@@ -28,7 +31,7 @@ app=no
 for arg in "$@"; do
   case $arg in
     --app) app=yes ;;
-    *) printf 'install.sh: unknown option %s (the only one is --app, which does nothing)\n' "$arg" >&2; exit 2 ;;
+    *) printf 'install.sh: unknown option %s (the only one is --app, which also installs Cyber.app on macOS)\n' "$arg" >&2; exit 2 ;;
   esac
 done
 
@@ -293,7 +296,18 @@ fi
 
 if [ "$app" = yes ]; then
   say ""
-  say "--app installs nothing: the desktop app is a separate download on the release page."
+  if [ "$os" = Darwin ]; then
+    set -- app install
+    [ -z "${CYBER_VERSION:-}" ] || set -- "$@" --version "$version"
+    if (exec </dev/tty) 2>/dev/null; then
+      app_ok=yes; "$dir/cyber" "$@" </dev/tty || app_ok=no
+    else
+      app_ok=yes; "$dir/cyber" "$@" || app_ok=no
+    fi
+    [ "$app_ok" = yes ] || say "install.sh: the CLI is installed; the app was not (see above). Run cyber app install to try again."
+  else
+    say "install.sh: Cyber.app is for macOS; installed the CLI only."
+  fi
 fi
 
 next=cyber
