@@ -659,6 +659,21 @@ fn draft_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     Ok(Flow::Go)
 }
 
+fn already_in_files(found: &[onboard::AlreadyIn]) -> Option<String> {
+    let mut names: Vec<&str> = Vec::new();
+    for entry in found {
+        let name = entry.file.rsplit('/').next().unwrap_or(&entry.file);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    match names.as_slice() {
+        [] => None,
+        [one] => Some((*one).to_owned()),
+        [init @ .., last] => Some(format!("{} and {last}", init.join(", "))),
+    }
+}
+
 fn keep_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     let cfg = ctx.config()?;
     let queue = onboard::queue(&ctx.home)?;
@@ -693,6 +708,9 @@ fn keep_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
         }
         if let Some(note) = &rule.reviewer {
             io.say(&format!("    Reviewer: {}", clip(note, 160)));
+        }
+        if let Some(files) = already_in_files(&rule.already_in) {
+            io.say(&format!("    Already in your {files}."));
         }
         loop {
             let Some(line) = io.ask("  [k]eep  [e]dit  [d]ismiss  [l]eave the rest for later:")
@@ -1067,6 +1085,23 @@ esac"###;
 
     fn ok(result: Result<ExitCode>) {
         assert!(result.is_ok(), "{:?}", result.err());
+    }
+
+    #[test]
+    fn already_in_files_names_each_file_once_by_its_name() {
+        let at = |file: &str, line| onboard::AlreadyIn {
+            file: file.to_owned(),
+            line,
+        };
+        assert_eq!(super::already_in_files(&[]), None);
+        assert_eq!(
+            super::already_in_files(&[at("CLAUDE.md", 7), at("CLAUDE.md", 9)]).as_deref(),
+            Some("CLAUDE.md")
+        );
+        assert_eq!(
+            super::already_in_files(&[at("CLAUDE.md", 7), at("rules/x.mdc", 1)]).as_deref(),
+            Some("CLAUDE.md and x.mdc")
+        );
     }
 
     #[test]

@@ -923,3 +923,113 @@ fn a_set_stop_flag_refuses_to_start_a_model_call() {
     });
     assert!(inside.contains(crate::model::STOPPED), "{inside}");
 }
+
+fn mark_in_memory(fake: &Fake, lesson: ulid::Ulid, source: &str, file: &str, line: u32) {
+    let group = lessons::get(fake.home(), lesson)
+        .unwrap()
+        .links
+        .group
+        .unwrap();
+    let mut store = lessons::groups::Store::load(fake.home()).unwrap();
+    let found = lessons::memory::Line {
+        file: file.to_owned(),
+        line,
+        text: "Use pnpm in every repository, never npm.".to_owned(),
+    };
+    store
+        .get_mut(group)
+        .unwrap()
+        .members
+        .push(lessons::groups::Member::from_memory(
+            source,
+            &found,
+            OffsetDateTime::now_utc(),
+        ));
+    store.save(fake.home()).unwrap();
+}
+
+fn remember(fake: &Fake, on: &[&str]) {
+    let list: Vec<String> = on.iter().map(|s| format!("\"{s}\"")).collect();
+    fs::write(
+        fake.home().join("config.toml"),
+        format!("memory_sources = [{}]\n", list.join(", ")),
+    )
+    .unwrap();
+}
+
+#[test]
+fn already_in_is_empty_until_the_person_turns_the_memory_source_on() {
+    let (fake, _) = ready();
+    run(&mut fake.drafting());
+    let first = queue(fake.home()).unwrap()[0].id;
+    mark_in_memory(
+        &fake,
+        first,
+        "claude-code:default/CLAUDE.md",
+        "CLAUDE.md",
+        7,
+    );
+    assert!(queue(fake.home()).unwrap()[0].already_in.is_empty());
+
+    remember(&fake, &[]);
+    assert!(queue(fake.home()).unwrap()[0].already_in.is_empty());
+
+    remember(&fake, &["claude-code:default/CLAUDE.md"]);
+    let waiting = queue(fake.home()).unwrap();
+    assert_eq!(
+        waiting[0].already_in,
+        vec![AlreadyIn {
+            file: "CLAUDE.md".to_owned(),
+            line: 7
+        }]
+    );
+    assert!(waiting[1].already_in.is_empty());
+}
+
+#[test]
+fn already_in_names_user_instruction_files_once_and_never_feedback_memory_or_a_project_file() {
+    let (fake, _) = ready();
+    run(&mut fake.drafting());
+    let first = queue(fake.home()).unwrap()[0].id;
+    mark_in_memory(
+        &fake,
+        first,
+        "claude-code:default/CLAUDE.md",
+        "CLAUDE.md",
+        7,
+    );
+    mark_in_memory(
+        &fake,
+        first,
+        "claude-code:default/CLAUDE.md",
+        "CLAUDE.md",
+        7,
+    );
+    mark_in_memory(&fake, first, "codex:AGENTS.md", "AGENTS.md", 3);
+    mark_in_memory(
+        &fake,
+        first,
+        "claude-code:default/memory",
+        "-work/memory/feedback_pnpm.md",
+        4,
+    );
+    mark_in_memory(
+        &fake,
+        first,
+        "project:/work/example/CLAUDE.md",
+        "CLAUDE.md",
+        2,
+    );
+    remember(
+        &fake,
+        &[
+            "claude-code:default/CLAUDE.md",
+            "codex:AGENTS.md",
+            "claude-code:default/memory",
+            "project:/work/example/CLAUDE.md",
+        ],
+    );
+    let found = &queue(fake.home()).unwrap()[0].already_in;
+    let names: Vec<(&str, u32)> = found.iter().map(|f| (f.file.as_str(), f.line)).collect();
+    assert_eq!(names, [("CLAUDE.md", 7), ("AGENTS.md", 3)]);
+}

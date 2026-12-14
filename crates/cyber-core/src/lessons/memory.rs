@@ -55,6 +55,11 @@ pub fn state(cfg: &Config, id: &str) -> State {
     }
 }
 
+pub fn is_instruction_source(id: &str) -> bool {
+    (id.starts_with("claude-code:") && id.ends_with("/CLAUDE.md"))
+        || matches!(id, "codex:AGENTS.md" | "cursor:rules" | "gemini:GEMINI.md")
+}
+
 pub fn discover(places: &AgentDirs) -> Vec<Source> {
     let mut out = Vec::new();
     let mut claude: Vec<(String, PathBuf)> = Vec::new();

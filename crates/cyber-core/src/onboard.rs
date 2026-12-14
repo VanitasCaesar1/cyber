@@ -25,7 +25,7 @@ pub use drafting::{
     Group as DraftGroup, Judged, NoRule, Plan, Stage, Stop, MAX_GROUPS,
 };
 pub use events::{Confirmed, Count, End, Event, Repeated, ThirtyDays};
-pub use keep::{decide, leave, queue, skip_drafting, Decided, Decision, Waiting};
+pub use keep::{decide, leave, queue, skip_drafting, AlreadyIn, Decided, Decision, Waiting};
 pub use listing::{detect, protected, Agent, Folder, Listing};
 pub use model_check::{model_check, model_check_on, Model};
 pub use nightly::{schedule, Nightly, Scheduled, Scheduler};
