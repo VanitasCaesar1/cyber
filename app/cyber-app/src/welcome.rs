@@ -58,14 +58,14 @@ impl Step {
 
     pub fn back(self) -> Option<Step> {
         match self {
+            Step::Hello => None,
             Step::Install => Some(Step::Hello),
             Step::Detect => Some(Step::Install),
-            Step::Hello
-            | Step::Index
-            | Step::Draft
-            | Step::Keep
-            | Step::Deliver
-            | Step::Schedule => None,
+            Step::Index => Some(Step::Detect),
+            Step::Draft => Some(Step::Index),
+            Step::Keep => Some(Step::Draft),
+            Step::Deliver => Some(Step::Keep),
+            Step::Schedule => Some(Step::Deliver),
         }
     }
 
@@ -146,6 +146,41 @@ pub enum How {
     Dismiss,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Kept,
+    Dismissed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decided {
+    pub id: String,
+    pub title: String,
+    pub rule: String,
+    pub verdict: Verdict,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Undo {
+    LeaveOut(String),
+    TakeBack(String),
+    Restore { id: String, taken_back: bool },
+    Hooks(String),
+    Schedule,
+}
+
+impl Undo {
+    pub fn ask(&self) -> Ask {
+        match self {
+            Undo::LeaveOut(_) => Ask::LeaveOut,
+            Undo::TakeBack(_) => Ask::UndoRule,
+            Undo::Restore { .. } => Ask::RestoreRule,
+            Undo::Hooks(_) => Ask::RemoveHooks,
+            Undo::Schedule => Ask::RemoveSchedule,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct EditSheet {
     pub id: String,
@@ -166,6 +201,7 @@ pub struct KeepState {
     pub kept: usize,
     pub dismissed: usize,
     pub deciding: Option<(u64, How, String)>,
+    pub decided: Vec<Decided>,
     pub edit: Option<EditSheet>,
     pub failed: Option<String>,
     pub leaving: bool,
@@ -213,6 +249,11 @@ pub struct Welcome {
     pub read_run: Option<u64>,
     pub reading: Reading,
     pub moving: Option<Moving>,
+    pub revisit: bool,
+    pub undoing: Option<(u64, Undo)>,
+    pub left_out: Vec<String>,
+    pub hooks_removed: Vec<String>,
+    pub scheduled: Option<String>,
     pub arrived: bool,
     pub frozen: Option<f32>,
     pub resumed: bool,
@@ -275,6 +316,11 @@ impl Welcome {
             read_run: None,
             reading: Reading::default(),
             moving: None,
+            revisit: false,
+            undoing: None,
+            left_out: Vec::new(),
+            hooks_removed: Vec::new(),
+            scheduled: None,
             arrived: false,
             frozen: None,
             resumed: step == Step::Index,
@@ -356,6 +402,43 @@ impl Welcome {
             || self.scheduling.is_some()
             || self.keep.deciding.is_some()
             || self.keep.leaving
+            || self.undoing.is_some()
+    }
+
+    pub fn read_here(&self) -> bool {
+        self.confirmed && matches!(self.detect, Probe::Ready(_))
+    }
+
+    pub fn drafted(&self) -> bool {
+        self.draft_run.is_some() || self.drafting.ended() || !self.drafting.drafts.is_empty()
+    }
+
+    pub fn earlier(&self) -> bool {
+        match self.step {
+            Step::Detect | Step::Index => matches!(self.detect, Probe::Idle),
+            Step::Draft => !self.drafted(),
+            _ => false,
+        }
+    }
+
+    pub fn agents_done(&self) -> bool {
+        self.step == Step::Detect && self.revisit && self.read_here()
+    }
+
+    pub fn keep_done(&self) -> bool {
+        self.step == Step::Keep && self.revisit && !self.keep.decided.is_empty()
+    }
+
+    pub fn hooks_done(&self) -> bool {
+        self.step == Step::Deliver
+            && self
+                .delivered
+                .as_ref()
+                .is_some_and(|d| !d.chosen.is_empty())
+    }
+
+    pub fn nightly_done(&self) -> bool {
+        self.step == Step::Schedule && self.scheduled.is_some()
     }
 
     pub fn index_stuck(&self) -> bool {
@@ -365,7 +448,10 @@ impl Welcome {
     }
 
     pub fn estimate_pending(&self) -> bool {
-        self.step == Step::Index && self.estimate.is_none() && !self.index_stuck()
+        self.step == Step::Index
+            && self.estimate.is_none()
+            && !self.index_stuck()
+            && !self.earlier()
     }
 
     pub fn night_time(&self) -> String {
@@ -413,11 +499,13 @@ impl Welcome {
                 }
                 Check::Broken(_) => !self.checking,
             },
+            Step::Detect if self.earlier() || self.agents_done() => true,
             Step::Detect => {
                 self.detected()
                     .is_some_and(|d| !d.agents.is_empty() && self.ticks.iter().any(|t| *t))
                     && matches!(self.read, ReadState::Running)
             }
+            Step::Index if self.earlier() => true,
             Step::Index => {
                 self.reading.ended
                     && self.reading.failed.is_none()
@@ -427,6 +515,7 @@ impl Welcome {
                         .is_some_and(|e| e.model_found && e.calls > 0)
                     && !self.keep.leaving
             }
+            Step::Draft if self.earlier() => true,
             Step::Draft => self.drafting.ended() && self.drafting.failed.is_none(),
             Step::Keep => {
                 self.keep.waiting.is_some()
@@ -458,15 +547,16 @@ impl Welcome {
         }
     }
 
-    fn enter(&mut self, step: Step) {
+    fn enter(&mut self, step: Step, back: bool) {
         self.step = step;
+        self.revisit = back;
         self.focus = Some(Welcome::focus_key(step));
         self.announce = Some(self.announcement());
     }
 
     fn begin(&mut self, to: Step, back: bool, reduced: bool) {
         if reduced {
-            self.enter(to);
+            self.enter(to, back);
             return;
         }
         self.moving = Some(Moving {
@@ -482,7 +572,7 @@ impl Welcome {
         let now = Instant::now();
         match m.swapped {
             None if now.duration_since(m.since).as_secs_f32() >= motion::STEP.exit => {
-                self.enter(m.to);
+                self.enter(m.to, m.back);
                 self.moving = Some(Moving {
                     swapped: Some(now),
                     ..m
@@ -638,7 +728,8 @@ impl State {
             Step::Index => self.begin_resume(),
             Step::Keep => self.begin_keep(),
             Step::Deliver => self.begin_deliver(),
-            Step::Hello | Step::Install | Step::Draft | Step::Schedule => {}
+            Step::Schedule => self.note_scheduled(),
+            Step::Hello | Step::Install | Step::Draft => {}
         }
     }
 
@@ -732,20 +823,26 @@ impl State {
             return false;
         }
         let installs = w.installs();
+        let (earlier, again, drafted, agents_done) =
+            (w.earlier(), w.read_here(), w.drafted(), w.agents_done());
         match w.step {
             Step::Hello => self.move_to(Step::Install, false, reduced),
             Step::Install => match w.check {
                 Check::Fine | Check::TooOld if installs => self.start_install(),
                 Check::Fine => {
                     self.move_to(Step::Detect, false, reduced);
-                    self.begin_detect();
+                    if !again {
+                        self.begin_detect();
+                    }
                 }
                 Check::TooOld => self.copy_update_line(),
                 Check::Broken(_) => {
                     self.welcome_check_again();
                 }
             },
+            Step::Detect if earlier || agents_done => self.move_to(Step::Index, false, reduced),
             Step::Detect => self.confirm_read(reduced),
+            Step::Index if earlier || drafted => self.move_to(Step::Draft, false, reduced),
             Step::Index => self.start_draft(reduced),
             Step::Draft => self.go_keep(reduced),
             Step::Keep => self.review_hooks(reduced),
@@ -756,8 +853,22 @@ impl State {
     }
 
     fn move_to(&mut self, to: Step, back: bool, reduced: bool) {
+        if to == Step::Schedule {
+            self.note_scheduled();
+        }
         if let Some(w) = self.welcome_mut() {
             w.begin(to, back, reduced);
+        }
+    }
+
+    fn note_scheduled(&mut self) {
+        let on = self.dirs.user_home.as_deref().is_some_and(|h| {
+            h.join("Library/LaunchAgents/dev.cyber.dream.plist")
+                .is_file()
+        });
+        let at = self.overview().map(|o| o.dream_at.clone());
+        if let Some(w) = self.welcome_mut() {
+            w.scheduled = on.then(|| at.unwrap_or_else(|| w.night_time()));
         }
     }
 
@@ -1089,7 +1200,12 @@ impl State {
 
     fn begin_keep(&mut self) {
         if let Some(w) = self.welcome_mut() {
-            w.keep = KeepState::default();
+            w.keep = KeepState {
+                decided: std::mem::take(&mut w.keep.decided),
+                kept: w.keep.kept,
+                dismissed: w.keep.dismissed,
+                ..KeepState::default()
+            };
             w.start_block = None;
         }
         self.spawn(Ask::Queue);
@@ -1110,7 +1226,10 @@ impl State {
 
     fn go_deliver(&mut self, reduced: bool) {
         self.move_to(Step::Deliver, false, reduced);
-        self.begin_deliver();
+        let hooked = self.welcome_shown().is_some_and(Welcome::hooks_done);
+        if !hooked {
+            self.begin_deliver();
+        }
     }
 
     fn begin_deliver(&mut self) {
@@ -1343,21 +1462,177 @@ impl State {
             .is_some()
     }
 
+    fn undo_allowed(&self) -> bool {
+        !self.writes_refused()
+            && self
+                .welcome_shown()
+                .is_some_and(|w| w.ready() && w.undoing.is_none() && !w.busy())
+    }
+
+    fn start_undo(&mut self, what: Undo, args: &[String]) -> bool {
+        let Some(run) = self.spawn_with(what.ask(), args) else {
+            return false;
+        };
+        if let Some(w) = self.welcome_mut() {
+            w.undoing = Some((run, what));
+        }
+        true
+    }
+
+    pub fn welcome_leave_out(&mut self, folder: &str) -> bool {
+        if !self.undo_allowed() {
+            return false;
+        }
+        let allowed = self.welcome_shown().is_some_and(|w| {
+            w.agents_done()
+                && !w.left_out.iter().any(|f| f == folder)
+                && w.detected()
+                    .is_some_and(|d| d.chosen(&w.ticks).iter().any(|f| f == folder))
+        });
+        allowed
+            && self.start_undo(
+                Undo::LeaveOut(folder.to_owned()),
+                &[folder.to_owned(), "--yes".to_owned()],
+            )
+    }
+
+    pub fn welcome_undo_rule(&mut self, id: &str) -> bool {
+        if !self.undo_allowed() {
+            return false;
+        }
+        let Some(verdict) = self
+            .welcome_shown()
+            .filter(|w| w.keep_done())
+            .and_then(|w| w.keep.decided.iter().find(|d| d.id == id))
+            .map(|d| d.verdict)
+        else {
+            return false;
+        };
+        let what = match verdict {
+            Verdict::Kept => Undo::TakeBack(id.to_owned()),
+            Verdict::Dismissed => Undo::Restore {
+                id: id.to_owned(),
+                taken_back: false,
+            },
+        };
+        self.start_undo(what, &[id.to_owned()])
+    }
+
+    pub fn welcome_remove_hooks(&mut self, agent: &str) -> bool {
+        if !self.undo_allowed() {
+            return false;
+        }
+        let allowed = self.welcome_shown().is_some_and(|w| {
+            w.hooks_done()
+                && !w.hooks_removed.iter().any(|a| a == agent)
+                && w.delivered
+                    .as_ref()
+                    .is_some_and(|d| d.agents.iter().any(|a| a == agent))
+        });
+        allowed && self.start_undo(Undo::Hooks(agent.to_owned()), &[agent.to_owned()])
+    }
+
+    pub fn welcome_remove_schedule(&mut self) -> bool {
+        if !self.undo_allowed() {
+            return false;
+        }
+        let allowed = self.welcome_shown().is_some_and(Welcome::nightly_done);
+        allowed && self.start_undo(Undo::Schedule, &[])
+    }
+
+    fn undo_ended(&mut self, run: u64, code: Option<i32>, stderr: String) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            self.reload_after_write();
+            return false;
+        };
+        let Some((at, what)) = w.undoing.take() else {
+            return false;
+        };
+        if at != run {
+            w.undoing = Some((at, what));
+            return false;
+        }
+        if code != Some(0) {
+            if let Undo::Restore {
+                id,
+                taken_back: true,
+            } = &what
+                && let Some(d) = w.keep.decided.iter_mut().find(|d| d.id == *id)
+            {
+                d.verdict = Verdict::Dismissed;
+                w.keep.kept = w.keep.kept.saturating_sub(1);
+                w.keep.dismissed += 1;
+            }
+            self.toast(run_error(what.ask(), code, stderr));
+            self.reload_after_write();
+            return true;
+        }
+        match what {
+            Undo::LeaveOut(folder) => w.left_out.push(folder),
+            Undo::TakeBack(id) => {
+                let next = Undo::Restore {
+                    id: id.clone(),
+                    taken_back: true,
+                };
+                self.start_undo(next, &[id]);
+            }
+            Undo::Restore { id, .. } => {
+                if let Some(at) = w.keep.decided.iter().position(|d| d.id == id) {
+                    let gone = w.keep.decided.remove(at);
+                    match gone.verdict {
+                        Verdict::Kept => w.keep.kept = w.keep.kept.saturating_sub(1),
+                        Verdict::Dismissed => w.keep.dismissed = w.keep.dismissed.saturating_sub(1),
+                    }
+                }
+                self.begin_keep();
+            }
+            Undo::Hooks(agent) => {
+                w.hooks_removed.push(agent);
+                let all = w
+                    .delivered
+                    .as_ref()
+                    .is_some_and(|d| d.agents.iter().all(|a| w.hooks_removed.contains(a)));
+                if all {
+                    w.delivered = None;
+                    w.hooks_removed.clear();
+                    self.begin_deliver();
+                }
+            }
+            Undo::Schedule => w.scheduled = None,
+        }
+        self.reload_after_write();
+        true
+    }
+
     pub fn welcome_back(&mut self) -> bool {
         let reduced = self.reduced();
         let Some(w) = self.welcome_shown() else {
             return false;
         };
-        if !w.ready() || w.installing.is_some() {
+        if !w.ready() || w.busy() {
             return false;
         }
         let Some(to) = w.step.back() else {
             return false;
         };
+        let (redraw_keep, redraw_plan, forget_skip) = (
+            to == Step::Keep && w.keep.waiting.is_none(),
+            to == Step::Deliver && matches!(w.plan, PlanState::Idle),
+            to == Step::Deliver && w.delivered.as_ref().is_some_and(|d| d.chosen.is_empty()),
+        );
         if w.step == Step::Detect {
             self.abandon_read();
         }
+        if forget_skip && let Some(w) = self.welcome_mut() {
+            w.delivered = None;
+        }
         self.move_to(to, true, reduced);
+        if redraw_keep {
+            self.begin_keep();
+        }
+        if redraw_plan {
+            self.begin_deliver();
+        }
         true
     }
 
@@ -1501,6 +1776,11 @@ impl State {
                         | Ask::Install
                         | Ask::Leave
                         | Ask::SkipDrafting
+                        | Ask::LeaveOut
+                        | Ask::UndoRule
+                        | Ask::RestoreRule
+                        | Ask::RemoveHooks
+                        | Ask::RemoveSchedule
                 ) =>
             {
                 Item::Ended {
@@ -1625,6 +1905,14 @@ impl State {
             (Ask::Schedule, Item::Ended { code, stderr }) => {
                 self.schedule_ended(m.run, code, stderr)
             }
+            (
+                Ask::LeaveOut
+                | Ask::UndoRule
+                | Ask::RestoreRule
+                | Ask::RemoveHooks
+                | Ask::RemoveSchedule,
+                Item::Ended { code, stderr },
+            ) => self.undo_ended(m.run, code, stderr),
             (Ask::Install, Item::Line(line)) => {
                 self.welcome_error(m.run, &line);
                 false
@@ -1761,7 +2049,7 @@ impl State {
         let Some(w) = self.welcome_mut() else {
             return false;
         };
-        w.keep.total = waiting.len();
+        w.keep.total = waiting.len() + w.keep.kept + w.keep.dismissed;
         w.keep.waiting = Some(waiting);
         w.keep.failed = None;
         w.appeared = true;
@@ -1787,6 +2075,29 @@ impl State {
             return false;
         }
         if code == Some(0) {
+            let before = w
+                .keep
+                .waiting
+                .as_ref()
+                .and_then(|list| list.iter().find(|r| r.id == id))
+                .map(|r| (r.title.clone(), r.rule.clone()));
+            let (title, rule) = match (how, w.keep.edit.as_ref()) {
+                (How::Edit, Some(e)) => (
+                    e.title.text.trim().to_owned(),
+                    e.rule.text.trim().to_owned(),
+                ),
+                _ => before.unwrap_or_default(),
+            };
+            w.keep.decided.push(Decided {
+                id: id.clone(),
+                title,
+                rule,
+                verdict: if how == How::Dismiss {
+                    Verdict::Dismissed
+                } else {
+                    Verdict::Kept
+                },
+            });
             if let Some(list) = w.keep.waiting.as_mut() {
                 list.retain(|r| r.id != id);
             }

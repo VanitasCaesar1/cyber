@@ -272,6 +272,11 @@ pub enum Ask {
     Preview,
     Include,
     Install,
+    LeaveOut,
+    UndoRule,
+    RestoreRule,
+    RemoveHooks,
+    RemoveSchedule,
 }
 
 impl Ask {
@@ -294,6 +299,11 @@ impl Ask {
             Ask::Preview => &["onboard", "preview"],
             Ask::Include => &["config", "remove", "exclude_roots"],
             Ask::Install => &["onboard", "install", "--to"],
+            Ask::LeaveOut => &["config", "add", "exclude_roots"],
+            Ask::UndoRule => &["lessons", "undo"],
+            Ask::RestoreRule => &["lessons", "restore"],
+            Ask::RemoveHooks => &["hooks", "uninstall", "--agent"],
+            Ask::RemoveSchedule => &["schedule", "uninstall"],
         }
     }
 
@@ -638,6 +648,11 @@ mod tests {
             Ask::Preview,
             Ask::Include,
             Ask::Install,
+            Ask::LeaveOut,
+            Ask::UndoRule,
+            Ask::RestoreRule,
+            Ask::RemoveHooks,
+            Ask::RemoveSchedule,
         ];
         let words: Vec<String> = all.iter().map(|a| a.words()).collect();
         assert_eq!(
@@ -660,6 +675,11 @@ mod tests {
                 "onboard preview",
                 "config remove exclude_roots",
                 "onboard install --to",
+                "config add exclude_roots",
+                "lessons undo",
+                "lessons restore",
+                "hooks uninstall --agent",
+                "schedule uninstall",
             ]
         );
         assert_eq!(all.iter().filter(|a| a.takes_input()).count(), 2);
