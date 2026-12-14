@@ -1,6 +1,6 @@
 # Cyber.app as a download
 
-Status: accepted, to build in 0.7.1.
+Status: replaced by [Installing and updating Cyber.app](app-install.md), which keeps this document's signing order. Notarising is done with `app/scripts/notarise.sh`, as that design describes.
 
 ## The problem
 
