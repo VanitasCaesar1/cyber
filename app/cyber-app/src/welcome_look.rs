@@ -1,8 +1,8 @@
-use rune::{El, Shape, TextStyle, canvas_with, col, el, row, text};
+use rune::{Color, El, Shape, TextStyle, canvas_with, col, el, row, text};
 
 use crate::data::Tone;
 use crate::tokens::{Tokens, faded, space};
-use crate::ui::{console, state};
+use crate::ui::{console, icons, state};
 
 pub const STAGE_W: f32 = 928.0;
 pub const WORDS_W: f32 = 372.0;
@@ -105,6 +105,8 @@ pub const NEXT_TITLE: TextStyle = TextStyle::new(14.5, 500.0).lh(20.0);
 pub const NEXT_BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(19.0);
 pub const CHIP: TextStyle = TextStyle::new(10.0, 500.0).mono().tracking(0.4).lh(12.0);
 pub const POSITION: TextStyle = TextStyle::new(10.5, 500.0).mono().tracking(0.63).lh(14.0);
+pub const STEPPER: TextStyle = TextStyle::new(11.0, 400.0).lh(14.0);
+pub const ZONE: TextStyle = TextStyle::new(12.5, 400.0).lh(16.0);
 pub const NOTE: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
 
 pub fn caps(words: &str) -> String {
@@ -199,14 +201,30 @@ pub fn tab(t: &Tokens, title: &str, on: bool) -> El {
     )
 }
 
+pub fn tab_button(t: &Tokens, key: &str, title: &str, on: bool) -> El {
+    console::focusable(
+        tab(t, title, on)
+            .key(key.to_owned())
+            .role("tab")
+            .label(title.to_owned())
+            .a11y_selected(on)
+            .hit(),
+        t,
+    )
+}
+
 pub fn head(t: &Tokens, key: &str, title: &str, aside: Option<El>) -> El {
+    head_tabs(t, key, vec![tab(t, title, true)], aside)
+}
+
+pub fn head_tabs(t: &Tokens, key: &str, tabs: Vec<El>, aside: Option<El>) -> El {
     row()
         .key(key.to_owned())
         .w_full()
         .h(HEAD_H)
         .center_y()
         .border_sides([0.0, 0.0, space::HAIRLINE, 0.0], t.edge)
-        .child(tab(t, title, true))
+        .children(tabs)
         .child(el().grow(1.0))
         .children(aside.map(|a| row().pr(TAB_PX).center_y().child(a)))
 }
@@ -327,6 +345,22 @@ pub fn fact_label(t: &Tokens, words: &str) -> El {
         .a11y_hidden()
 }
 
+pub const LOG_LABEL_W: f32 = 120.0;
+pub const STEPPER_W: f32 = 38.0;
+pub const NEXT_PX: f32 = 20.0;
+pub const NEXT_PY: f32 = 18.0;
+pub const NEXT_GAP: f32 = 4.0;
+pub const NEXT_NUM_W: f32 = 40.0;
+pub const ZONE_PX: f32 = 20.0;
+pub const HELLO_H: f32 = 236.0;
+pub const HELLO_LABEL_W: f32 = 56.0;
+pub const WORKS_TOP: f32 = 6.0;
+pub const WORKS_PX: f32 = 9.0;
+pub const WORKS_PY: f32 = 5.0;
+pub const WORKS_GAP: f32 = 7.0;
+pub const MARK_SMALL: f32 = 14.0;
+pub const MARK_SOCK: f32 = 24.0;
+pub const DONE_TILES_TOP: f32 = 4.0;
 pub const LOG_LEAD: f32 = 124.0;
 pub const STATE_MAX: f32 = 120.0;
 pub const DAY_GAP: f32 = 10.0;
@@ -404,14 +438,37 @@ pub fn outline(ink: rune::Color) -> El {
         .a11y_hidden()
 }
 
-pub fn clock(t: &Tokens, input: El) -> El {
+pub fn clock(t: &Tokens, input: El, stepper: El, zone: El) -> El {
     row()
-        .px(CLOCK_PX)
-        .pt(CLOCK_PT)
-        .pb(CLOCK_PB)
-        .center_y()
         .fill(t.frame)
         .border(space::HAIRLINE, t.edge)
-        .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
-        .child(input.w(CLOCK_W))
+        .child(
+            row()
+                .px(CLOCK_PX)
+                .pt(CLOCK_PT)
+                .pb(CLOCK_PB)
+                .center_y()
+                .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+                .child(input.w(CLOCK_W)),
+        )
+        .child(stepper)
+        .child(zone)
+}
+
+pub fn agent_mark(t: &Tokens, tool: &str, ink: Color, size: f32) -> El {
+    if let Some(svg) = icons::agent_svg(tool) {
+        return rune::icon(svg, size).color(ink).a11y_hidden();
+    }
+    let mut letters = tool.chars().filter(|c| c.is_alphanumeric());
+    let mark: String = letters
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>())
+        .into_iter()
+        .chain(letters.next().map(|c| c.to_lowercase().collect::<String>()))
+        .collect();
+    el().size(size, size)
+        .center()
+        .border(space::HAIRLINE, t.edge_strong)
+        .child(text(mark).font(TINY).color(ink).nowrap().a11y_hidden())
+        .a11y_hidden()
 }

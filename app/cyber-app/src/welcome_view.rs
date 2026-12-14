@@ -15,8 +15,8 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::{console, ty};
 use crate::welcome::{
-    CAPSULE, Check, How, KeepState, Moving, PlanState, Probe, ReadState, Rest, Step, Verdict,
-    Welcome, counting_sentence, first_line,
+    CAPSULE, Check, HelloTab, HookRow, How, KeepState, Moving, PlanState, Probe, ReadState, Rest,
+    Step, Verdict, Welcome, counting_sentence, first_line,
 };
 use crate::welcome_look as look;
 use crate::welcome_name::STILL;
@@ -41,7 +41,7 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
         return page.child(top_bar(t, None, leading, window_w >= space::WELCOME_WIDE));
     };
     let grid = Grid::of(window_w, w.step);
-    page.child(look::grid(t, w.step == Step::Hello))
+    page.child(look::grid(t, w.step.hero()))
         .child(top_bar(t, Some(w), leading, grid.wide))
         .children(
             s.person
@@ -55,7 +55,7 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
                 .grow(1.0)
                 .min_h(0.0)
                 .px(grid.side)
-                .pt(if w.step == Step::Hello {
+                .pt(if w.step.hero() {
                     look::HERO_TOP_PAD
                 } else {
                     look::TOP_PAD
@@ -87,7 +87,7 @@ impl Grid {
         };
         let inner = (window_w - 2.0 * margin).clamp(0.0, look::STAGE_W);
         let k = inner / look::STAGE_W;
-        let words = if step == Step::Hello {
+        let words = if step.hero() {
             look::HERO_WORDS_W * k
         } else {
             look::WORDS_W * k
@@ -151,7 +151,7 @@ fn top_bar(t: &Tokens, w: Option<&Welcome>, leading: f32, wide: bool) -> El {
                 .child(el().w(leading))
                 .child(brand(t, wide)),
         )
-        .children(w.filter(|w| w.step != Step::Hello).map(|w| step_bar(t, w)))
+        .children(w.filter(|w| !w.step.hero()).map(|w| step_bar(t, w)))
         .child(el().grow(1.0))
 }
 
@@ -215,6 +215,25 @@ struct Words {
     primary: &'static str,
     leave: Option<&'static str>,
     because: Option<String>,
+}
+
+const HELLO_LEDE: &str = "Cyber reads the sessions your coding agents leave on this Mac and turns what you keep correcting into rules. A second model checks each one, and every new session starts with the rules you keep. Nothing leaves this Mac until you press Start drafting.";
+const HELLO_BOLD: [&str; 2] = [
+    "what you keep correcting",
+    "every new session starts with the rules you keep",
+];
+
+fn hello_spans(t: &Tokens) -> Vec<rune::Span> {
+    HELLO_BOLD
+        .iter()
+        .filter_map(|phrase| {
+            HELLO_LEDE.find(phrase).map(|at| {
+                rune::Span::new(at, at + phrase.len())
+                    .weight(500.0)
+                    .color(t.text)
+            })
+        })
+        .collect()
 }
 
 fn earlier_words(w: &Welcome) -> Words {
@@ -281,9 +300,16 @@ fn words(w: &Welcome) -> Words {
     match w.step {
         Step::Hello => Words {
             headline: "Correct an agent once.".to_owned(),
-            sentence: "Cyber reads your coding agent sessions on this Mac and turns what you keep correcting into rules. Nothing leaves this Mac until you press Draft rules.".to_owned(),
+            sentence: HELLO_LEDE.to_owned(),
             primary: "Set up Cyber",
             leave: Some("Skip setup"),
+            because: None,
+        },
+        Step::Done => Words {
+            headline: "You\u{2019}re set.".to_owned(),
+            sentence: String::new(),
+            primary: "Open Cyber",
+            leave: None,
             because: None,
         },
         Step::Install => install_words(w),
@@ -369,8 +395,8 @@ fn draft_pending_words(w: &Welcome) -> Words {
         Some(_) => None,
     };
     Words {
-        headline: "Draft with your model.".to_owned(),
-        sentence: "Nothing is sent until you press Start drafting.".to_owned(),
+        headline: "Draft with a model.".to_owned(),
+        sentence: "Cyber sends only the turns around each correction, with keys and personal data taken out.".to_owned(),
         primary: "Start drafting",
         leave: Some("Skip drafting"),
         because,
@@ -536,17 +562,17 @@ fn schedule_words(w: &Welcome) -> Words {
         headline: if w.scheduled.is_some() {
             "Nightly run is on.".to_owned()
         } else {
-            "Run every night?".to_owned()
+            "Learn while you sleep.".to_owned()
         },
         sentence: if let Some(at) = &w.scheduled {
             format!("Set for {at}, while this Mac is awake.")
         } else if valid {
-            format!("At {}, while this Mac is awake.", w.night_time())
+            "Each night Cyber reads the day\u{2019}s sessions and drafts what\u{2019}s new. They wait in Needs you.".to_owned()
         } else {
             CLOCK_SENTENCE.to_owned()
         },
         primary: "Run nightly",
-        leave: Some("Skip schedule"),
+        leave: Some("Skip nightly"),
         because: if !valid {
             Some(CLOCK_SENTENCE.to_owned())
         } else if w.scheduling.is_some() {
@@ -580,13 +606,12 @@ fn detect_words(w: &Welcome) -> Words {
             out.because = Some("There is nothing to read.".to_owned());
         }
         Probe::Ready(d) => {
-            let found: u64 = d.agents.iter().map(|a| a.sessions).sum();
+            out.headline = format!(
+                "Found {}.",
+                onboard::plural(d.folders().len() as u64, "agent", "agents")
+            );
             if w.ticks.iter().any(|t| *t) {
-                out.sentence = format!(
-                    "Cyber found {} and {} on this Mac. Untick any to leave them out.",
-                    onboard::plural(d.agents.len() as u64, "agent", "agents"),
-                    onboard::plural(found, "session", "sessions")
-                );
+                out.sentence = "Cyber only reads them. Press an agent to leave it out.".to_owned();
                 out.because = match &w.read {
                     ReadState::Running => None,
                     ReadState::Failed(_) => Some("The read stopped. Look again.".to_owned()),
@@ -795,7 +820,7 @@ fn draft_facts(w: &Welcome) -> Vec<Fact> {
 
 fn facts_of(w: &Welcome) -> Vec<Fact> {
     match w.step {
-        Step::Hello | Step::Keep => Vec::new(),
+        Step::Hello | Step::Keep | Step::Done => Vec::new(),
         Step::Install => vec![
             typed("Writes", "~/.local/bin/cyber"),
             said("Undo", "Delete that file"),
@@ -813,8 +838,8 @@ fn facts_of(w: &Welcome) -> Vec<Fact> {
         ],
         Step::Schedule => vec![
             said("Writes", "A launchd job"),
-            said("Needs", "This Mac awake then"),
-            said("Undo", "Settings \u{203a} Schedule"),
+            said("Needs", "This Mac awake"),
+            said("Change later", "Settings \u{203a} Schedule"),
         ],
     }
 }
@@ -897,6 +922,7 @@ fn second_line(w: &Welcome) -> Option<String> {
     }
     match w.step {
         Step::Hello => Some(STILL.to_owned()),
+        Step::Done => Some("Correct once, from now on.".to_owned()),
         Step::Install => {
             if w.moved {
                 return None;
@@ -945,7 +971,7 @@ fn second_line(w: &Welcome) -> Option<String> {
                 None => None,
             }
         }
-        Step::Draft if w.draft_pending() => Some("See what goes first.".to_owned()),
+        Step::Draft if w.draft_pending() => Some("See what\u{2019}s sent first.".to_owned()),
         Step::Draft => {
             let d = &w.drafting;
             if d.failed.is_some() || d.ended() || d.drafts.is_empty() {
@@ -1013,7 +1039,7 @@ fn entries_line(n: usize) -> String {
 }
 
 fn headline(t: &Tokens, w: &Welcome, first: &str, grid: &Grid, reduced: bool) -> El {
-    let style = match (w.step == Step::Hello, grid.small) {
+    let style = match (w.step.hero(), grid.small) {
         (true, false) => look::H1,
         (true, true) => look::H1_SMALL,
         (false, false) => look::H2,
@@ -1086,22 +1112,69 @@ fn words_column(t: &Tokens, w: &Welcome, grid: &Grid, reduced: bool) -> El {
     let width = grid.words;
     let words = words(w);
     let sentence = words.sentence.clone();
+    let hello = w.step == Step::Hello;
     let mut body = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(space::L)
+        .children(hello.then(|| {
+            arriving(
+                w,
+                0,
+                reduced,
+                text(look::caps("Setup \u{b7} about three minutes"))
+                    .key("welcome/eyebrow")
+                    .font(look::LABEL)
+                    .color(t.muted)
+                    .nowrap(),
+            )
+        }))
+        .children((w.step == Step::Done).then(|| {
+            arriving(
+                w,
+                0,
+                reduced,
+                row()
+                    .key("welcome/eyebrow")
+                    .role("label")
+                    .label("Set up")
+                    .gap(space::S)
+                    .center_y()
+                    .child(look::dot(t, Tone::Ok))
+                    .child(
+                        text(look::caps("Set up"))
+                            .font(look::LABEL)
+                            .color(t.muted)
+                            .nowrap()
+                            .a11y_hidden(),
+                    ),
+            )
+        }))
         .child(headline(t, w, &words.headline, grid, reduced))
-        .child(arriving(
-            w,
-            1,
-            reduced,
-            text(sentence)
+        .children((!sentence.is_empty()).then(|| {
+            let lede = text(sentence)
                 .key("welcome/sentence")
                 .font(look::LEDE)
                 .color(t.muted)
-                .wrap(),
-        ));
+                .wrap();
+            arriving(
+                w,
+                1,
+                reduced,
+                if hello {
+                    lede.spans(hello_spans(t))
+                } else {
+                    lede
+                },
+            )
+        }));
+    if hello {
+        body = body.child(arriving(w, 2, reduced, works_with(t)));
+    }
+    if w.step == Step::Done {
+        body = body.child(done_tiles(t, w));
+    }
     if let Some(note) = consent(w) {
         body = body.child(
             row()
@@ -1131,6 +1204,109 @@ fn words_column(t: &Tokens, w: &Welcome, grid: &Grid, reduced: bool) -> El {
         body,
         reduced,
     ))
+}
+
+const WORKS_WITH: [(&str, &str); 4] = [
+    ("claude-code", "Claude Code"),
+    ("codex", "Codex"),
+    ("cursor", "Cursor"),
+    ("opencode", "OpenCode"),
+];
+
+fn works_with(t: &Tokens) -> El {
+    let mut chips = row()
+        .key("welcome/works-with")
+        .role("group")
+        .label("Works with Claude Code, Codex, Cursor and OpenCode")
+        .w_full()
+        .gap(space::S)
+        .mt(look::WORKS_TOP);
+    for (tool, name) in WORKS_WITH {
+        chips = chips.child(
+            row()
+                .key(format!("welcome/works-with/{tool}"))
+                .px(look::WORKS_PX)
+                .py(look::WORKS_PY)
+                .gap(look::WORKS_GAP)
+                .center_y()
+                .fill(t.frame)
+                .border(space::HAIRLINE, t.edge)
+                .child(look::agent_mark(t, tool, t.text, look::MARK_SMALL))
+                .child(
+                    text(name.to_owned())
+                        .font(look::NOTE)
+                        .color(t.muted)
+                        .nowrap()
+                        .a11y_hidden(),
+                ),
+        );
+    }
+    chips
+}
+
+fn done_tile(t: &Tokens, key: &str, value: String, caption: &str, small: bool, last: bool) -> El {
+    col()
+        .key(format!("welcome/done/{key}"))
+        .role("group")
+        .label(format!("{value} {caption}"))
+        .grow(1.0)
+        .min_w(0.0)
+        .px(look::TILE_PX)
+        .pt(look::TILE_TOP)
+        .pb(look::TILE_BOTTOM)
+        .gap(space::S)
+        .fill(t.frame)
+        .border_sides(
+            [0.0, if last { 0.0 } else { space::HAIRLINE }, 0.0, 0.0],
+            t.edge,
+        )
+        .child(
+            text(value)
+                .font(if small { look::TILE_SMALL } else { look::TILE })
+                .color(t.text)
+                .nowrap()
+                .a11y_hidden(),
+        )
+        .child(
+            text(caption.to_owned())
+                .font(look::NOTE)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        )
+}
+
+fn done_tiles(t: &Tokens, w: &Welcome) -> El {
+    let kept = w.keep.kept;
+    let hooked = w.delivered.as_ref().map_or(0, |d| d.chosen.len());
+    let night = w.scheduled.clone().unwrap_or_else(|| "Off".to_owned());
+    row()
+        .key("welcome/done/tiles")
+        .w_full()
+        .mt(look::DONE_TILES_TOP)
+        .border(space::HAIRLINE, t.edge)
+        .padding(space::HAIRLINE)
+        .child(done_tile(
+            t,
+            "rules",
+            onboard::number(kept as u64),
+            if kept == 1 { "rule kept" } else { "rules kept" },
+            false,
+            false,
+        ))
+        .child(done_tile(
+            t,
+            "hooks",
+            onboard::number(hooked as u64),
+            if hooked == 1 {
+                "agent hooked"
+            } else {
+                "agents hooked"
+            },
+            false,
+            false,
+        ))
+        .child(done_tile(t, "nightly", night, "nightly", true, true))
 }
 
 fn foot(t: &Tokens, w: &Welcome, words: &Words, side: f32, reduced: bool) -> El {
@@ -1200,13 +1376,23 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, side: f32, reduced: bool) -> El 
             )
             .child(console::square_keycap(t.faint, t.edge, "esc"))
     });
-    let resume = text("Quit any time. Cyber picks up here.".to_owned())
-        .key("welcome/resume")
-        .font(look::NOTE)
-        .color(t.faint)
-        .wrap()
-        .min_w(0.0);
-    let resume = if back.is_some() {
+    let hint = w.step == Step::Keep && w.keep.current().is_some();
+    let resume = text(
+        if hint {
+            "\u{2190} \u{2192} to move \u{b7} \u{232b} dismiss \u{b7} E edit"
+        } else {
+            "Quit any time. Cyber picks up here."
+        }
+        .to_owned(),
+    )
+    .key("welcome/resume")
+    .font(look::NOTE)
+    .color(t.faint)
+    .wrap()
+    .min_w(0.0);
+    let resume = if w.step == Step::Done {
+        row().grow(1.0).min_w(0.0)
+    } else if back.is_some() {
         row()
             .grow(1.0)
             .min_w(0.0)
@@ -1233,12 +1419,19 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, side: f32, reduced: bool) -> El 
                 .gap(space::M)
                 .center_y()
                 .children(leave.map(|l| arriving(w, 2, reduced, l)))
+                .children(rest_action(t, w).map(|l| arriving(w, 2, reduced, l)))
+                .children(docs_action(t, w).map(|l| arriving(w, 2, reduced, l)))
                 .child(arriving(w, 2, reduced, primary)),
         )
 }
 
 fn head_aside(t: &Tokens, words: &str, tone: Option<Tone>) -> El {
-    look::tiny(t, words, tone)
+    row()
+        .key("welcome/evidence-aside")
+        .role("label")
+        .label(words.to_owned())
+        .center_y()
+        .child(look::tiny(t, words, tone))
 }
 
 fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
@@ -1252,7 +1445,7 @@ fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
         return ("Rules decided", None);
     }
     match w.step {
-        Step::Hello => ("An example", Some(head_aside(t, "Times said", None))),
+        Step::Hello => ("What you said", Some(head_aside(t, "An example", None))),
         Step::Install => (
             "Engine",
             w.engine.as_ref().map(|_| match &w.check {
@@ -1275,15 +1468,74 @@ fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
                 .as_ref()
                 .map(|e| head_aside(t, &onboard::plural(e.calls as u64, "call", "calls"), None)),
         ),
-        Step::Draft => (
-            "Drafts",
-            w.estimate
-                .as_ref()
-                .map(|e| head_aside(t, &onboard::plural(e.calls as u64, "call", "calls"), None)),
-        ),
+        Step::Draft => ("Drafts", draft_aside(t, w)),
         Step::Keep => ("Rules", None),
         Step::Deliver => ("Hooks", Some(head_aside(t, "Files", None))),
         Step::Schedule => ("Nightly run", None),
+        Step::Done => ("Next", None),
+    }
+}
+
+fn draft_aside(t: &Tokens, w: &Welcome) -> Option<El> {
+    let e = w.estimate.as_ref()?;
+    let total = e.calls;
+    let words = if w.showing_sent() {
+        onboard::plural(total as u64, "call", "calls")
+    } else if let Some(end) = &w.drafting.end {
+        onboard::plural(end.calls, "call", "calls")
+    } else if w.draft_run.is_some() || !w.drafting.drafts.is_empty() {
+        let at = (w.drafting.calls_done() + 1).min(total.max(1));
+        format!("Call {at} of {total}")
+    } else {
+        onboard::plural(total as u64, "call", "calls")
+    };
+    Some(head_aside(t, &words, None))
+}
+
+fn tab_set(t: &Tokens, w: &Welcome) -> Option<Vec<El>> {
+    if w.earlier() {
+        return None;
+    }
+    match w.step {
+        Step::Hello => {
+            let at = w.hello_tab;
+            Some(vec![
+                look::tab_button(
+                    t,
+                    "welcome/hello/tab/said",
+                    "What you said",
+                    at == HelloTab::Said,
+                )
+                .on_press(|s: &mut State| {
+                    s.welcome_hello_tab(HelloTab::Said);
+                }),
+                look::tab_button(
+                    t,
+                    "welcome/hello/tab/rule",
+                    "The rule",
+                    at == HelloTab::Rule,
+                )
+                .on_press(|s: &mut State| {
+                    s.welcome_hello_tab(HelloTab::Rule);
+                }),
+            ])
+        }
+        Step::Draft if w.draft_tabs() => {
+            let sent = w.showing_sent();
+            Some(vec![
+                look::tab_button(t, "welcome/draft/tab/sent", "What\u{2019}s sent", sent).on_press(
+                    |s: &mut State| {
+                        s.welcome_draft_tab(true);
+                    },
+                ),
+                look::tab_button(t, "welcome/draft/tab/drafting", "Drafting", !sent).on_press(
+                    |s: &mut State| {
+                        s.welcome_draft_tab(false);
+                    },
+                ),
+            ])
+        }
+        _ => None,
     }
 }
 
@@ -1295,6 +1547,7 @@ fn bare(w: &Welcome) -> bool {
             Step::Keep => !w.keep_done(),
             Step::Deliver => matches!(&w.plan, PlanState::Ready(a) if !a.is_empty()),
             Step::Schedule => true,
+            Step::Done => true,
             _ => false,
         }
 }
@@ -1312,12 +1565,13 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
         _ if w.earlier() => earlier_evidence(t),
         Step::Detect if w.agents_done() => agents_done_evidence(t, w),
         Step::Keep if w.keep_done() => keep_done_evidence(t, w),
-        Step::Hello => hello_evidence(t, reduced),
+        Step::Hello => hello_evidence(t, w, reduced),
         Step::Install => install_evidence(t, s, w),
         Step::Detect => detect_evidence(t, w),
         Step::Index => index_evidence(t, s, w, reduced),
-        Step::Draft if w.draft_pending() => sent_evidence(t, w),
+        Step::Draft if w.showing_sent() => sent_evidence(t, w),
         Step::Draft => draft_evidence(t, w, reduced),
+        Step::Done => done_evidence(t, w),
         Step::Keep => keep_evidence(t, w, reduced),
         Step::Deliver => deliver_evidence(t, s, w, reduced),
         Step::Schedule => schedule_evidence(t, s, w),
@@ -1351,7 +1605,10 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             .w_full()
             .min_w(0.0)
             .min_h(0.0)
-            .child(panel_head_row(t, "welcome/evidence-head", title, aside))
+            .child(match tab_set(t, w) {
+                Some(tabs) => look::head_tabs(t, "welcome/evidence-head", tabs, aside),
+                None => panel_head_row(t, "welcome/evidence-head", title, aside),
+            })
             .child(scroll)
     } else {
         col()
@@ -1365,55 +1622,127 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
         .key("welcome/evidence-column")
         .grow(1.0)
         .h_full()
+        .pt(if w.step.hero() {
+            look::LABEL.line_height + space::L
+        } else {
+            0.0
+        })
         .min_w(0.0)
         .min_h(0.0)
         .child(panel)
 }
 
-fn example(id: u64, text: &str, count: u64, agents: &[&str]) -> Quote {
-    Quote {
-        id,
-        quote: text.to_owned(),
-        count,
-        last: None,
-        agents: agents.iter().map(|a| (*a).to_owned()).collect(),
-    }
+const EXAMPLE_SAID: [(&str, &str); 3] = [
+    (
+        "claude code \u{b7} acme/api \u{b7} 9 Dec",
+        "no, use pnpm here, never npm",
+    ),
+    (
+        "codex \u{b7} acme/web \u{b7} 5 Dec",
+        "never npm in this repo, pnpm",
+    ),
+    (
+        "claude code \u{b7} acme/api \u{b7} 2 Dec",
+        "pnpm please, again",
+    ),
+];
+
+fn hello_rule_lines(t: &Tokens, list: El) -> El {
+    let mut list = list;
+    let line = |key: &str, label: &str, value: El, bright: bool| {
+        row()
+            .key(format!("welcome/hello/rule/{key}"))
+            .role("group")
+            .w_full()
+            .gap(space::M)
+            .child(
+                text(label.to_owned())
+                    .font(look::OUT)
+                    .color(if bright { t.text } else { t.faint })
+                    .nowrap()
+                    .w(look::HELLO_LABEL_W)
+                    .a11y_hidden(),
+            )
+            .child(value)
+    };
+    list = list
+        .child(line(
+            "rule",
+            "rule",
+            text("Use pnpm, never npm.".to_owned())
+                .font(look::OUT)
+                .color(t.text)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+            true,
+        ))
+        .child(line(
+            "from",
+            "from",
+            text("3 corrections in 2 agents".to_owned())
+                .font(look::OUT)
+                .color(t.muted)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+            false,
+        ))
+        .child(line(
+            "check",
+            "check",
+            row()
+                .gap(space::S)
+                .center_y()
+                .child(look::dot(t, Tone::Ok))
+                .child(
+                    text("confirmed by a second model".to_owned())
+                        .font(look::OUT)
+                        .color(t.muted)
+                        .wrap(),
+                ),
+            false,
+        ));
+    list
 }
 
-fn hello_evidence(t: &Tokens, reduced: bool) -> El {
-    let rows = [
-        example(1, "use pnpm here, never npm", 9, &["Claude Code", "Codex"]),
-        example(2, "run the migrations first", 7, &["Claude Code"]),
-        example(3, "don't push to main", 5, &["Codex"]),
-    ];
+fn hello_evidence(t: &Tokens, w: &Welcome, _reduced: bool) -> El {
     let mut list = look::out(t)
         .key("welcome/hello/example")
         .role("group")
         .label("An example of what Cyber finds")
+        .min_h(look::HELLO_H)
         .gap(space::TIGHT);
-    for (i, q) in rows.iter().enumerate() {
-        list = list.child(
-            quote_row(t, q, 9, i + 1 < rows.len(), reduced)
-                .key(format!("welcome/hello/quote/{}", q.id)),
-        );
+    match w.hello_tab {
+        HelloTab::Said => {
+            for (i, (meta, quote)) in EXAMPLE_SAID.iter().enumerate() {
+                list = list
+                    .child(
+                        text((*meta).to_owned())
+                            .key(format!("welcome/hello/quote/{i}/meta"))
+                            .font(look::OUT)
+                            .color(t.faint)
+                            .wrap(),
+                    )
+                    .child(
+                        text(format!("\u{201c}{quote}\u{201d}"))
+                            .key(format!("welcome/hello/quote/{i}"))
+                            .font(look::OUT)
+                            .color(t.text)
+                            .wrap()
+                            .pl(space::M),
+                    );
+            }
+            list = hello_rule_lines(t, list.child(el().h(space::M)));
+        }
+        HelloTab::Rule => {
+            list = hello_rule_lines(t, list);
+        }
     }
-    col()
-        .w_full()
-        .child(list)
-        .child(look::caption(t, "An example, in made-up words."))
-}
-
-fn fact(t: &Tokens, key: &str, label: &str, value: El) -> El {
-    row()
-        .key(key.to_owned())
-        .role("group")
-        .label(label.to_owned())
-        .w_full()
-        .min_h(space::ROW_COMPACT)
-        .gap(space::L)
-        .center_y()
-        .child(look::fact_label(t, label).w(space::FACT_LABEL))
-        .child(value)
+    col().w_full().child(list).child(look::caption(
+        t,
+        "Made-up words. Your own appear on the next steps.",
+    ))
 }
 
 fn tilde(path: &std::path::Path, user: Option<&std::path::Path>) -> String {
@@ -1423,9 +1752,36 @@ fn tilde(path: &std::path::Path, user: Option<&std::path::Path>) -> String {
     }
 }
 
+fn log_row(t: &Tokens, key: &str, tone: Option<Tone>, label: &str, value: El) -> El {
+    row()
+        .key(key.to_owned())
+        .role("group")
+        .label(label.to_owned())
+        .w_full()
+        .gap(space::M)
+        .child(
+            row()
+                .w(look::LOG_LABEL_W)
+                .gap(space::S)
+                .center_y()
+                .child(match tone {
+                    Some(tone) => look::dot(t, tone),
+                    None => look::dot_off(t),
+                })
+                .child(
+                    text(label.to_owned())
+                        .font(look::OUT)
+                        .color(t.faint)
+                        .nowrap()
+                        .a11y_hidden(),
+                ),
+        )
+        .child(value)
+}
+
 fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
     let user = s.dirs.user_home.as_deref();
-    let mut out = col().w_full().gap(space::M);
+    let mut out = col().w_full().gap(space::TIGHT);
     let shown = match &w.engine {
         Some(e) => Some((tilde(&e.path, user), e.version.clone())),
         None if w.offers_install() => w
@@ -1449,45 +1805,74 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             );
         }
         Some((path, version)) => {
+            let ready = w.check == Check::Fine;
             out = out
-                .child(fact(
+                .child(log_row(
                     t,
                     "welcome/engine/path",
+                    ready.then_some(Tone::Ok),
                     "Where",
                     text(path.clone())
-                        .font(ty::MONO)
+                        .font(look::OUT)
                         .color(t.text)
+                        .wrap()
+                        .wrap_anywhere()
                         .grow(1.0)
+                        .min_w(0.0)
                         .a11y_hidden(),
                 ))
                 .children((w.check == Check::Fine || version.is_some()).then(|| {
-                    fact(
+                    let (tone, note) = match &w.check {
+                        Check::TooOld => (Some(Tone::Warn), Some("older than this app can use")),
+                        Check::Fine => (Some(Tone::Ok), None),
+                        Check::Broken(_) => (None, None),
+                    };
+                    log_row(
                         t,
                         "welcome/engine/version",
+                        tone,
                         "Version",
-                        text(version.unwrap_or_else(|| "Checking".to_owned()))
-                            .font(ty::BODY_NUMBER)
-                            .color(t.text)
-                            .a11y_hidden(),
+                        row()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(space::M)
+                            .child(
+                                text(version.unwrap_or_else(|| "Checking".to_owned()))
+                                    .font(look::OUT)
+                                    .color(t.text)
+                                    .nowrap()
+                                    .a11y_hidden(),
+                            )
+                            .children(note.map(|n| {
+                                text(n.to_owned())
+                                    .font(look::OUT)
+                                    .color(t.muted)
+                                    .wrap()
+                                    .a11y_hidden()
+                            })),
                     )
                 }));
             if w.check == Check::Fine && !w.path_on_shell && path.starts_with("~/.local/bin") {
                 let line = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
                 let copy = line.clone();
-                out = out.child(fact(
+                out = out.child(log_row(
                     t,
                     "welcome/engine/path-line",
+                    Some(Tone::Warn),
                     "On your PATH",
                     row()
                         .grow(1.0)
+                        .min_w(0.0)
                         .gap(space::S)
                         .center_y()
                         .child(
                             text(line)
-                                .font(ty::MONO)
+                                .font(look::OUT)
                                 .color(t.text)
                                 .grow(1.0)
+                                .min_w(0.0)
                                 .wrap()
+                                .wrap_anywhere()
                                 .a11y_hidden(),
                         )
                         .child(
@@ -1500,6 +1885,7 @@ fn install_evidence(t: &Tokens, s: &State, w: &Welcome) -> El {
             }
         }
     }
+    let out = col().w_full().gap(space::M).child(out);
     match &w.check {
         Check::Fine => out,
         Check::TooOld => out
@@ -1584,7 +1970,7 @@ fn tick_box(t: &Tokens, on: bool) -> El {
     if on {
         b.fill(t.text)
             .border(look::RULE, t.text)
-            .child(icons::icon(Icon::Done, t.bright_ink, space::MARK).a11y_hidden())
+            .child(icons::tick_glyph(t.bright_ink, look::BOX - 3.0))
     } else {
         b.border(look::RULE, t.edge_strong)
     }
@@ -1719,7 +2105,7 @@ fn detect_evidence(t: &Tokens, w: &Welcome) -> El {
                         ],
                         t.edge,
                     )
-                    .child(tick_box(t, on))
+                    .child(look::agent_mark(t, &agent.tool, ink, look::MARK_SOCK))
                     .child(
                         col()
                             .grow(1.0)
@@ -1790,53 +2176,6 @@ fn appear(e: El, reduced: bool) -> El {
         tween(motion::APPEAR.fade, QUOTE_FADE_IN),
         tween(motion::APPEAR.fade, QUOTE_FADE_OUT),
     )
-}
-
-fn quote_row(t: &Tokens, q: &Quote, most: u64, line: bool, reduced: bool) -> El {
-    let last = q
-        .last
-        .map(|d| format!(" · last on {}", onboard::day(d)))
-        .unwrap_or_default();
-    let meta = format!("{}{last}", onboard::list(&q.agents));
-    let r = row()
-        .key(format!("welcome/quote/{}", q.id))
-        .role("group")
-        .label(format!(
-            "“{}”, {}",
-            q.quote,
-            onboard::plural(q.count, "time", "times")
-        ))
-        .w_full()
-        .gap(space::M)
-        .py(space::S)
-        .center_y()
-        .border_sides(
-            [0.0, 0.0, if line { space::HAIRLINE } else { 0.0 }, 0.0],
-            t.edge,
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(space::TIGHT)
-                .child(
-                    text(format!("“{}”", q.quote))
-                        .font(look::OUT)
-                        .color(t.text)
-                        .wrap()
-                        .a11y_hidden(),
-                )
-                .child(
-                    text(meta)
-                        .font(look::OUT_SMALL)
-                        .color(t.faint)
-                        .wrap()
-                        .a11y_hidden(),
-                ),
-        )
-        .child(mini_count(t, q.count, most))
-        .child(count_number(t, q.count));
-    appear(r, reduced)
 }
 
 fn mini_count(t: &Tokens, count: u64, most: u64) -> El {
@@ -2539,6 +2878,9 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     let k = &w.keep;
     let place = format!("{} of {}", k.place(), k.total.max(k.place()));
     let busy = k.deciding.is_some() || k.rest.is_some();
+    let len = k.waiting.as_ref().map_or(0, Vec::len);
+    let can_prev = k.movable() && k.shown() > 0;
+    let can_next = k.movable() && k.shown() + 1 < len;
     let key = format!("welcome/keep/{}", r.id);
     let already = r
         .already_in_files()
@@ -2638,13 +2980,41 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
         .center_y()
         .border_sides([space::HAIRLINE, 0.0, 0.0, 0.0], t.edge)
         .child(
-            text(place.clone())
-                .key("welcome/keep/position")
-                .font(look::POSITION)
-                .color(t.faint)
-                .nowrap()
-                .role("status")
-                .label(format!("Rule {place}")),
+            row()
+                .key("welcome/keep/pager")
+                .gap(space::S)
+                .center_y()
+                .child(
+                    btn(t, "welcome/keep/prev", "\u{2039}", Tier::Quiet)
+                        .compact()
+                        .flush()
+                        .enabled(can_prev)
+                        .build()
+                        .label("Previous draft")
+                        .on_press(|s: &mut State| {
+                            s.welcome_move(-1);
+                        }),
+                )
+                .child(
+                    text(place.clone())
+                        .key("welcome/keep/position")
+                        .font(look::POSITION)
+                        .color(t.faint)
+                        .nowrap()
+                        .role("status")
+                        .label(format!("Rule {place}")),
+                )
+                .child(
+                    btn(t, "welcome/keep/next", "\u{203a}", Tier::Quiet)
+                        .compact()
+                        .flush()
+                        .enabled(can_next)
+                        .build()
+                        .label("Next draft")
+                        .on_press(|s: &mut State| {
+                            s.welcome_move(1);
+                        }),
+                ),
         )
         .child(el().grow(1.0))
         .child(edit)
@@ -2834,7 +3204,7 @@ fn keep_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
     let Some(waiting) = &k.waiting else {
         return el();
     };
-    let Some(current) = waiting.first() else {
+    let Some(current) = k.current() else {
         let words = keep_words(w);
         return col().w_full().gap(space::L).child(state::block(
             t,
@@ -2852,8 +3222,7 @@ fn keep_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
         .w_full()
         .gap(space::S)
         .child(rule_card(t, w, current, reduced))
-        .child(queue_chips(t, waiting))
-        .children(rest_action(t, w))
+        .child(queue_chips(t, waiting, k.shown()))
 }
 
 const CHIPS_SHOWN: usize = 4;
@@ -2886,7 +3255,7 @@ fn queue_chip(t: &Tokens, key: String, title: &str, current: bool) -> El {
         )
 }
 
-fn queue_chips(t: &Tokens, waiting: &[Waiting]) -> El {
+fn queue_chips(t: &Tokens, waiting: &[Waiting], at: usize) -> El {
     let names: Vec<String> = waiting.iter().map(|r| r.title.clone()).collect();
     let mut chips = row()
         .key("welcome/keep/queue")
@@ -2895,17 +3264,18 @@ fn queue_chips(t: &Tokens, waiting: &[Waiting]) -> El {
         .w_full()
         .gap(space::S)
         .center_y();
-    for (n, r) in waiting.iter().take(CHIPS_SHOWN).enumerate() {
+    let from = (at + 1).saturating_sub(CHIPS_SHOWN);
+    for (n, r) in waiting.iter().enumerate().skip(from).take(CHIPS_SHOWN) {
         chips = chips.child(queue_chip(
             t,
             format!("welcome/keep/queue/{}", r.id),
             &r.title,
-            n == 0,
+            n == at,
         ));
     }
-    if waiting.len() > CHIPS_SHOWN {
+    if waiting.len() > from + CHIPS_SHOWN {
         chips = chips.child(
-            text(format!("+{}", waiting.len() - CHIPS_SHOWN))
+            text(format!("+{}", waiting.len() - from - CHIPS_SHOWN))
                 .key("welcome/keep/queue/more")
                 .font(ty::BODY_NUMBER)
                 .color(t.muted)
@@ -2918,22 +3288,35 @@ fn queue_chips(t: &Tokens, waiting: &[Waiting]) -> El {
 fn rest_action(t: &Tokens, w: &Welcome) -> Option<El> {
     let k = &w.keep;
     let n = k.waiting.as_ref().map_or(0, Vec::len);
-    (n >= 2 && k.rest.is_none()).then(|| {
-        row().w_full().child(
-            btn(
-                t,
-                "welcome/keep/rest",
-                format!("Keep the other {n}"),
-                Tier::Quiet,
-            )
-            .flush()
-            .enabled(w.rest_offered())
-            .writes()
-            .build()
-            .on_press(|s: &mut State| {
-                s.welcome_keep_rest();
-            }),
+    (w.step == Step::Keep && n >= 2 && k.rest.is_none()).then(|| {
+        btn(
+            t,
+            "welcome/keep/rest",
+            format!("Keep all {n}"),
+            Tier::Secondary,
         )
+        .outlined()
+        .console()
+        .enabled(w.rest_offered())
+        .writes()
+        .build()
+        .w(look::LEAVE_W)
+        .on_press(|s: &mut State| {
+            s.welcome_keep_rest();
+        })
+    })
+}
+
+fn docs_action(t: &Tokens, w: &Welcome) -> Option<El> {
+    (w.step == Step::Done).then(|| {
+        btn(t, "welcome/docs", "Read the docs", Tier::Secondary)
+            .outlined()
+            .console()
+            .build()
+            .w(look::LEAVE_W)
+            .on_press(|s: &mut State| {
+                s.welcome_read_docs();
+            })
     })
 }
 
@@ -3146,40 +3529,37 @@ struct HookLine {
     tone: Option<Tone>,
 }
 
-fn hook_lines(s: &State, w: &Welcome, i: usize, a: &AgentPlan) -> Vec<HookLine> {
+fn hook_line(s: &State, w: &Welcome, i: usize, a: &AgentPlan, f: &onboard::HookFile) -> HookLine {
     let on = w.agent_ticks.get(i).copied().unwrap_or(false);
     let done = w.delivered.as_ref();
     let removed = w.hooks_removed.contains(&a.agent);
-    let mut lines = Vec::new();
-    for f in &a.files {
-        let (word, tone) = match done {
-            _ if !on => ("Left out", None),
-            Some(_) if removed => ("Removed", None),
-            Some(d) if d.written.contains(&f.path) => ("Written", Some(Tone::Ok)),
-            Some(_) => ("Unchanged", None),
-            None => match change_word(&f.change) {
-                "Replaced" => ("Replaced", Some(Tone::Warn)),
-                word => (word, None),
-            },
-        };
-        lines.push(HookLine {
-            path: shorten(s, &f.path),
-            word,
-            tone,
-        });
+    let (word, tone) = match done {
+        _ if !on => ("Left out", None),
+        Some(_) if removed => ("Removed", None),
+        Some(d) if d.written.contains(&f.path) => ("Written", Some(Tone::Ok)),
+        Some(_) => ("Unchanged", None),
+        None => match change_word(&f.change) {
+            "Replaced" => ("Replaced", Some(Tone::Warn)),
+            word => (word, None),
+        },
+    };
+    HookLine {
+        path: shorten(s, &f.path),
+        word,
+        tone,
     }
-    for r in &a.removes {
-        lines.push(HookLine {
-            path: shorten(s, r),
-            word: if done.is_some() {
-                "Taken out"
-            } else {
-                "Comes out"
-            },
-            tone: Some(Tone::Warn),
-        });
+}
+
+fn out_line(s: &State, w: &Welcome, path: &str) -> HookLine {
+    HookLine {
+        path: shorten(s, path),
+        word: if w.delivered.is_some() {
+            "Taken out"
+        } else {
+            "Comes out"
+        },
+        tone: Some(Tone::Warn),
     }
-    lines
 }
 
 fn hook_cells(t: &Tokens, on: bool, lines: &[HookLine]) -> El {
@@ -3257,32 +3637,74 @@ fn entries_count_words(n: usize) -> String {
     }
 }
 
-fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: bool) -> El {
+fn hook_label(a: &AgentPlan, hr: HookRow) -> String {
+    match hr {
+        HookRow::File(_, n) => match a.files[n].profile.as_deref() {
+            Some(p) => format!("{}, {p}", a.name),
+            None => a.name.clone(),
+        },
+        _ => a.name.clone(),
+    }
+}
+
+fn hook_row(
+    t: &Tokens,
+    s: &State,
+    w: &Welcome,
+    flat: usize,
+    hr: HookRow,
+    (first, last): (bool, bool),
+) -> El {
+    let PlanState::Ready(agents) = &w.plan else {
+        return el();
+    };
+    let i = hr.agent();
+    let a = &agents[i];
     let on = w.agent_ticks.get(i).copied().unwrap_or(false);
     let done = w.delivered.is_some();
     let sessions = onboard::plural(a.sessions, "session", "sessions");
-    let lines = hook_lines(s, w, i, a);
+    let name = hook_label(a, hr);
+    let lines: Vec<HookLine> = match hr {
+        HookRow::File(_, n) => vec![hook_line(s, w, i, a, &a.files[n])],
+        HookRow::Out(_, n) => vec![out_line(s, w, &a.removes[n])],
+        HookRow::Bare(_) => Vec::new(),
+    };
+    let ink = if on { t.text } else { t.faint };
     let cells = row()
         .w_full()
         .gap(space::M)
         .child(tick_box(t, on))
         .child(
-            text(a.name.clone())
-                .font(look::FACT)
-                .color(if on { t.text } else { t.faint })
-                .wrap()
+            row()
                 .w(space::WELCOME_AGENT_W)
-                .a11y_hidden(),
+                .gap(look::WORKS_GAP)
+                .child(look::agent_mark(t, &a.agent, ink, look::MARK_SMALL))
+                .child(
+                    text(name.clone())
+                        .font(look::FACT)
+                        .color(ink)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .a11y_hidden(),
+                ),
         )
         .child(hook_cells(t, on, &lines));
+    let open = w.entries_open.get(flat).copied().unwrap_or(false);
+    let entries = match hr {
+        HookRow::File(_, n) => a.files[n].added() + a.files[n].taken(),
+        _ => 0,
+    };
+    let link = !done && entries > 0;
     let mut main = col()
-        .key(format!("welcome/hooks/{i}"))
+        .key(format!("welcome/hooks/{flat}"))
         .role("checkbox")
-        .label(format!("{}, {sessions}", a.name))
+        .label(format!("{name}, {sessions}"))
         .checked(on)
         .w_full()
         .px(look::TABLE_PX)
-        .py(look::TABLE_PY)
+        .pt(look::TABLE_PY - space::TIGHT)
+        .pb(if link { 0.0 } else { look::TABLE_PY })
         .child(cells);
     if !done {
         main = main
@@ -3292,10 +3714,8 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
                 s.welcome_toggle_agent(i);
             });
     }
-    let open = w.entries_open.get(i).copied().unwrap_or(false);
-    let entries = a.entries();
     let mut out = col()
-        .key(format!("welcome/hooks/{i}/row"))
+        .key(format!("welcome/hooks/{flat}/row"))
         .w_full()
         .border_sides(
             [0.0, 0.0, if last { 0.0 } else { space::HAIRLINE }, 0.0],
@@ -3308,7 +3728,7 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
         let idle = w.undoing.is_none();
         let running = matches!(&w.undoing, Some((_, crate::welcome::Undo::Hooks(x))) if *x == id);
         let chosen = w.delivered.as_ref().is_some_and(|d| d.agents.contains(&id));
-        (chosen && !w.hooks_removed.contains(&id)).then(|| {
+        (first && chosen && !w.hooks_removed.contains(&id)).then(|| {
             undo_button(
                 t,
                 format!("welcome/hooked/{id}/remove"),
@@ -3328,15 +3748,26 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
         } else {
             entries_count_words(entries)
         };
-        Some(
-            btn(t, format!("welcome/hooks/{i}/entries"), label, Tier::Quiet)
-                .compact()
-                .flush()
-                .build()
+        let words = look::caps(&label);
+        Some(console::quick(console::focusable(
+            row()
+                .key(format!("welcome/hooks/{flat}/entries"))
+                .role("button")
+                .label(label)
+                .hit()
+                .py(space::TIGHT)
+                .child(
+                    text(words)
+                        .font(look::TINY)
+                        .color(t.faint)
+                        .nowrap()
+                        .a11y_hidden(),
+                )
                 .on_press(move |s: &mut State| {
-                    s.welcome_toggle_entries(i);
+                    s.welcome_toggle_entries(flat);
                 }),
-        )
+            t,
+        )))
     } else {
         None
     };
@@ -3346,44 +3777,43 @@ fn agent_row(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan, last: 
                 .w_full()
                 .pl(indent)
                 .pr(space::L)
-                .pb(space::S)
+                .pb(if link { space::XS } else { space::S })
                 .child(action),
         );
     }
-    if open && !done {
+    if let (true, HookRow::File(_, n)) = (open && !done, hr) {
+        let f = &a.files[n];
         let mut shown = col()
-            .key(format!("welcome/hooks/{i}/files"))
+            .key(format!("welcome/hooks/{flat}/files"))
             .w_full()
             .pl(indent)
             .pr(space::L)
             .pb(space::M)
             .gap(space::S);
-        for (n, f) in a.files.iter().enumerate() {
-            if let Some(lines) = &f.lines {
-                shown = shown.child(entries_block(
-                    t,
-                    s,
-                    format!("welcome/hooks/{i}/file/{n}/adds"),
-                    "Adds or replaces",
-                    lines,
-                ));
-            }
-            if let Some(gone) = &f.removes {
-                shown = shown.child(entries_block(
-                    t,
-                    s,
-                    format!("welcome/hooks/{i}/file/{n}/takes"),
-                    "Takes out",
-                    gone,
-                ));
-            }
+        if let Some(lines) = &f.lines {
+            shown = shown.child(entries_block(
+                t,
+                s,
+                format!("welcome/hooks/{flat}/adds"),
+                "Adds or replaces",
+                lines,
+            ));
+        }
+        if let Some(gone) = &f.removes {
+            shown = shown.child(entries_block(
+                t,
+                s,
+                format!("welcome/hooks/{flat}/takes"),
+                "Takes out",
+                gone,
+            ));
         }
         out = out.child(shown);
     }
     out
 }
 
-fn hooks_table(t: &Tokens, s: &State, w: &Welcome, agents: &[AgentPlan]) -> El {
+fn hooks_table(t: &Tokens, s: &State, w: &Welcome) -> El {
     let mut table = look::panel(t)
         .key("welcome/hooks")
         .role("group")
@@ -3400,13 +3830,19 @@ fn hooks_table(t: &Tokens, s: &State, w: &Welcome, agents: &[AgentPlan]) -> El {
             tone: Some(Tone::Warn),
         })
         .collect();
-    let last_agent = if gone.is_empty() {
-        agents.len()
-    } else {
-        usize::MAX
-    };
-    for (i, a) in agents.iter().enumerate() {
-        table = table.child(agent_row(t, s, w, i, a, i + 1 == last_agent));
+    let rows = w.hook_rows();
+    let count = rows.len();
+    let mut seen: Vec<usize> = Vec::new();
+    for (flat, hr) in rows.into_iter().enumerate() {
+        let i = hr.agent();
+        let first = !seen.contains(&i);
+        seen.push(i);
+        let last = if gone.is_empty() {
+            flat + 1 == count
+        } else {
+            false
+        };
+        table = table.child(hook_row(t, s, w, flat, hr, (first, last)));
     }
     if !gone.is_empty() {
         table = table.child(
@@ -3456,7 +3892,7 @@ fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
             None,
             BlockSize::Compact,
         ),
-        PlanState::Ready(agents) => col().w_full().child(hooks_table(t, s, w, agents)),
+        PlanState::Ready(_) => col().w_full().child(hooks_table(t, s, w)),
     }
 }
 
@@ -3507,6 +3943,60 @@ fn day_strip(t: &Tokens, hour: Option<usize>) -> El {
         .child(marks.a11y_hidden())
 }
 
+fn step_cell(t: &Tokens, key: &str, glyph: &str, label: &str, minutes: i32, first: bool) -> El {
+    console::quick(console::focusable(
+        row()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .w(look::STEPPER_W)
+            .grow(1.0)
+            .center()
+            .hit()
+            .hover_fill(t.raised)
+            .border_sides(
+                [if first { 0.0 } else { space::HAIRLINE }, 0.0, 0.0, 0.0],
+                t.edge,
+            )
+            .child(
+                text(glyph.to_owned())
+                    .font(look::STEPPER)
+                    .color(t.muted)
+                    .nowrap()
+                    .a11y_hidden(),
+            )
+            .on_press(move |s: &mut State| {
+                s.welcome_night_step(minutes);
+            }),
+        t,
+    ))
+}
+
+fn zone_cell(t: &Tokens) -> El {
+    col()
+        .key("welcome/night/zone")
+        .role("group")
+        .label(format!("Time zone {}", crate::welcome::time_zone()))
+        .px(look::ZONE_PX)
+        .gap(space::S)
+        .justify_center()
+        .border_sides([0.0, 0.0, 0.0, space::HAIRLINE], t.edge)
+        .child(
+            text(look::caps("Time zone"))
+                .font(look::TINY)
+                .color(t.faint)
+                .nowrap()
+                .a11y_hidden(),
+        )
+        .child(
+            text(crate::welcome::time_zone())
+                .font(look::ZONE)
+                .color(t.muted)
+                .nowrap()
+                .a11y_hidden(),
+        )
+}
+
 fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
     let time = look::clock(
         t,
@@ -3517,38 +4007,27 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
             .placeholder(crate::welcome::DEFAULT_NIGHT, t.faint)
             .single_line()
             .on_edit_opt(edit_access(|s: &mut State| s.welcome_night())),
-    );
-    let mut details = col().key("welcome/details").w_full().gap(space::S).child(
-        row().child(
-            btn(t, "welcome/details/open", "Details", Tier::Quiet)
-                .compact()
-                .flush()
-                .disclosure(w.details_open)
-                .build()
-                .on_press(|s: &mut State| {
-                    s.welcome_details();
-                }),
-        ),
-    );
-    if w.details_open {
-        details = details
-            .child(
-                text("Remove Cyber with these two commands, run in a terminal.".to_owned())
-                    .font(ty::BODY)
-                    .color(t.muted)
-                    .wrap(),
-            )
-            .child(command_line(
+        col()
+            .key("welcome/night/stepper")
+            .border_sides([0.0, 0.0, 0.0, space::HAIRLINE], t.edge)
+            .child(step_cell(
                 t,
-                "welcome/uninstall/hooks",
-                "cyber hooks uninstall",
+                "welcome/night/up",
+                "\u{25b2}",
+                "Later by 15 minutes",
+                crate::welcome::NIGHT_STEP,
+                true,
             ))
-            .child(command_line(
+            .child(step_cell(
                 t,
-                "welcome/uninstall/schedule",
-                "cyber schedule uninstall",
-            ));
-    }
+                "welcome/night/down",
+                "\u{25bc}",
+                "Earlier by 15 minutes",
+                -crate::welcome::NIGHT_STEP,
+                false,
+            )),
+        zone_cell(t),
+    );
     col()
         .w_full()
         .gap(space::L)
@@ -3572,13 +4051,107 @@ fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
                 })
                 .flatten(),
         ))
-        .child(
-            text("Undo a rule from Memory.".to_owned())
-                .font(ty::BODY)
-                .color(t.muted)
-                .wrap(),
+}
+
+fn done_next(w: &Welcome) -> [(String, String); 3] {
+    let hooked: Vec<String> = w
+        .delivered
+        .iter()
+        .flat_map(|d| d.chosen.iter())
+        .map(|a| agent_name(a))
+        .collect();
+    let first = if hooked.is_empty() {
+        (
+            "Add hooks from Home.".to_owned(),
+            "Its Hooks tab lists each agent.".to_owned(),
         )
-        .child(details)
+    } else {
+        (
+            format!("Start a session in {}.", onboard::list(&hooked)),
+            match w.keep.kept {
+                0 => "It begins with the rules you keep.".to_owned(),
+                1 => "It begins with the 1 rule you kept.".to_owned(),
+                n => format!("It begins with the {n} rules you kept."),
+            },
+        )
+    };
+    let second = if w.scheduled.is_some() {
+        (
+            "Check Needs you each morning.".to_owned(),
+            "New drafts from the night wait there.".to_owned(),
+        )
+    } else {
+        (
+            "Check Needs you for new drafts.".to_owned(),
+            "Drafts you leave for later wait there.".to_owned(),
+        )
+    };
+    let third = (
+        "Change anything in Settings.".to_owned(),
+        "Agents, hooks and the nightly time.".to_owned(),
+    );
+    [first, second, third]
+}
+
+fn done_evidence(t: &Tokens, w: &Welcome) -> El {
+    let mut list = look::panel(t)
+        .key("welcome/done/next")
+        .role("list")
+        .label("What to do next")
+        .w_full();
+    let items = done_next(w);
+    let count = items.len();
+    for (i, (title, body)) in items.into_iter().enumerate() {
+        list = list.child(
+            row()
+                .key(format!("welcome/done/next/{i}"))
+                .role("listitem")
+                .label(format!("{title} {body}"))
+                .w_full()
+                .px(look::NEXT_PX)
+                .py(look::NEXT_PY)
+                .gap(look::NEXT_GAP)
+                .fill(t.frame)
+                .border_sides(
+                    [
+                        0.0,
+                        0.0,
+                        if i + 1 < count { space::HAIRLINE } else { 0.0 },
+                        0.0,
+                    ],
+                    t.edge,
+                )
+                .child(
+                    text(format!("{:02}", i + 1))
+                        .font(look::NEXT_NUMBER)
+                        .color(t.faint)
+                        .nowrap()
+                        .w(look::NEXT_NUM_W)
+                        .a11y_hidden(),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::TIGHT)
+                        .child(
+                            text(title)
+                                .font(look::NEXT_TITLE)
+                                .color(t.text)
+                                .wrap()
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            text(body)
+                                .font(look::NEXT_BODY)
+                                .color(t.muted)
+                                .wrap()
+                                .a11y_hidden(),
+                        ),
+                ),
+        );
+    }
+    col().w_full().child(list)
 }
 
 fn undo_button<'a>(

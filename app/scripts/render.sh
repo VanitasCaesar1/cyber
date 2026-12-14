@@ -207,7 +207,8 @@ for theme in dark light; do
     welcome-counting welcome-ranked welcome-ranked-removed welcome-draft-start welcome-draft-start-all \
     welcome-draft welcome-keep welcome-keep-already-in welcome-keep-rest welcome-keep-stopped \
     welcome-deliver welcome-schedule \
-    welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done; do
+    welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done \
+    welcome-hello-rule welcome-draft-sent welcome-keep-second welcome-done; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
   for scene in welcome-hello welcome-install welcome-install-brew welcome-install-translocated \
@@ -285,9 +286,11 @@ done
 # at the full size and four at the least size, 15 a theme, 30, and Welcome's three scenes for Read
 # with a removed line and Draft before the press, at both sizes in both appearances, 12, and Keep's
 # draft that is already in an instruction file, at both sizes in both appearances, 4, and the
-# menu-bar panel's four scenes, 4 a theme, 8.
+# menu-bar panel's four scenes, 4 a theme, 8, and Welcome's four scenes for the prototype's content
+# (Hello's rule tab, Draft's what's-sent tab while calls run, Keep on its second draft and the
+# You're set screen), at the full size, 8.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

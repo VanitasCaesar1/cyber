@@ -670,6 +670,13 @@ pub fn welcome_hello(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_hello_rule(s: &mut State) {
+    welcome_hello(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        w.hello_tab = crate::welcome::HelloTab::Rule;
+    }
+}
+
 pub fn welcome_arriving(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Hello);
     w.frozen = Some(0.45);
@@ -739,6 +746,9 @@ pub fn welcome_detect(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Detect);
     let detected = welcome_detected();
     w.ticks = vec![true; detected.folders().len()];
+    if let Some(last) = w.ticks.last_mut() {
+        *last = false;
+    }
     w.detect = crate::welcome::Probe::Ready(detected);
     w.read = crate::welcome::ReadState::Running;
     open_welcome(s, w);
@@ -897,6 +907,13 @@ pub fn welcome_draft(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_draft_sent(s: &mut State) {
+    welcome_draft(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        w.sent_tab = true;
+    }
+}
+
 fn sample_waiting() -> Vec<crate::onboard::Waiting> {
     let line = serde_json::json!({
         "event": "queue",
@@ -967,6 +984,30 @@ pub fn welcome_keep(s: &mut State) {
         &["Use pnpm, never npm, in every repository."],
         Some(&next),
     );
+    open_welcome(s, w);
+}
+
+pub fn welcome_keep_second(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let waiting = sample_waiting();
+    w.keep.total = waiting.len();
+    let second = waiting[1].rule.clone();
+    w.keep.waiting = Some(waiting);
+    w.keep.at = 1;
+    sized(&mut w, &[], Some(&second));
+    open_welcome(s, w);
+}
+
+pub fn welcome_done(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Done);
+    w.keep.kept = 2;
+    w.delivered = Some(crate::onboard::Delivered {
+        agents: vec!["claude-code".to_owned(), "codex".to_owned()],
+        chosen: vec!["claude-code".to_owned(), "codex".to_owned()],
+        written: vec!["/Users/sample/.claude/settings.json".to_owned()],
+        removed: Vec::new(),
+    });
+    w.scheduled = Some("03:30".to_owned());
     open_welcome(s, w);
 }
 

@@ -923,10 +923,16 @@ fn run_nightly_schedules_at_the_time_and_skip_schedule_skips_and_both_open_home(
     open_at(&w, &mut rt, AT_SCHEDULE);
     settle(&mut rt);
     frame(&mut rt);
-    assert!(names(&rt).contains("At 03:30, while this Mac is awake."));
+    assert!(names(&rt).contains(
+        "Each night Cyber reads the day’s sessions and drafts what’s new. They wait in Needs you."
+    ));
     assert!(rt.state.welcome_primary());
-    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
+    assert!(rt.state.welcome_open(), "the summary comes before home");
     assert!(ran(&w, "onboard schedule --at 03:30"));
+    assert!(rt.state.welcome_primary());
+    assert!(!rt.state.welcome_open());
 
     let w = world();
     let mut rt = runtime(&w);
@@ -937,8 +943,11 @@ fn run_nightly_schedules_at_the_time_and_skip_schedule_skips_and_both_open_home(
     }
     frame(&mut rt);
     assert!(rt.state.welcome_primary());
-    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
     assert!(ran(&w, "onboard schedule --at 02:15"));
+    assert!(rt.state.welcome_primary());
+    assert!(!rt.state.welcome_open());
 
     let w = world();
     let mut rt = runtime(&w);
@@ -953,8 +962,11 @@ fn run_nightly_schedules_at_the_time_and_skip_schedule_skips_and_both_open_home(
         "a time that is not a time is refused"
     );
     assert!(rt.state.welcome_leave());
-    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
     assert!(ran(&w, "onboard schedule --skip"));
+    assert!(rt.state.welcome_primary());
+    assert!(!rt.state.welcome_open());
     assert!(
         !w.args()
             .iter()
@@ -1182,7 +1194,10 @@ fn skip_schedule_runs_once_however_often_it_is_pressed() {
     assert!(rt.state.welcome_leave());
     assert!(!rt.state.welcome_leave());
     assert!(!rt.state.welcome_primary());
-    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
+    assert!(rt.state.welcome_primary());
+    assert!(!rt.state.welcome_open());
     let skips = w
         .args()
         .iter()
@@ -1540,9 +1555,14 @@ fn the_footer_and_its_buttons_sit_at_the_same_frame_on_every_step() {
             }
             let resume = rect(&rt, "welcome/resume").unwrap_or_else(|| panic!("{name}: no line"));
             assert!(resume[0] + resume[2] <= p[0], "{name} {size:?}");
+            let line = if name == "keep" {
+                "← → to move · ⌫ dismiss · E edit"
+            } else {
+                "Quit any time. Cyber picks up here."
+            };
             assert_eq!(
                 name_of(&rt, "welcome/resume").as_deref(),
-                Some("Quit any time. Cyber picks up here."),
+                Some(line),
                 "{name}"
             );
         }
@@ -1712,27 +1732,44 @@ fn every_step_after_hello_shows_the_step_bar_with_the_seven_names() {
 }
 
 #[test]
-fn no_step_shows_a_label_above_its_headline() {
+fn only_hello_shows_a_label_above_its_headline() {
     for size in SIZES {
-        for (name, _, build) in SCENES {
+        for (name, step, build) in SCENES {
             let rt = scene_at(build, size);
             let words = rect(&rt, "welcome/column").unwrap_or_else(|| panic!("{name}: no words"));
             let headline = rect(&rt, "welcome/headline").unwrap();
             let panel = rect(&rt, "welcome/evidence-panel").unwrap();
             let frame = rect(&rt, "welcome/frame").unwrap();
-            assert_eq!(
-                headline[1], words[1],
-                "{name} {size:?}: something sits above"
-            );
+            let eyebrow = rect(&rt, "welcome/eyebrow");
+            if step == Step::Hello {
+                let e = eyebrow.unwrap_or_else(|| panic!("{name}: no eyebrow"));
+                assert_eq!(
+                    e[1], words[1],
+                    "{name} {size:?}: the eyebrow opens the column"
+                );
+                assert!(e[1] + e[3] <= headline[1], "{name} {size:?}");
+                assert_eq!(
+                    name_of(&rt, "welcome/eyebrow").as_deref(),
+                    Some("SETUP · ABOUT THREE MINUTES")
+                );
+            } else {
+                assert!(eyebrow.is_none(), "{name} {size:?}: only Hello has a label");
+                assert_eq!(
+                    headline[1], words[1],
+                    "{name} {size:?}: something sits above"
+                );
+            }
             assert_eq!(
                 headline[1], panel[1],
                 "{name} {size:?}: the top lines differ"
             );
             assert!(headline[1] > frame[1], "{name}");
-            let tree = rt.accessibility_json();
-            let words_node = node(&tree, "welcome/column").unwrap();
-            let first = &words_node["children"][0]["children"][0];
-            assert_eq!(first["key"], "welcome/headline", "{name}");
+            if step != Step::Hello {
+                let tree = rt.accessibility_json();
+                let words_node = node(&tree, "welcome/column").unwrap();
+                let first = &words_node["children"][0]["children"][0];
+                assert_eq!(first["key"], "welcome/headline", "{name}");
+            }
         }
     }
 }
@@ -1814,8 +1851,8 @@ fn the_facts_rows_match_the_design() {
             "schedule",
             &[
                 ("Writes", "A launchd job"),
-                ("Needs", "This Mac awake then"),
-                ("Undo", "Settings \u{203a} Schedule"),
+                ("Needs", "This Mac awake"),
+                ("Change later", "Settings \u{203a} Schedule"),
             ],
         ),
     ];
@@ -2895,14 +2932,15 @@ fn nightly_shows_the_time_set_and_remove_schedule_runs_the_uninstall() {
     );
     assert_eq!(count(&w, "schedule uninstall"), 1);
     frame(&mut rt);
-    assert!(names(&rt).contains("Run every night?"));
+    assert!(names(&rt).contains("Learn while you sleep."));
     assert!(!rt.state.welcome_remove_schedule());
     assert_eq!(count(&w, "schedule uninstall"), 1);
     assert!(
         rt.state.welcome_primary(),
         "after an undo the step can be done again"
     );
-    wait_for(&mut rt, "home", |s| !s.welcome_open());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
     assert!(
         w.args()
             .iter()
@@ -3192,8 +3230,10 @@ fn the_accessible_line_is_the_still_one_while_typing_and_with_reduce_motion() {
         name_of(&rt, "welcome/headline").as_deref(),
         Some("Correct an agent once.")
     );
-    let tree = names(&rt);
-    assert!(!tree.contains("Claud"), "{tree}");
+    let headline = node(&rt.accessibility_json(), "welcome/headline")
+        .unwrap()
+        .to_string();
+    assert!(!headline.contains("Claud"), "{headline}");
     rt.set_system_reduced_motion(true);
     frame(&mut rt);
     assert_eq!(
@@ -3404,7 +3444,7 @@ fn keep_the_other_n_lists_every_title_and_keeps_through_keep_in_turn() {
     let w = world();
     let mut rt = runtime(&w);
     at_keep(&w, &mut rt);
-    assert!(has_name(&rt, "Keep the other 3"), "{}", names(&rt));
+    assert!(has_name(&rt, "Keep all 3"), "{}", names(&rt));
     assert!(rt.state.welcome_keep_rest());
     frame(&mut rt);
     let tree = names(&rt);
@@ -3640,7 +3680,7 @@ fn under_an_agent_keep_the_other_n_is_refused_and_the_size_still_reads() {
     as_agent(&mut rt);
     at_keep(&w, &mut rt);
     frame(&mut rt);
-    assert!(disabled(&rt, "Keep the other 3"));
+    assert!(disabled(&rt, "Keep all 3"));
     assert!(!rt.state.welcome_keep_rest());
     assert!(!rt.state.welcome_keep_rest_go());
     click(&mut rt, "welcome/keep/rest");
@@ -3659,18 +3699,19 @@ fn hooks_shows_each_files_entries_and_none_for_an_unchanged_file() {
     let w = world();
     let mut rt = runtime(&w);
     at_deliver(&w, &mut rt);
-    assert!(rt.find("welcome/hooks/0/file/0/adds").is_none());
+    assert!(rt.find("welcome/hooks/0/adds").is_none());
     click(&mut rt, "welcome/hooks/0/entries");
-    click(&mut rt, "welcome/hooks/1/entries");
-    assert!(rt.find("welcome/hooks/0/file/0/adds").is_some());
-    assert!(rt.find("welcome/hooks/0/file/0/takes").is_none());
+    click(&mut rt, "welcome/hooks/2/entries");
+    assert!(rt.find("welcome/hooks/0/adds").is_some());
+    assert!(rt.find("welcome/hooks/0/takes").is_none());
     assert!(
-        rt.find("welcome/hooks/0/file/1/adds").is_none()
-            && rt.find("welcome/hooks/0/file/1/takes").is_none(),
+        rt.find("welcome/hooks/1/entries").is_none()
+            && rt.find("welcome/hooks/1/adds").is_none()
+            && rt.find("welcome/hooks/1/takes").is_none(),
         "an unchanged file lists no entries"
     );
-    assert!(rt.find("welcome/hooks/1/file/0/adds").is_some());
-    assert!(rt.find("welcome/hooks/1/file/0/takes").is_some());
+    assert!(rt.find("welcome/hooks/2/adds").is_some());
+    assert!(rt.find("welcome/hooks/2/takes").is_some());
     let tree = names(&rt);
     assert!(tree.contains("Adds or replaces:"), "{tree}");
     assert!(
@@ -3682,19 +3723,44 @@ fn hooks_shows_each_files_entries_and_none_for_an_unchanged_file() {
 }
 
 #[test]
-fn hooks_entries_open_one_agent_at_a_time_and_close_again() {
+fn hooks_has_one_row_per_profile_named_for_its_agent_and_profile() {
     let w = world();
     let mut rt = runtime(&w);
     at_deliver(&w, &mut rt);
-    click(&mut rt, "welcome/hooks/1/entries");
-    assert!(rt.find("welcome/hooks/1/files").is_some());
+    assert!(
+        rt.find("welcome/hooks/2").is_some() && rt.find("welcome/hooks/3").is_none(),
+        "two Claude Code profiles and Codex"
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/hooks/0").as_deref(),
+        Some("Claude Code, 6 sessions")
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/hooks/1").as_deref(),
+        Some("Claude Code, work, 6 sessions")
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/hooks/2").as_deref(),
+        Some("Codex, 3 sessions")
+    );
+    let tree = names(&rt);
+    assert!(tree.contains("Claude Code, work"), "{tree}");
+}
+
+#[test]
+fn hooks_entries_open_one_row_at_a_time_and_close_again() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    click(&mut rt, "welcome/hooks/2/entries");
+    assert!(rt.find("welcome/hooks/2/files").is_some());
     assert!(rt.find("welcome/hooks/0/files").is_none());
     assert_eq!(
-        name_of(&rt, "welcome/hooks/1/entries").as_deref(),
+        name_of(&rt, "welcome/hooks/2/entries").as_deref(),
         Some("Hide entries")
     );
-    click(&mut rt, "welcome/hooks/1/entries");
-    assert!(rt.find("welcome/hooks/1/files").is_none());
+    click(&mut rt, "welcome/hooks/2/entries");
+    assert!(rt.find("welcome/hooks/2/files").is_none());
 }
 
 #[test]
@@ -3738,7 +3804,7 @@ fn hooks_with_every_file_unchanged_says_nothing_changes() {
         name_of(&rt, "welcome/headline/then").as_deref(),
         Some("Nothing changes.")
     );
-    assert!(rt.find("welcome/hooks/0/file/0/adds").is_none());
+    assert!(rt.find("welcome/hooks/0/adds").is_none());
 }
 
 #[test]
@@ -3848,7 +3914,7 @@ fn hooks_entries_wrap_inside_the_evidence_panel_at_the_least_size() {
             .iter()
             .filter(|(k, _)| k.ends_with("/adds") || k.ends_with("/takes"))
             .collect();
-        assert_eq!(entries.len(), 4, "{size:?}: {entries:?}");
+        assert_eq!(entries.len(), 3, "{size:?}: {entries:?}");
         for (key, b) in entries {
             assert!(
                 b[0] >= panel[0] && b[0] + b[2] <= panel[0] + panel[2] + 0.5,
@@ -3897,5 +3963,523 @@ fn a_long_queue_shows_four_chips_and_the_count_of_the_rest_inside_the_panel() {
         name_of(&rt, "welcome/keep/queue/more").as_deref(),
         Some("+2")
     );
-    assert!(has_name(&rt, "Keep the other 6"));
+    assert!(has_name(&rt, "Keep all 6"));
+}
+
+fn keep_ids(w: &World) -> Vec<String> {
+    w.args()
+        .iter()
+        .filter(|a| a.starts_with("onboard keep R"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn keep_arrows_move_between_waiting_drafts_and_write_nothing() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(names(&rt).contains("Rule 1 of 3"));
+    assert!(
+        disabled(&rt, "Previous draft"),
+        "there is none before the first"
+    );
+    assert!(!disabled(&rt, "Next draft"));
+    click(&mut rt, "welcome/keep/next");
+    assert!(names(&rt).contains("Rule 2 of 3"));
+    assert!(
+        names(&rt).contains("Small diffs"),
+        "the second draft shows its own title"
+    );
+    click(&mut rt, "welcome/keep/next");
+    assert!(names(&rt).contains("Rule 3 of 3"));
+    assert!(disabled(&rt, "Next draft"), "there is none after the last");
+    assert!(!rt.state.welcome_move(1), "the last is the end");
+    click(&mut rt, "welcome/keep/prev");
+    assert!(names(&rt).contains("Rule 2 of 3"));
+    assert!(rt.state.welcome_move(-1));
+    assert!(!rt.state.welcome_move(-1), "the first is the start");
+    frame(&mut rt);
+    assert!(names(&rt).contains("Rule 1 of 3"));
+    assert!(
+        keep_ids(&w).is_empty(),
+        "moving writes nothing: {:?}",
+        w.args()
+    );
+}
+
+#[test]
+fn keep_arrow_keys_move_and_the_hint_names_every_key() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/resume").as_deref(),
+        Some("← → to move · ⌫ dismiss · E edit")
+    );
+    key(&mut rt, Key::Right);
+    assert!(names(&rt).contains("Rule 2 of 3"));
+    key(&mut rt, Key::Right);
+    key(&mut rt, Key::Right);
+    assert!(names(&rt).contains("Rule 3 of 3"));
+    key(&mut rt, Key::Left);
+    assert!(names(&rt).contains("Rule 2 of 3"));
+    assert!(keep_ids(&w).is_empty(), "{:?}", w.args());
+}
+
+#[test]
+fn keep_acts_on_the_draft_that_is_shown_not_the_first() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    key(&mut rt, Key::Right);
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(&mut rt, 1);
+    assert!(ran(&w, "onboard keep R2 --keep"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard keep R1 --keep"));
+    frame(&mut rt);
+    assert!(
+        rt.find("welcome/keep/queue/R1").is_some(),
+        "the first draft still waits"
+    );
+    assert!(rt.find("welcome/keep/queue/R2").is_none());
+}
+
+#[test]
+fn backspace_dismisses_the_shown_draft_and_e_edits_it() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    key(&mut rt, Key::Right);
+    key(&mut rt, Key::Backspace);
+    decided(&mut rt, 1);
+    assert!(ran(&w, "onboard keep R2 --dismiss"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard keep R1 --dismiss"));
+    frame(&mut rt);
+
+    key(&mut rt, Key::Text("e".to_owned()));
+    assert!(rt.find("welcome/edit/title").is_some(), "e opens the edit");
+    assert!(
+        keep_ids(&w).len() == 1,
+        "opening it writes nothing: {:?}",
+        w.args()
+    );
+    key(&mut rt, Key::Backspace);
+    assert!(
+        rt.find("welcome/edit/title").is_some(),
+        "backspace in the sheet edits text, it does not dismiss"
+    );
+    assert_eq!(keep_ids(&w).len(), 1, "{:?}", w.args());
+}
+
+#[test]
+fn keep_keys_do_nothing_with_a_modifier_or_on_another_step() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    let held = KeyEvent {
+        key: Key::Backspace,
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+    };
+    assert!(!rt.state.welcome_key(&held));
+    let held = KeyEvent {
+        key: Key::Right,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    assert!(!rt.state.welcome_key(&held));
+    assert!(keep_ids(&w).is_empty());
+
+    let w = world();
+    let mut rt = runtime(&w);
+    at_deliver(&w, &mut rt);
+    let before = w.args().len();
+    key(&mut rt, Key::Backspace);
+    key(&mut rt, Key::Text("e".to_owned()));
+    key(&mut rt, Key::Right);
+    assert_eq!(w.args().len(), before, "{:?}", w.args());
+}
+
+#[test]
+fn the_keep_primary_has_no_return_keycap_to_claim_on_dismiss() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    frame(&mut rt);
+    assert!(rt.find("welcome/keep/R1/keep/return").is_none());
+}
+
+#[test]
+fn hello_tabs_switch_by_click_and_by_arrow_key_and_show_the_rule() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    settle(&mut rt);
+    frame(&mut rt);
+    let before = w.args();
+    assert!(rt.find("welcome/hello/quote/0").is_some());
+    assert!(
+        rt.find("welcome/hello/rule/rule").is_some(),
+        "the quotes tab ends with the rule they make"
+    );
+    assert!(rt.find("welcome/hello/rule/from").is_some());
+    assert!(rt.find("welcome/hello/rule/check").is_some());
+    let quote = rect(&rt, "welcome/hello/quote/2").unwrap();
+    let rule = rect(&rt, "welcome/hello/rule/rule").unwrap();
+    assert!(
+        rule[1] >= quote[1] + quote[3],
+        "the rule sits under the quotes"
+    );
+    assert_eq!(
+        name_of(&rt, "welcome/hello/tab/said").as_deref(),
+        Some("What you said")
+    );
+    click(&mut rt, "welcome/hello/tab/rule");
+    assert!(rt.find("welcome/hello/rule/rule").is_some());
+    assert!(rt.find("welcome/hello/quote/0").is_none());
+    key(&mut rt, Key::Left);
+    assert!(rt.find("welcome/hello/quote/0").is_some());
+    key(&mut rt, Key::Right);
+    assert!(rt.find("welcome/hello/rule/rule").is_some());
+    key(&mut rt, Key::Right);
+    assert!(rt.find("welcome/hello/rule/rule").is_some(), "right stays");
+    assert_eq!(step(&rt.state), Some(Step::Hello), "tabs go nowhere");
+    assert_eq!(w.args(), before, "and write nothing");
+}
+
+#[test]
+fn hello_names_what_it_works_with_and_states_the_honest_claim() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, NOT_STARTED);
+    settle(&mut rt);
+    frame(&mut rt);
+    for agent in ["claude-code", "codex", "cursor", "opencode"] {
+        assert!(
+            rt.find(&format!("welcome/works-with/{agent}")).is_some(),
+            "{agent}"
+        );
+    }
+    let tree = names(&rt);
+    assert!(tree.contains("what you keep correcting"), "{tree}");
+    assert!(
+        tree.contains("Nothing leaves this Mac until you press Start drafting."),
+        "{tree}"
+    );
+}
+
+#[test]
+fn draft_tabs_show_only_whats_sent_before_a_press_and_both_after() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert!(
+        rt.find("welcome/draft/tab/sent").is_none()
+            && rt.find("welcome/draft/tab/drafting").is_none(),
+        "before a press there is one view, not tabs"
+    );
+
+    let mut rt = scene_at(cyber_app::scenes::welcome_draft, SIZES[0]);
+    assert!(rt.find("welcome/draft/tab/drafting").is_some());
+    assert!(rt.find("welcome/draft/tab/sent").is_some());
+    assert!(!rt.state.welcome_show_all(), "show all is a sent view");
+    click(&mut rt, "welcome/draft/tab/sent");
+    assert!(rt.state.welcome_show_all());
+    click(&mut rt, "welcome/draft/tab/drafting");
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Right);
+    assert!(rt.find("welcome/draft/tab/drafting").is_some());
+}
+
+#[test]
+fn the_draft_header_counts_the_call_while_it_runs_and_the_calls_once_sent() {
+    let rt = scene_at(cyber_app::scenes::welcome_draft, SIZES[0]);
+    let aside = name_of(&rt, "welcome/evidence-aside").unwrap_or_default();
+    assert!(
+        aside.starts_with("Call ") && aside.contains(" of "),
+        "{aside}"
+    );
+    let rt = scene_at(cyber_app::scenes::welcome_draft_sent, SIZES[0]);
+    let aside = name_of(&rt, "welcome/evidence-aside").unwrap_or_default();
+    assert!(
+        aside.ends_with("calls") || aside.ends_with("call"),
+        "{aside}"
+    );
+}
+
+#[test]
+fn draft_says_what_is_sent_in_the_prototypes_words() {
+    let rt = scene_at(cyber_app::scenes::welcome_draft_start, SIZES[0]);
+    let tree = names(&rt);
+    assert!(tree.contains("Draft with a model."), "{tree}");
+    assert!(
+        tree.contains(
+            "Cyber sends only the turns around each correction, with keys and personal data taken out."
+        ),
+        "{tree}"
+    );
+    assert!(tree.contains("See what’s sent first."), "{tree}");
+}
+
+#[test]
+fn night_steps_by_fifteen_minutes_with_the_arrows_and_wraps_the_day() {
+    use cyber_app::welcome::night_stepped;
+    assert_eq!(night_stepped("03:30", 15), "03:45");
+    assert_eq!(night_stepped("03:45", 15), "04:00");
+    assert_eq!(night_stepped("03:30", -15), "03:15");
+    assert_eq!(night_stepped("23:50", 15), "00:05");
+    assert_eq!(night_stepped("00:05", -15), "23:50");
+    assert_eq!(night_stepped("nonsense", 15), "03:45");
+
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    frame(&mut rt);
+    assert!(
+        rt.find("welcome/night/zone").is_some(),
+        "the time zone shows"
+    );
+    click(&mut rt, "welcome/night/up");
+    assert_eq!(
+        rt.state.welcome_night().map(|t| t.text.clone()),
+        Some("03:45".to_owned())
+    );
+    click(&mut rt, "welcome/night/down");
+    click(&mut rt, "welcome/night/down");
+    assert_eq!(
+        rt.state.welcome_night().map(|t| t.text.clone()),
+        Some("03:15".to_owned())
+    );
+    assert!(
+        w.args().iter().all(|a| !a.starts_with("onboard schedule")),
+        "stepping schedules nothing"
+    );
+    assert!(rt.state.welcome_primary());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    assert!(ran(&w, "onboard schedule --at 03:15"), "{:?}", w.args());
+}
+
+#[test]
+fn nightly_says_what_the_prototype_says() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    frame(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("Learn while you sleep."), "{tree}");
+    assert!(!tree.contains("Undo a rule from Memory."), "{tree}");
+}
+
+#[test]
+fn done_shows_what_was_kept_hooked_and_the_nightly_time_and_opens_home_on_return() {
+    let w = world();
+    let mut rt = runtime(&w);
+    cyber_app::scenes::welcome_done(&mut rt.state);
+    frame(&mut rt);
+    settle(&mut rt);
+    let tree = names(&rt);
+    assert!(tree.contains("You’re set."), "{tree}");
+    assert!(tree.contains("Open Cyber"), "{tree}");
+    assert!(rt.find("welcome/back").is_none(), "nothing to go back to");
+    assert!(rt.find("welcome/leave").is_none());
+    assert!(tree.contains("03:30"), "the nightly time shows: {tree}");
+    key(&mut rt, Key::Enter);
+    assert!(!rt.state.welcome_open(), "Return opens Cyber");
+}
+
+#[test]
+fn done_after_a_skipped_schedule_says_off_and_toasts_that_it_is_off() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_SCHEDULE);
+    settle(&mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "you're set", |s| step(s) == Some(Step::Done));
+    settle(&mut rt);
+    frame(&mut rt);
+    assert!(names(&rt).contains("Off"), "{}", names(&rt));
+    click(&mut rt, "welcome/primary");
+    assert!(!rt.state.welcome_open());
+    frame(&mut rt);
+    assert!(
+        names(&rt).contains("The nightly run is off"),
+        "{}",
+        names(&rt)
+    );
+}
+
+#[test]
+fn done_has_no_back_and_escape_stays_on_it() {
+    let mut rt = scene_at(cyber_app::scenes::welcome_done, SIZES[0]);
+    assert!(!rt.state.welcome_back());
+    key(&mut rt, Key::Escape);
+    assert_eq!(step(&rt.state), Some(Step::Done));
+    assert_eq!(Step::Done.back(), None);
+    assert!(!Step::Done.writes());
+}
+
+#[test]
+fn the_new_scenes_hold_their_frame_at_both_sizes() {
+    let extra: [(&str, Scene); 4] = [
+        ("hello-rule", cyber_app::scenes::welcome_hello_rule),
+        ("draft-sent", cyber_app::scenes::welcome_draft_sent),
+        ("keep-second", cyber_app::scenes::welcome_keep_second),
+        ("done", cyber_app::scenes::welcome_done),
+    ];
+    for size in SIZES {
+        for (name, build) in extra {
+            let rt = scene_at(build, size);
+            let tree = rt.accessibility_json();
+            let column = rect(&rt, "welcome/column").unwrap();
+            let foot = rect(&rt, "welcome/foot").unwrap();
+            assert_eq!(foot, [0.0, size.1 - 72.0, size.0, 72.0], "{name} {size:?}");
+            let mut seen = Vec::new();
+            reach(&node(&tree, "welcome/column").unwrap(), &mut seen);
+            for (key, b) in seen {
+                assert!(
+                    b[0] + b[2] <= column[0] + column[2] + 0.5,
+                    "{name} {size:?}: {key} ends right of the column"
+                );
+                assert!(
+                    b[1] + b[3] <= foot[1],
+                    "{name} {size:?}: {key} runs into the footer"
+                );
+            }
+            let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+            assert!(
+                panel[0] + panel[2] <= column_right(size.0) + 0.5,
+                "{name} {size:?}"
+            );
+            assert!(
+                panel[1] + panel[3] <= foot[1] + 0.5,
+                "{name} {size:?}: the panel reaches the footer"
+            );
+        }
+    }
+}
+
+#[test]
+fn agent_marks_are_drawn_for_the_four_known_agents_and_a_letter_mark_for_the_rest() {
+    let rt = scene_at(cyber_app::scenes::welcome_detect, SIZES[0]);
+    let tree = names(&rt);
+    assert!(
+        tree.contains("Claude Code") && tree.contains("Codex"),
+        "{tree}"
+    );
+    assert!(cyber_app::ui::icons::agent_svg("claude-code").is_some());
+    assert!(cyber_app::ui::icons::agent_svg("codex").is_some());
+    assert!(cyber_app::ui::icons::agent_svg("cursor").is_some());
+    assert!(cyber_app::ui::icons::agent_svg("opencode").is_some());
+    assert!(cyber_app::ui::icons::agent_svg("gemini").is_none());
+}
+
+fn states_of(rt: &Runtime<State>, key: &str) -> Vec<String> {
+    node(&rt.accessibility_json(), key)
+        .and_then(|n| n["states"].as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn agents_headline_counts_the_rows_the_grid_shows_and_a_left_out_row_is_unticked() {
+    let rt = scene_at(cyber_app::scenes::welcome_detect, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/headline").as_deref(),
+        Some("Found 4 agents.")
+    );
+    for i in 0..4 {
+        assert!(rt.find(&format!("welcome/row/{i}")).is_some(), "row {i}");
+    }
+    assert!(rt.find("welcome/row/4").is_none());
+    assert!(states_of(&rt, "welcome/row/0").contains(&"checked".to_owned()));
+    assert!(!states_of(&rt, "welcome/row/3").contains(&"checked".to_owned()));
+}
+
+#[test]
+fn hooks_collapsed_rows_are_close_to_the_mocks_height_and_the_entries_line_is_small() {
+    for size in SIZES {
+        let rt = scene_at(cyber_app::scenes::welcome_deliver, size);
+        let row = rect(&rt, "welcome/hooks/0/row").unwrap();
+        assert!(row[3] <= 62.0, "{size:?}: a collapsed row is {}", row[3]);
+        let link = rect(&rt, "welcome/hooks/0/entries").unwrap();
+        assert!(link[3] <= 24.0, "{size:?}: the entries line is {}", link[3]);
+        let first = rect(&rt, "welcome/hooks/0").unwrap();
+        assert!(first[3] <= 48.0, "{size:?}: the agent line is {}", first[3]);
+    }
+}
+
+#[test]
+fn keep_all_is_the_footers_secondary_button_beside_the_primary() {
+    for size in SIZES {
+        let rt = scene_at(cyber_app::scenes::welcome_keep_second, size);
+        let all = rect(&rt, "welcome/keep/rest").unwrap();
+        let foot = rect(&rt, "welcome/foot").unwrap();
+        let primary = rect(&rt, "welcome/primary").unwrap();
+        assert!(
+            all[1] >= foot[1] && all[1] + all[3] <= foot[1] + foot[3],
+            "{size:?}: Keep all sits in the footer"
+        );
+        assert!(all[0] + all[2] < primary[0], "{size:?}: before the primary");
+        assert_eq!(
+            name_of(&rt, "welcome/keep/rest").as_deref(),
+            Some("Keep all 3"),
+            "N counts the drafts still waiting, the one on screen too"
+        );
+        assert!(rt.find("welcome/leave").is_none());
+        let panel = rect(&rt, "welcome/evidence-panel").unwrap();
+        assert!(
+            all[1] > panel[1] + panel[3] || all[0] < panel[0] || all[1] >= foot[1],
+            "{size:?}: it left the panel"
+        );
+    }
+}
+
+#[test]
+fn nightly_follows_the_mock_with_skip_nightly_and_no_uninstall_block() {
+    let rt = scene_at(cyber_app::scenes::welcome_schedule, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/leave").as_deref(),
+        Some("Skip nightly")
+    );
+    assert!(rt.find("welcome/details").is_none());
+    assert!(rt.find("welcome/details/open").is_none());
+    assert!(rt.find("welcome/uninstall/hooks").is_none());
+    assert!(rt.find("welcome/uninstall/schedule").is_none());
+    let tree = names(&rt);
+    assert!(!tree.contains("Calls"), "{tree}");
+}
+
+#[test]
+fn done_has_the_set_up_line_the_docs_button_and_the_settings_caption() {
+    let mut rt = scene_at(cyber_app::scenes::welcome_done, SIZES[0]);
+    let eyebrow = rect(&rt, "welcome/eyebrow").unwrap();
+    let headline = rect(&rt, "welcome/headline").unwrap();
+    assert!(eyebrow[1] + eyebrow[3] <= headline[1]);
+    assert_eq!(name_of(&rt, "welcome/eyebrow").as_deref(), Some("Set up"));
+    assert_eq!(
+        name_of(&rt, "welcome/docs").as_deref(),
+        Some("Read the docs")
+    );
+    let docs = rect(&rt, "welcome/docs").unwrap();
+    let primary = rect(&rt, "welcome/primary").unwrap();
+    assert!(docs[0] + docs[2] < primary[0]);
+    assert!(names(&rt).contains("Agents, hooks and the nightly time."));
+    assert!(cyber_app::welcome::DOCS_URL.starts_with("https://"));
+    assert!(cyber_app::welcome::DOCS_URL.ends_with("/docs/quick-start.html"));
+    assert!(rt.state.welcome_read_docs());
+    let mut rt2 = scene_at(cyber_app::scenes::welcome_keep_second, SIZES[0]);
+    assert!(!rt2.state.welcome_read_docs(), "only on the last step");
+    click(&mut rt, "welcome/docs");
+    assert!(rt.state.welcome_open(), "the docs open beside Welcome");
 }

@@ -642,13 +642,25 @@ fn the_whole_welcome_walk_against_the_real_engine_writes_only_inside_the_scratch
         .iter()
         .position(|a| a.agent == "claude-code")
         .unwrap();
-    press(&mut rt, &format!("welcome/hooks/{claude_row}/entries"));
-    let entries_key = format!("welcome/hooks/{claude_row}/file/0/adds");
+    let flat = match &rt.state.welcome {
+        Slot::Open(w) => w
+            .hook_rows()
+            .iter()
+            .position(|r| matches!(r, cyber_app::welcome::HookRow::File(a, 0) if *a == claude_row))
+            .expect("a row for Claude Code's file"),
+        _ => unreachable!(),
+    };
+    press(&mut rt, &format!("welcome/hooks/{flat}/entries"));
+    let entries_key = format!("welcome/hooks/{flat}/adds");
     assert!(rt.find(&entries_key).is_some(), "{}", names(&rt));
 
     press(&mut rt, "welcome/primary");
     at(&mut rt, Step::Schedule);
     assert!(s.launchctl().is_empty(), "{}", s.launchctl());
+    press(&mut rt, "welcome/primary");
+    at(&mut rt, Step::Done);
+    assert!(rt.state.welcome_open(), "the summary comes before Home");
+    assert!(names(&rt).contains("Open Cyber"), "{}", names(&rt));
     press(&mut rt, "welcome/primary");
     wait_for(&mut rt, "Welcome to close", |st| !st.welcome_open());
     frame(&mut rt);
