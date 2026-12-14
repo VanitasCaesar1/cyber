@@ -96,6 +96,47 @@ pub fn focusable(e: El, t: &Tokens) -> El {
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
 }
 
+pub fn keycap(ink: Color, edge: Color, key: &str) -> El {
+    row()
+        .h(space::KEYCAP)
+        .min_w(space::KEYCAP)
+        .px(space::XS)
+        .center()
+        .radius(space::XS)
+        .continuous_corners()
+        .border(space::HAIRLINE, edge)
+        .child(
+            text(key.to_owned())
+                .font(ty::CAPTION)
+                .color(ink)
+                .a11y_hidden(),
+        )
+        .a11y_hidden()
+}
+
+const RETURN_GLYPH: f32 = 10.0;
+
+pub fn return_keycap(ink: Color, edge: Color) -> El {
+    let glyph = canvas_with(move |_, _| {
+        Shape::new()
+            .stroke(vec![[10.0, 1.5], [10.0, 7.0], [2.5, 7.0]], 1.2, ink)
+            .stroke(vec![[5.0, 4.5], [2.5, 7.0], [5.0, 9.5]], 1.2, ink)
+            .view_box(12.0, 12.0)
+    })
+    .size(RETURN_GLYPH, RETURN_GLYPH)
+    .a11y_hidden();
+    row()
+        .h(space::KEYCAP)
+        .min_w(space::KEYCAP)
+        .px(space::XS)
+        .center()
+        .radius(space::XS)
+        .continuous_corners()
+        .border(space::HAIRLINE, edge)
+        .child(glyph)
+        .a11y_hidden()
+}
+
 pub fn rounded(e: El) -> El {
     e.radius(space::CORNER).continuous_corners()
 }
@@ -402,6 +443,19 @@ pub fn meter(t: &Tokens, m: Meter) -> El {
         );
     }
     out.a11y_hidden()
+}
+
+pub fn meter_wide(t: &Tokens, m: Meter) -> El {
+    let round = METER_H / 2.0;
+    row()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(METER_H)
+        .radius(round)
+        .fill(t.meter_track)
+        .child(el().grow(m.share).h_full().radius(round).fill(t.meter_fill))
+        .child(el().grow(1.0 - m.share))
+        .a11y_hidden()
 }
 
 pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, m: Meter) -> El {

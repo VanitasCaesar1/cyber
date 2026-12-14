@@ -47,6 +47,15 @@ def keys(tree):
 
 STEPS = ("Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly")
 FOOT = 72
+RETURN_PRESSES = (
+    "welcome-hello",
+    "welcome-arriving",
+    "welcome-install",
+    "welcome-engine",
+    "welcome-detect",
+    "welcome-draft",
+    "welcome-keep",
+)
 
 
 def find(node, key):
@@ -62,9 +71,11 @@ def find(node, key):
 
 
 def welcome_frame(png, tree, size, scale):
-    """The frame every Welcome step shares: the step bar from Install on and never on Hello, the
-    footer fixed at 72 points across the window's foot with the resume line and the main button,
-    and the headline first in the words, on the same top line as the evidence."""
+    """The frame every Welcome step shares: the mark, the word and (from 1 100 points wide) the
+    version in the top bar, the step bar from Install on and never on Hello, the footer fixed at 72
+    points across the window's foot with the resume line and the main button (a return keycap in it
+    only where Return presses it), and the headline first in the words, on the same top line as
+    the evidence."""
     problems = []
     root = tree.get("accessibility", {})
     hello = png.name.startswith(("welcome-hello", "welcome-arriving"))
@@ -78,7 +89,18 @@ def welcome_frame(png, tree, size, scale):
         got = tuple(c.get("name", "").split(",")[0] for c in bar.get("children", []))
         if bar.get("name") != "Setup steps" or got != STEPS:
             problems.append(f"{png.name}: the step bar names {got}")
+    top = find(root, "welcome/top-bar")
+    if not top or not find(top, "welcome/brand"):
+        problems.append(f"{png.name}: no mark and word in the top bar")
+    elif (find(top, "welcome/version") is not None) != (size[0] >= 1100):
+        problems.append(f"{png.name}: the version chip is wrong for a {size[0]}-point window")
     foot = find(root, "welcome/foot")
+    drawn = any(
+        e.get("key") == "welcome/primary/return" and "welcome%2Ffoot" in e.get("path", "")
+        for e in tree.get("elements", [])
+    )
+    if foot and drawn != png.name.startswith(RETURN_PRESSES):
+        problems.append(f"{png.name}: the return keycap is not where Return presses the primary")
     if not foot:
         problems.append(f"{png.name}: no footer")
     elif [round(v) for v in foot["bounds"]] != [0, size[1] - FOOT, size[0], FOOT]:
