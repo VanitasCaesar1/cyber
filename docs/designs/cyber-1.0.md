@@ -151,7 +151,7 @@ Underneath all eight is a question 1.0 must answer rather than assume: whether d
 | **Memory pass** | The nightly pass, new in 1.x, that drafts facts, decisions and open work ([The memory itself](#the-memory-itself-memorymd)). |
 | **Upkeep** | The nightly pass, new in 1.x, that finds duplicate, contradictory and stale items. |
 | **Receipt** | The recorded verdict of a fresh-context reviewer on one proposed change. Only a confirming receipt lets a pass write content a model judged (`AGENTS.md`). Records built in code from state, with no model, need none: open work and its closing, `stale` marks, and retirements by `forget` or by staleness. |
-| **Digest** | What happened since the person last saw one (`state/digest.json` records when): rules kept or retired with their undo commands, lessons and proposals waiting, items gone stale, backup health and coverage. `cyber digest` prints it; the first top-level, non-automated session of each local day gets a three-line summary ([Lessons without a person](#lessons-without-a-person-lesson-gatesmd)). It replaces the app's Inbox and morning screen. |
+| **Digest** | What happened since the person last saw one (`state/digest.json` records when): rules kept or retired with their undo commands, lessons and proposals waiting, items gone stale, backup health and coverage. `cyber digest` prints it; the first prompt typed each local day in a top-level, non-automated session carries a summary and the day's ask ([Lessons without a person](#lessons-without-a-person-lesson-gatesmd)). It replaces the app's Inbox and morning screen. |
 | **Rollup** | `rollup.sqlite`, a per-session summary that cyber rebuilds from the index: project, profile, parent, whether the session was automated. |
 | **Repeats** and **repeats avoided** | A *repeat* is a correction that matches the group of an earlier correction (`cyber stats repeats`). *Repeats avoided* counts sessions where a rule was delivered and the correction it covers did not come back, out of the sessions where it could have. |
 | **Backup repository** | A restic-format repository holding snapshots of a memory, in a folder or a bucket the person owns. |
@@ -406,8 +406,8 @@ CUJs marked 1.x describe parts that moved there with [decisions 7 and 15](#revis
 *   **Given:** in a Codex session the person says "remember this: run the migrations before the tests".
 *   **When:** the agent runs cyber's keep command with the rule and the person's quote.
 *   **Then:**
-    *   cyber checks that the quote is in a turn the person typed in that live session, a fresh-context reviewer confirms the rule against the quote, and the rule is kept.
-    *   The next day's first session opens with a three-line summary that lists it, and `cyber digest` gives its undo.
+    *   cyber checks that the quote is in a prompt the person typed in that session, a fresh-context reviewer confirms the rule against the whole prompt, and the rule is kept.
+    *   The next day's first typed prompt carries a summary that counts it, and `cyber digest` gives its undo.
 
 --------------------------------------------------------------------------------
 
@@ -526,8 +526,8 @@ Besides `$CYBER_HOME`, the backup holds, for each workspace, its per-person `.cy
 
 *In 1.x ([decision 15](#revision-record)).* **Group A comes first:** the digest and its daily summary, at most one ask per local day, the in-session keep, and one set of verbs. The rest of this section, keeping a rule without the person, is groups B and C.
 
-*   **The in-session keep (1.0).** When the person says "remember this", the agent runs one command with the rule and a quote. cyber checks in code that the quote is in a turn the person typed in that live session's transcript, and that the default-deny check below passes; then a fresh-context reviewer checks the rule against the quote and writes its receipt, and only a confirming receipt keeps the rule, listed in the digest with its undo. Otherwise the rule waits for the person. The person's own words in the live session, plus that receipt, stand in for the three sessions' evidence other rules need, because the person asked for the rule there and then; `lesson-gates.md` settles the new `kept.by` value. An agent never keeps a safety-related rule this way.
-*   **One set of verbs (1.0).** `cyber keep`, `cyber dismiss` and `cyber undo <id>` act on any id, with the `lessons` forms kept as other names.
+*   **The in-session keep (1.0).** When the person says "remember this", the agent runs `cyber remember` with the rule and a quote. cyber checks in code that the quote is in a prompt the person typed in that session, as the prompt hook recorded it, and that the default-deny check below passes; then a fresh-context reviewer checks the rule against the whole prompt and writes its receipt, and only a confirming receipt keeps the rule, listed in the digest with its undo. Otherwise the rule waits for the person. The person's own words in the session, plus that receipt, stand in for the three sessions' evidence other rules need, because the person asked for the rule there and then. No `kept.by` value is added: such a rule is kept with `kept.by = "agent"` and an optional `origin = "remember"` field ([lesson-gates.md, D2](lesson-gates.md#d2-where-a-rule-came-from-an-optional-origin-field)). An agent never keeps a safety-related rule this way.
+*   **One set of verbs (1.0).** `cyber keep`, `cyber dismiss` and `cyber undo <id>` act on lesson ids, the ids the digest prints, with the `lessons` forms kept as other names. Proposals and receipts keep their own commands (`cyber review`, `cyber revert`).
 
 *   **Instruction and memory files stop being lesson candidates.** `memory_sources` stays, with a new meaning: a source's lines are indexed as context, and the lessons pass compares new lessons against them. A lesson that duplicates one is dropped, and a lesson that contradicts one is reported in the digest. Lessons that came from such sources and are still pending become `retired` with the reason `source-file`, through one migration. This removes the measured cause of the pile-up: 62 of the 78 pending lessons.
 *   **A lesson is kept without a person when all of these hold:**
@@ -552,9 +552,9 @@ Besides `$CYBER_HOME`, the backup holds, for each workspace, its per-person `.cy
     *   is listed in the next digest with `cyber lessons undo <id>`, the existing revert path (`lessons::undo`);
     *   never expires for lack of use. A rule that works prevents the very correction that would show it in use, so an "unused" test would retire the rules that work best. A rule leaves start blocks by undo, by a supersede the person applies, or when upkeep finds it stale.
 *   **The brake.** When at least 5 automatic keeps were made in the last 30 days and more than 20% of them were reverted, automatic keeping turns off: `auto_keep` is set to `false`, `state/brake.json` records why, and the digest says so. `cyber lessons auto on`, a person-only command, turns it back on.
-*   **The digest moves into the CLI and the start block.** Today it exists only as a model for Cyber.app's morning screen (`cyber-view/src/night/morning.rs`). With the app replaced:
-    *   **`cyber digest`** prints it in text and JSON. Each line appears once the stage behind it has landed.
-    *   **In the start block.** The first top-level, non-automated session of each local day on the machine gets a summary of at most three lines: what was kept or retired overnight, pointing to `cyber digest` for the undo commands; what waits for the person; and a health line (coverage, backup age) only when one is off. An agent can then tell the person ("cyber kept 2 rules overnight; say undo to drop one") and run `cyber lessons undo <id>` for them.
+*   **The digest moves into the CLI and the first prompt.** Today it exists only as a model for Cyber.app's morning screen (`cyber-view/src/night/morning.rs`). It becomes `cyber-core`'s `changes` model, which the morning screen also reads:
+    *   **`cyber digest`** prints it in text and JSON. In group A it lists rule changes and health; proposals and backup health come with the designs that build them.
+    *   **With the first typed prompt.** The first prompt a person types each local day on the machine, in a top-level, non-automated session, carries the daily summary: one line of at most 400 bytes on what was kept since the last summary, pointing to `cyber digest` for the undo commands; the day's ask in today's form, which moves here from the start block; and a health line only when one is off. An agent can then tell the person ("cyber kept 2 rules overnight; say undo to drop one") and run `cyber undo <id>` for them.
     *   **What "since the last one" means.** `state/digest.json` records when the person last ran `cyber digest` or opened the app's Home. The daily summary does not move it.
 *   **What gets measured.** `cyber stats lessons` reports kept by the person, kept automatically, reverted after an automatic keep, waiting, and retired with each reason.
 
@@ -785,8 +785,8 @@ cyber keeps them in order through proposals: a duplicate line, a line that contr
     | Part | What | Budget |
     |---|---|---|
     | 1 | Rules for the scope (repository or workspace, then person) | `rules_budget_bytes`, as today |
-    | 2 | The pending-lesson ask, at most one, as today | inside part 1's budget |
-    | 3 | The daily summary, in the first top-level session of each local day ([the digest](#lessons-without-a-person-lesson-gatesmd)) | at most 3 lines and 400 bytes |
+    | 2 | The pending-lesson ask, for agents without a prompt hook, as today | inside part 1's budget |
+    | 3 | The daily summary and the day's ask move to the first typed prompt of each local day ([the digest](#lessons-without-a-person-lesson-gatesmd)) | not in the start block |
     | 4 | Proposals waiting for the person: a count, and `cyber digest` to see them | 1 line |
     | 5 | "Known about this repository": facts | `facts_budget_bytes` (1 500 to start) |
     | 6 | "Open work": at most 3 items | `open_budget_bytes` (800 to start) |

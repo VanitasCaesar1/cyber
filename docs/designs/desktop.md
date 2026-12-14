@@ -325,7 +325,7 @@ What needs the person doesn't change the sentence: it shows in Needs you and on 
     | A hook is failing | `error` outcomes in the hook log in the last day | **Repair** | A clean run |
 
     Items are ordered as in the table; the tile shows three and **All N**. The bell's dot and the menu bar's count are this list's length.
-*   **This week** counts the last 7 days from the digest: kept by cyber, kept by you, reverted, went stale, retired, waiting. Each number opens Activity, filtered to it. **In 1.0** there is no digest, no Activity and no automatic keeping, so the tile counts from the lessons store: **Kept**, rules whose `kept.at` is in the last 7 days (kept in a session or in the app); **Waiting**, rules `Pending` now; **Retired**, rules `Dismissed` whose `updated` is in the last 7 days. Each number opens Memory on the state of that name (In use, Waiting, Retired), newest change first.
+*   **This week** counts the last 7 days from the digest: kept by you, by an agent and automatically, undone, dismissed, retired and waiting ("Went stale" comes with group B of [lesson-gates.md](lesson-gates.md)). Each number opens Activity, filtered to it. Home moves the digest's "last seen" when shown. **In 1.0** there is no digest, no Activity and no automatic keeping, so the tile counts from the lessons store: **Kept**, rules whose `kept.at` is in the last 7 days (kept in a session or in the app); **Waiting**, rules `Pending` now; **Retired**, rules `Dismissed` whose `updated` is in the last 7 days. Each number opens Memory on the state of that name (In use, Waiting, Retired), newest change first.
 *   **The tall tile**:
     *   "Learning from N agents · M repositories": agents and repositories with a session in the 14 days.
     *   **Auto keep**, the switch for `auto_keep`. Turning it off is immediate; turning it on is person-only and takes the confirmation sheet. When the brake turned it off, the switch says "Off: 2 of 6 automatic keeps were reverted".
@@ -469,7 +469,10 @@ Chips are told apart by **name, glyph and letter**, never by colour. Both marks 
 
 ### Activity
 
-The digest, day by day, from the same model `cyber digest --since <date> --until <date> --json` reads (`lesson-gates.md`'s digest, built on `cyber-view`'s `night::morning`).
+The digest, day by day, from the same model `cyber digest --since <date> --until <date> --json` reads: `cyber-core`'s `changes` ([lesson-gates.md › The digest](lesson-gates.md#the-digest)). `night::morning` stays for the morning screen and reads `changes` too.
+
+*   **In group A** Activity shows rule changes by category (kept, undone, replaced, dismissed, retired, declined) and the health line. Rules the lessons reviewer declined are listed as Declined; a `remember` rule its reviewer declined is listed as waiting, with the reason. Notes changed by dreaming, failed nights as rows of their own and the day-by-day waiting count are not in group A's model; Activity leaves them out until a later design adds them, and the drawing below shows them as they will be.
+*   **Not the record of person-only changes.** `logs/person-<yyyy-mm>.jsonl` stays that record.
 
 ```text
  ┌ 14 DAYS ─────────────────────────────────────────────────────────────┐
