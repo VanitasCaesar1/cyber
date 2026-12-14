@@ -3547,6 +3547,64 @@ fn a_failed_first_keep_says_nothing_was_kept_and_cancel_leaves_the_rest_waiting(
     assert!(!ran(&w, "onboard keep R2 --keep"));
 }
 
+fn keep_with_already_in(already_in: serde_json::Value) -> (World, Runtime<State>) {
+    let w = world();
+    let queue = serde_json::json!({
+        "event": "queue",
+        "waiting": [
+            {"id": "R1", "title": "Use pnpm", "rule": "Use pnpm, never npm.", "scope": "machine", "sessions": 3, "reviewer": "the same correction twice", "already_in": already_in, "evidence": []},
+            {"id": "R2", "title": "Small diffs", "rule": "Keep the diff small.", "scope": "machine", "sessions": 2, "reviewer": null, "already_in": [], "evidence": []}
+        ]
+    });
+    w.put("queue.json", &format!("{queue}\n"));
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    (w, rt)
+}
+
+#[test]
+fn a_draft_that_is_in_no_instruction_file_shows_no_mark() {
+    let (_w, rt) = keep_with_already_in(serde_json::json!([]));
+    assert!(rt.find("welcome/keep/R1/already-in").is_none());
+    assert!(!names(&rt).contains("Already in your"), "{}", names(&rt));
+    let w = world();
+    let mut rt = runtime(&w);
+    at_keep(&w, &mut rt);
+    assert!(rt.find("welcome/keep/R1/already-in").is_none());
+    assert!(!names(&rt).contains("Already in your"));
+}
+
+#[test]
+fn a_draft_that_is_in_one_instruction_file_says_which() {
+    let (w, mut rt) = keep_with_already_in(serde_json::json!([{"file": "CLAUDE.md", "line": 12}]));
+    assert!(rt.find("welcome/keep/R1/already-in").is_some());
+    assert!(
+        names(&rt).contains("Already in your CLAUDE.md."),
+        "{}",
+        names(&rt)
+    );
+    assert!(rt.state.welcome_decide(cyber_app::welcome::How::Keep));
+    decided(&mut rt, 1);
+    assert!(ran(&w, "onboard keep R1 --keep"));
+    frame(&mut rt);
+    assert!(rt.find("welcome/keep/R2/already-in").is_none());
+    assert!(!names(&rt).contains("Already in your"));
+}
+
+#[test]
+fn a_draft_in_two_instruction_files_names_both_once() {
+    let (_w, rt) = keep_with_already_in(serde_json::json!([
+        {"file": "CLAUDE.md", "line": 12},
+        {"file": "CLAUDE.md", "line": 30},
+        {"file": "AGENTS.md", "line": 4}
+    ]));
+    assert!(
+        names(&rt).contains("Already in your CLAUDE.md and AGENTS.md."),
+        "{}",
+        names(&rt)
+    );
+}
+
 #[test]
 fn keep_the_other_n_shows_only_with_two_waiting_and_not_while_a_rule_is_being_edited() {
     let w = world();
@@ -3665,23 +3723,23 @@ fn hooks_with_every_file_unchanged_says_nothing_changes() {
 }
 
 #[test]
-fn an_engine_at_contract_five_is_too_old_for_the_app() {
+fn an_engine_at_contract_six_is_too_old_for_the_app() {
     use cyber_app::welcome::Check;
     let w = world();
     let mut rt = runtime(&w);
-    let five = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.1.0","contract":5}}"#;
-    landed_on_install(&w, &mut rt, five);
+    let six = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"1.1.0","contract":6}}"#;
+    landed_on_install(&w, &mut rt, six);
     assert_eq!(check_of(&rt.state), Some(Check::TooOld));
     assert!(has_name(&rt, "Cyber needs an update."));
 
     let w = world();
     let mut rt = runtime(&w);
-    let six = format!(
+    let seven = format!(
         r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{{"version":"1.1.0","contract":{}}}}}"#,
         cyber_app::onboard::ONBOARD_CONTRACT
     );
-    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 6);
-    open_at(&w, &mut rt, &six);
+    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 7);
+    open_at(&w, &mut rt, &seven);
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
 }
 

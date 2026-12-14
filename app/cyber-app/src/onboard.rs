@@ -14,7 +14,7 @@ pub enum Phase {
     Done,
 }
 
-pub const ONBOARD_CONTRACT: u32 = 6;
+pub const ONBOARD_CONTRACT: u32 = 7;
 
 pub const INSTALL_LINE: &str =
     "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
@@ -776,6 +776,24 @@ pub struct Waiting {
     pub sessions: u64,
     pub evidence: Vec<Evidence>,
     pub reviewer: Option<String>,
+    pub already_in: Vec<String>,
+}
+
+impl Waiting {
+    pub fn already_in_files(&self) -> Option<String> {
+        let mut names: Vec<&str> = Vec::new();
+        for file in &self.already_in {
+            let name = file.rsplit('/').next().unwrap_or(file);
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        match names.as_slice() {
+            [] => None,
+            [one] => Some((*one).to_owned()),
+            [init @ .., last] => Some(format!("{} and {last}", init.join(", "))),
+        }
+    }
 }
 
 pub fn queue(line: &str) -> Option<Vec<Waiting>> {
@@ -810,6 +828,15 @@ pub fn queue(line: &str) -> Option<Vec<Waiting>> {
                         })
                         .unwrap_or_default(),
                     reviewer: w["reviewer"].as_str().map(str::to_owned),
+                    already_in: w["already_in"]
+                        .as_array()
+                        .map(|found| {
+                            found
+                                .iter()
+                                .filter_map(|f| f["file"].as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 })
             })
             .collect(),
@@ -1098,11 +1125,12 @@ mod tests {
         assert!(of("1").too_old());
         assert!(of("2").too_old());
         assert!(of("5").too_old());
-        assert!(!of("6").too_old());
+        assert!(of("6").too_old());
         assert!(!of("7").too_old());
+        assert!(!of("8").too_old());
         assert_eq!(of("7").contract(), 7);
         assert_eq!(of("99999999999").contract(), u32::MAX);
-        assert_eq!(ONBOARD_CONTRACT, 6);
+        assert_eq!(ONBOARD_CONTRACT, 7);
     }
 
     #[test]
@@ -1398,6 +1426,27 @@ mod tests {
             preview(r#"{"event":"preview","rules":[],"text":"x\n"}"#).as_deref(),
             Some("x\n")
         );
+    }
+
+    #[test]
+    fn already_in_names_each_file_once_and_reads_missing_or_odd_as_empty() {
+        let q = queue(r#"{"event":"queue","waiting":[
+            {"id":"A","already_in":[{"file":"CLAUDE.md","line":7},{"file":"CLAUDE.md","line":9}]},
+            {"id":"B","already_in":[{"file":"CLAUDE.md","line":7},{"file":"rules/x.mdc","line":1},{"file":"AGENTS.md","line":2}]},
+            {"id":"C"},
+            {"id":"D","already_in":"CLAUDE.md"},
+            {"id":"E","already_in":[{"line":3},7,{"file":null}]}
+        ]}"#)
+        .unwrap();
+        assert_eq!(q[0].already_in_files().as_deref(), Some("CLAUDE.md"));
+        assert_eq!(
+            q[1].already_in_files().as_deref(),
+            Some("CLAUDE.md, x.mdc and AGENTS.md")
+        );
+        for empty in &q[2..] {
+            assert_eq!(empty.already_in_files(), None);
+            assert!(empty.already_in.is_empty());
+        }
     }
 
     #[test]

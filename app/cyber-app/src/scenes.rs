@@ -894,6 +894,17 @@ pub fn welcome_keep(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_keep_already_in(s: &mut State) {
+    let mut w = welcome_at(crate::welcome::Step::Keep);
+    let mut waiting = sample_waiting();
+    waiting[0].already_in = vec!["CLAUDE.md".to_owned()];
+    w.keep.total = waiting.len();
+    let first = waiting[0].rule.clone();
+    w.keep.waiting = Some(waiting);
+    sized(&mut w, &[], Some(&first));
+    open_welcome(s, w);
+}
+
 pub fn welcome_keep_rest(s: &mut State) {
     use crate::welcome::{KeepRest, Rest};
     let mut w = welcome_at(crate::welcome::Step::Keep);

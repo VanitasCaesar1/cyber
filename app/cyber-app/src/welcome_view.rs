@@ -2357,10 +2357,17 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     let place = format!("{} of {}", k.place(), k.total.max(k.place()));
     let busy = k.deciding.is_some() || k.rest.is_some();
     let key = format!("welcome/keep/{}", r.id);
+    let already = r
+        .already_in_files()
+        .map(|files| format!("Already in your {files}."));
+    let label = match &already {
+        Some(line) => format!("{}. {} {line}", r.title, r.rule),
+        None => format!("{}. {}", r.title, r.rule),
+    };
     let mut card = console::inset(t)
         .key(key.clone())
         .role("group")
-        .label(format!("{}. {}", r.title, r.rule))
+        .label(label)
         .w_full()
         .padding(space::L)
         .gap(space::M)
@@ -2409,6 +2416,16 @@ fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
     if let Some(note) = r.reviewer.as_ref().filter(|n| !n.is_empty()) {
         card = card.child(
             text(format!("Reviewer: {note}"))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        );
+    }
+    if let Some(line) = already {
+        card = card.child(
+            text(line)
+                .key(format!("{key}/already-in"))
                 .font(ty::CAPTION)
                 .color(t.muted)
                 .wrap()

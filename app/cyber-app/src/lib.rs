@@ -1226,6 +1226,7 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-draft-start-all", scenes::welcome_draft_start_all),
             ("welcome-draft", scenes::welcome_draft),
             ("welcome-keep", scenes::welcome_keep),
+            ("welcome-keep-already-in", scenes::welcome_keep_already_in),
             ("welcome-keep-rest", scenes::welcome_keep_rest),
             ("welcome-keep-stopped", scenes::welcome_keep_stopped),
             ("welcome-keep-done", scenes::welcome_keep_done),
