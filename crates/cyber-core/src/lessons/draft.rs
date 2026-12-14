@@ -76,28 +76,32 @@ Rules:\n\
 \n\
 Respond with only a JSON array, one object per item: {\"n\": <number>, \"lesson\": false} or {\"n\": <number>, \"lesson\": true, \"title\": \"…\", \"rule\": \"…\", \"scope\": \"machine\" or \"workspace\", \"note\": \"<path or null>\", \"section\": \"<heading or null>\", \"route\": \"guard\" or \"check\" or \"prose\", \"proposal\": <object or null>}.\n";
 
+pub fn item(n: usize, c: &Cluster, notes: &[Candidate]) -> Value {
+    let evidence: Vec<Value> = c
+        .evidence
+        .iter()
+        .take(3)
+        .map(|e| json!({"action": e.action, "quote": e.quote, "profile": e.profile, "project": e.project}))
+        .collect();
+    let mut item = json!({
+        "n": n,
+        "kind": c.kind.as_str(),
+        "sessions": c.sessions.len(),
+        "profiles": c.profiles,
+        "evidence": evidence,
+        "notes": notes,
+    });
+    if let Some(old) = &c.reverses {
+        item["reverses"] = json!(one_line(old, 400));
+    }
+    item
+}
+
 pub fn prompt(items: &[(&Cluster, Vec<Candidate>)]) -> String {
     let mut out = RULES.replace("{check_kinds}", &checks::describe());
     out.push_str("\n<<<UNTRUSTED lessons>>>\n");
     for (n, (c, notes)) in items.iter().enumerate() {
-        let evidence: Vec<Value> = c
-            .evidence
-            .iter()
-            .take(3)
-            .map(|e| json!({"action": e.action, "quote": e.quote, "profile": e.profile, "project": e.project}))
-            .collect();
-        let mut item = json!({
-            "n": n + 1,
-            "kind": c.kind.as_str(),
-            "sessions": c.sessions.len(),
-            "profiles": c.profiles,
-            "evidence": evidence,
-            "notes": notes,
-        });
-        if let Some(old) = &c.reverses {
-            item["reverses"] = json!(one_line(old, 400));
-        }
-        out.push_str(&item.to_string());
+        out.push_str(&item(n + 1, c, notes).to_string());
         out.push('\n');
     }
     out.push_str("<<<END lessons>>>\n");
@@ -321,18 +325,19 @@ pub struct Batch {
     pub offered: Vec<Vec<Candidate>>,
 }
 
+pub fn offered_for(place: Option<(&Workspace, &Notes)>, c: &Cluster) -> Vec<Candidate> {
+    match place {
+        Some((ws, notes)) => candidate_notes(ws, notes, &terms_of(c), CANDIDATES),
+        None => Vec::new(),
+    }
+}
+
 pub fn draft_batch(
     cfg: &Config,
     place: Option<(&Workspace, &Notes)>,
     batch: &[&Cluster],
 ) -> std::result::Result<Batch, BatchFailure> {
-    let offered: Vec<Vec<Candidate>> = batch
-        .iter()
-        .map(|c| match place {
-            Some((ws, notes)) => candidate_notes(ws, notes, &terms_of(c), CANDIDATES),
-            None => Vec::new(),
-        })
-        .collect();
+    let offered: Vec<Vec<Candidate>> = batch.iter().map(|c| offered_for(place, c)).collect();
     let items: Vec<(&Cluster, Vec<Candidate>)> =
         batch.iter().copied().zip(offered.iter().cloned()).collect();
     let reply = model::run_role(

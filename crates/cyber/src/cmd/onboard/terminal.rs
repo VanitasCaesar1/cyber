@@ -120,6 +120,58 @@ fn when(t: OffsetDateTime) -> String {
     t.format(&DAY).unwrap_or_else(|_| t.date().to_string())
 }
 
+fn program_of(argv: &[String]) -> String {
+    match argv.first().map(String::as_str) {
+        Some("claude") => "claude -p".to_owned(),
+        Some(other) => other.to_owned(),
+        None => "model".to_owned(),
+    }
+}
+
+fn show_evidence(io: &mut Io, group: &onboard::DraftGroup) {
+    let text = |v: &serde_json::Value| v.as_str().map(|s| clip(s, 200));
+    io.say(&format!("    Group {}:", group.id + 1));
+    for e in group.evidence["evidence"].as_array().into_iter().flatten() {
+        let action = text(&e["action"]).map(|a| a.trim_start_matches("agent: ").to_owned());
+        if let Some(action) = action.filter(|a| !a.is_empty()) {
+            io.say(&format!("      The agent did: {action}"));
+        }
+        if let Some(quote) = text(&e["quote"]) {
+            io.say(&format!("      You said: \"{quote}\""));
+        }
+        let mut place = Vec::new();
+        if let Some(profile) = text(&e["profile"]).filter(|p| !p.is_empty()) {
+            place.push(format!("profile {profile}"));
+        }
+        if let Some(project) = text(&e["project"]).filter(|p| !p.is_empty()) {
+            place.push(format!("project {project}"));
+        }
+        if !place.is_empty() {
+            io.say(&format!("      ({})", place.join(", ")));
+        }
+    }
+    for note in group.evidence["notes"].as_array().into_iter().flatten() {
+        let headings: Vec<&str> = note["headings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| h.as_str())
+            .collect();
+        io.say(&format!(
+            "      Could go in: {} ({})",
+            note["path"].as_str().unwrap_or_default(),
+            if headings.is_empty() {
+                "no headings".to_owned()
+            } else {
+                clip(&headings.join(", "), 120)
+            }
+        ));
+    }
+    if let Some(old) = text(&group.evidence["reverses"]) {
+        io.say(&format!("      A draft would replace: \"{old}\""));
+    }
+}
+
 fn clip(text: &str, max: usize) -> String {
     let text = crate::cmd::one_line(text);
     if text.chars().count() <= max {
@@ -525,11 +577,28 @@ fn draft_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
             when(group.last)
         ));
     }
-    let program = match estimate.command.first().map(String::as_str) {
-        Some("claude") => "claude -p".to_owned(),
-        Some(other) => other.to_owned(),
-        None => "model".to_owned(),
-    };
+    let draft_program = program_of(&estimate.commands.draft);
+    let review_program = program_of(&estimate.commands.review);
+    io.say(&format!(
+        "  Drafting makes {}: one `{draft_program}` call for the drafts, then one `{review_program}` call to review each draft.",
+        plural(estimate.calls as u64, "model call", "model calls")
+    ));
+    io.say("  This is what the first group sends, already redacted:");
+    if let Some(first) = estimate.groups.first() {
+        show_evidence(io, first);
+    }
+    let more = estimate.groups.len().saturating_sub(1);
+    if more > 0 && !opts.yes {
+        let question = format!(
+            "  Show all? The evidence for the other {} too.",
+            plural(more as u64, "group", "groups")
+        );
+        if io.confirm(&question, false) == Some(true) {
+            for group in &estimate.groups[1..] {
+                show_evidence(io, group);
+            }
+        }
+    }
     let wanted = if opts.yes {
         if !opts.draft {
             io.say("  Skipping the draft: --yes does not send your history to a model; add --draft to allow it.");
@@ -537,7 +606,7 @@ fn draft_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
         opts.draft
     } else {
         let question = format!(
-            "  Draft rules from these with your own `{program}`? About {} calls; the redacted turns go to your model provider and nowhere else.",
+            "  Draft rules from these with your own `{draft_program}` and `{review_program}`? About {} calls; the redacted turns go to your model provider and nowhere else.",
             estimate.calls
         );
         match io.confirm(&question, true) {
@@ -1044,6 +1113,20 @@ esac"###;
         );
         assert!(said.contains("\"no, use pnpm here, never npm\""), "{said}");
         assert!(said.contains("About 2 calls"), "{said}");
+        assert!(
+            said.contains("Drafting makes 2 model calls: one `sh` call for the drafts, then one `sh` call to review each draft."),
+            "{said}"
+        );
+        assert!(said.contains("Group 1:"), "{said}");
+        assert!(
+            said.contains("The agent did: Installing everything with npm install now"),
+            "{said}"
+        );
+        assert!(
+            said.contains("You said: \"no, use pnpm here, never npm\""),
+            "{said}"
+        );
+        assert!(!said.contains("Show all?"), "{said}");
         assert!(said.contains("Reviewer: confirmed"), "{said}");
         assert!(said.contains("Kept."), "{said}");
         assert!(said.contains("Hooks installed for Claude Code"), "{said}");
@@ -1107,6 +1190,34 @@ esac"###;
             .unwrap()
             .iter()
             .all(|l| l.status != lessons::Status::Kept));
+    }
+
+    #[test]
+    fn the_first_groups_evidence_shows_and_show_all_adds_the_rest() {
+        let rig = Rig::new();
+        rig.model("");
+        for (id, age) in [("p1", 3), ("p2", 4)] {
+            rig.session(id, age, "don't push to main without asking first");
+        }
+        let (result, said) = rig.run("\ny\nn\n\nn\n", Options::default());
+        ok(result);
+        assert!(
+            said.contains("Show all? The evidence for the other 1 group too."),
+            "{said}"
+        );
+        assert!(said.contains("Group 1:"), "{said}");
+        assert!(said.contains("Group 2:"), "{said}");
+        assert!(said.contains("No rules drafted"), "{said}");
+        let rig = Rig::new();
+        rig.model("");
+        for (id, age) in [("p1", 3), ("p2", 4)] {
+            rig.session(id, age, "don't push to main without asking first");
+        }
+        let (result, said) = rig.run("\nn\nn\n\nn\n", Options::default());
+        ok(result);
+        assert!(said.contains("Group 1:"), "{said}");
+        assert!(!said.contains("Group 2:"), "{said}");
+        assert!(said.contains("No rules drafted"), "{said}");
     }
 
     #[test]

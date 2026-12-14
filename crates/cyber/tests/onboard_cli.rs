@@ -35,6 +35,17 @@ case "$p" in
 esac
 "###;
 
+const LOGGING_MODEL: &str = r###"#!/bin/sh
+p=$(cat)
+case "$p" in
+*"## Proposed rule"*)
+  printf '%s' '{"result":"{\"verdict\":\"confirm\",\"notes\":\"the same correction twice\",\"route_ok\":true}"}';;
+*)
+  printf '%s' "$p" > "$HOME/.claude/draft-prompt.txt"
+  printf '%s' '{"result":"[{\"n\":1,\"lesson\":true,\"title\":\"Use pnpm\",\"rule\":\"Use pnpm, never npm.\",\"scope\":\"machine\",\"note\":null,\"section\":null,\"route\":\"prose\",\"proposal\":null}]"}';;
+esac
+"###;
+
 const LAUNCHCTL: &str = "#!/bin/sh\necho \"$@\" >> \"$HOME/launchctl.log\"\nexit 0\n";
 
 const PNPM: &str = "no, use pnpm here, never npm";
@@ -306,7 +317,7 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 5);
+    assert_eq!(line["engine"]["contract"], 6);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -478,6 +489,83 @@ fn draft_estimate_names_the_runner_the_lessons_role_runs() {
 }
 
 #[test]
+fn each_groups_evidence_is_what_the_model_receives_in_its_draft_call() {
+    let rig = Rig::new();
+    rig.read_all();
+    executable(&rig.base.join("bin/claude"), LOGGING_MODEL);
+    let estimate = rig.json(&["onboard", "draft", "--estimate"]);
+    assert_eq!(estimate.code, Some(0), "{}", estimate.stdout);
+    let groups = estimate.event("estimate").unwrap()["groups"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(groups.len(), 1);
+    let run = rig.json(&["onboard", "draft", "--calls", "2"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let prompt = fs::read_to_string(rig.home().join(".claude/draft-prompt.txt")).unwrap();
+    let start =
+        prompt.find("<<<UNTRUSTED lessons>>>\n").unwrap() + "<<<UNTRUSTED lessons>>>\n".len();
+    let end = prompt.find("<<<END lessons>>>").unwrap();
+    let sent: Vec<Value> = prompt[start..end]
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(sent.len(), groups.len());
+    for (group, item) in groups.iter().zip(&sent) {
+        assert_eq!(&group["evidence"], item);
+    }
+    let first = &groups[0]["evidence"]["evidence"][0];
+    assert!(first["quote"].as_str().unwrap().contains("pnpm"));
+    assert_eq!(
+        first["action"],
+        "agent: Installing everything with npm install now"
+    );
+    assert_eq!(first["project"], "example");
+}
+
+#[test]
+fn a_reviewer_override_shows_in_the_estimates_review_command() {
+    let rig = Rig::new();
+    rig.read_all();
+    let config = rig.cyber_home().join("config.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!("reviewer_command_override = [\"other-reviewer\", \"--print\"]\n{text}"),
+    )
+    .unwrap();
+    let estimate = rig.json(&["onboard", "draft", "--estimate"]);
+    assert_eq!(estimate.code, Some(0), "{}", estimate.stdout);
+    let line = estimate.event("estimate").unwrap();
+    assert_eq!(
+        line["commands"]["review"],
+        json!(["other-reviewer", "--print"])
+    );
+    assert_eq!(line["commands"]["draft"][0], "claude");
+    assert_eq!(line["command"], line["commands"]["draft"]);
+}
+
+#[test]
+fn a_planted_secret_is_not_in_the_estimate() {
+    let rig = Rig::new();
+    rig.session(
+        ".claude",
+        "r9",
+        1,
+        &format!("{PNPM}, my key is AKIAFAKEFAKEFAKE0000"),
+    );
+    rig.read_all();
+    let estimate = rig.json(&["onboard", "draft", "--estimate"]);
+    assert_eq!(estimate.code, Some(0), "{}", estimate.stdout);
+    assert!(estimate.stdout.contains("pnpm"));
+    assert!(
+        !estimate.stdout.contains("AKIAFAKEFAKEFAKE0000"),
+        "{}",
+        estimate.stdout
+    );
+}
+
+#[test]
 fn draft_refuses_a_wrong_calls_and_streams_with_the_fake_model() {
     let rig = Rig::new();
     rig.read_all();
@@ -491,6 +579,8 @@ fn draft_refuses_a_wrong_calls_and_streams_with_the_fake_model() {
     assert_eq!(line["groups"][0]["sessions"], 2);
     assert_eq!(line["model"]["found"], true);
     assert_eq!(line["command"][0], "claude");
+    assert_eq!(line["commands"]["draft"], line["command"]);
+    assert_eq!(line["commands"]["review"][0], "claude");
 
     for wrong in ["1", "3", "0"] {
         let refused = rig.json(&["onboard", "draft", "--calls", wrong]);

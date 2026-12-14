@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::Serialize;
+use serde_json::Value;
 use time::OffsetDateTime;
 use ulid::Ulid;
 
@@ -28,27 +29,34 @@ pub struct Group {
     pub sessions: usize,
     #[serde(with = "time::serde::rfc3339")]
     pub last: OffsetDateTime,
+    pub evidence: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Commands {
+    pub draft: Vec<String>,
+    pub review: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Estimate {
     pub groups: Vec<Group>,
     pub calls: usize,
-    pub command: Vec<String>,
+    pub commands: Commands,
     pub unmatched: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consent {
     calls: usize,
-    command: Vec<String>,
+    commands: Commands,
 }
 
 impl Consent {
     pub fn to(estimate: &Estimate) -> Consent {
         Consent {
             calls: estimate.calls,
-            command: estimate.command.clone(),
+            commands: estimate.commands.clone(),
         }
     }
 }
@@ -126,13 +134,22 @@ pub enum Event {
     End(DraftEnd),
 }
 
-fn lessons_command(cfg: &Config) -> Vec<String> {
-    match runners::plan(cfg) {
-        Ok(plan) => plan
-            .runner(Role::Lessons)
+fn commands_for(cfg: &Config) -> Commands {
+    let plan = runners::plan(cfg).ok();
+    let run = |role: Role, fallback: Vec<String>| {
+        plan.as_ref()
+            .and_then(|p| p.runner(role))
             .map(Runner::argv)
-            .unwrap_or_else(|| cfg.model_command.clone()),
-        Err(_) => cfg.model_command.clone(),
+            .unwrap_or(fallback)
+    };
+    Commands {
+        draft: run(Role::Lessons, cfg.model_command.clone()),
+        review: run(
+            Role::Review,
+            cfg.reviewer_command_override
+                .clone()
+                .unwrap_or_else(|| cfg.model_command.clone()),
+        ),
     }
 }
 
@@ -203,6 +220,11 @@ impl Plan {
                 .then_with(|| a.0.cmp(&b.0))
         });
         chosen.truncate(MAX_GROUPS);
+        let notes = match ws {
+            Some(ws) => Some(Notes::scan(&ws.notes_root())?),
+            None => None,
+        };
+        let place = ws.zip(notes.as_ref());
         let estimate = Estimate {
             groups: chosen
                 .iter()
@@ -216,6 +238,7 @@ impl Plan {
                         .unwrap_or_default(),
                     sessions: c.sessions.len(),
                     last: c.last,
+                    evidence: draft::item(id + 1, c, &draft::offered_for(place, c)),
                 })
                 .collect(),
             calls: if chosen.is_empty() {
@@ -223,12 +246,8 @@ impl Plan {
             } else {
                 1 + chosen.len()
             },
-            command: lessons_command(cfg),
+            commands: commands_for(cfg),
             unmatched: placed.left,
-        };
-        let notes = match ws {
-            Some(ws) => Some(Notes::scan(&ws.notes_root())?),
-            None => None,
         };
         Ok(Plan {
             cfg: cfg.clone(),

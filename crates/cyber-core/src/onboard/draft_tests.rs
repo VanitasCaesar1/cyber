@@ -246,12 +246,12 @@ fn the_estimate_names_the_command_the_lessons_role_runs() {
     cfg.roles = toml::from_str("default = \"b\"\nlessons = \"a\"\n").unwrap();
     let plan = Plan::preview(&cfg, None).unwrap();
     assert_eq!(
-        plan.estimate().command,
+        plan.estimate().commands.draft,
         ["lessons-model", "{system_prompt}"].map(String::from)
     );
     assert_eq!(
         crate::onboard::model_check(&cfg).looked_for[0],
-        plan.estimate().command[0]
+        plan.estimate().commands.draft[0]
     );
 }
 
@@ -263,7 +263,8 @@ fn the_estimate_names_the_groups_and_the_calls_and_makes_no_call() {
     let estimate = plan.estimate();
     assert_eq!(estimate.groups.len(), 2);
     assert_eq!(estimate.calls, 3);
-    assert_eq!(estimate.command, fake.cfg().model_command);
+    assert_eq!(estimate.commands.draft, fake.cfg().model_command);
+    assert_eq!(estimate.commands.review, fake.cfg().model_command);
     assert!(estimate.groups[0].quote.contains("pnpm"));
     assert_eq!(estimate.groups[0].sessions, 3);
     assert_eq!(estimate.groups[1].sessions, 2);
@@ -303,7 +304,12 @@ fn nothing_is_drafted_without_a_consent_that_matches_the_estimate() {
     let (fake, _) = ready();
     let plan = fake.plan();
     let mut other = plan.estimate().clone();
-    other.command = vec!["another-model".to_owned()];
+    other.commands.draft = vec!["another-model".to_owned()];
+    let refused = plan.start(Consent::to(&other)).err().unwrap();
+    assert!(refused.to_string().contains("different estimate"));
+    let plan = fake.plan();
+    let mut other = plan.estimate().clone();
+    other.commands.review = vec!["another-model".to_owned()];
     let refused = plan.start(Consent::to(&other)).err().unwrap();
     assert!(refused.to_string().contains("different estimate"));
     let plan = fake.plan();
@@ -760,6 +766,145 @@ fn with_a_notes_folder_a_workspace_rule_is_kept_into_a_note_with_a_receipt() {
     let text = fs::read_to_string(dir.path().join(&note)).unwrap();
     assert!(text.contains(&waiting[0].rule), "{text}");
     assert!(dir.path().join(".cyber").exists());
+}
+
+fn draft_prompt_items(prompt: &str) -> Vec<serde_json::Value> {
+    let start =
+        prompt.find("<<<UNTRUSTED lessons>>>\n").unwrap() + "<<<UNTRUSTED lessons>>>\n".len();
+    let end = prompt.find("<<<END lessons>>>").unwrap();
+    prompt[start..end]
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn each_groups_evidence_is_what_the_draft_call_sends() {
+    let fake = Fake::new();
+    fake.history(PNPM);
+    let (_dir, ws) = workspace(&fake);
+    let plan = Plan::prepare(fake.cfg(), Some(&ws)).unwrap();
+    let estimate = plan.estimate().clone();
+    assert_eq!(estimate.groups.len(), 2);
+    let titles = fake.titles_for(&plan);
+    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    fake.drafts(&refs);
+    assert!(fake.calls().is_empty());
+    let mut drafting = plan.start(Consent::to(&estimate)).unwrap();
+    run(&mut drafting);
+    let prompts = fs::read_to_string(fake.stubs.join("prompts")).unwrap();
+    let sent = draft_prompt_items(&prompts);
+    assert_eq!(sent.len(), estimate.groups.len());
+    for (group, item) in estimate.groups.iter().zip(&sent) {
+        assert_eq!(&group.evidence, item);
+        assert_eq!(group.evidence["n"], group.id + 1);
+    }
+    let first = &estimate.groups[0].evidence;
+    assert!(first["evidence"][0]["quote"]
+        .as_str()
+        .unwrap()
+        .contains("pnpm"));
+    assert!(first["evidence"][0]["action"].is_string());
+    assert!(first["evidence"][0].get("profile").is_some());
+    assert!(first["evidence"][0].get("project").is_some());
+    assert_eq!(first["notes"][0]["path"], "notes/Agent rules.md");
+    assert_eq!(
+        first["notes"][0]["headings"][1],
+        "Tools, pnpm, npm and push"
+    );
+}
+
+#[test]
+fn an_item_names_the_rule_a_draft_would_replace_and_is_the_line_the_prompt_holds() {
+    let now = OffsetDateTime::now_utc();
+    let cluster = crate::lessons::detect::Cluster {
+        kind: lessons::Kind::Correction,
+        key: "k".to_owned(),
+        terms: Default::default(),
+        count: 1,
+        evidence: vec![lessons::Evidence {
+            session: "s1".to_owned(),
+            ordinal: 1,
+            profile: Some("work".to_owned()),
+            project: Some("tern".to_owned()),
+            at: now,
+            quote: PNPM.to_owned(),
+            action: Some("ran npm install".to_owned()),
+        }],
+        sessions: ["s1".to_owned()].into(),
+        profiles: ["work".to_owned()].into(),
+        first: now,
+        last: now,
+        most_in_a_day: 1,
+        reverses: Some("Use npm for installs.".to_owned()),
+    };
+    let item = lessons::draft::item(1, &cluster, &[]);
+    assert_eq!(item["reverses"], "Use npm for installs.");
+    assert_eq!(item["evidence"][0]["action"], "ran npm install");
+    assert_eq!(item["evidence"][0]["profile"], "work");
+    assert_eq!(item["evidence"][0]["project"], "tern");
+    let prompt = lessons::draft::prompt(&[(&cluster, Vec::new())]);
+    assert_eq!(draft_prompt_items(&prompt), [item]);
+}
+
+#[test]
+fn a_review_override_shows_in_the_review_command_and_not_the_draft_command() {
+    let fake = Fake::new();
+    fake.history(PNPM);
+    let mut cfg = fake.cfg().clone();
+    cfg.reviewer_command_override = Some(
+        ["reviewer-model", "{system_prompt}"]
+            .map(String::from)
+            .to_vec(),
+    );
+    let estimate = Plan::preview(&cfg, None).unwrap().estimate().clone();
+    assert_eq!(estimate.commands.draft, cfg.model_command);
+    assert_eq!(
+        estimate.commands.review,
+        ["reviewer-model", "{system_prompt}"].map(String::from)
+    );
+    let value = serde_json::to_value(&estimate).unwrap();
+    assert_eq!(value["commands"]["review"][0], "reviewer-model");
+    assert_eq!(value["commands"]["draft"][0], "sh");
+}
+
+#[test]
+fn a_run_whose_commands_changed_since_the_estimate_is_refused() {
+    let fake = Fake::new();
+    fake.history(PNPM);
+    let consent = Consent::to(fake.plan().estimate());
+    let mut cfg = fake.cfg().clone();
+    cfg.reviewer_command_override = Some(vec!["other-reviewer".to_owned()]);
+    let refused = Plan::prepare(&cfg, None)
+        .unwrap()
+        .start(consent)
+        .err()
+        .unwrap();
+    assert!(refused.to_string().contains("different estimate"));
+    let consent = Consent::to(fake.plan().estimate());
+    let mut cfg = fake.cfg().clone();
+    cfg.model_command = vec!["other-drafter".to_owned()];
+    let refused = Plan::prepare(&cfg, None)
+        .unwrap()
+        .start(consent)
+        .err()
+        .unwrap();
+    assert!(refused.to_string().contains("different estimate"));
+    assert!(fake.calls().is_empty());
+    assert_eq!(
+        state::status(fake.home()).unwrap(),
+        Status::InProgress(Step::Index)
+    );
+}
+
+#[test]
+fn no_planted_secret_is_in_the_estimate() {
+    let fake = Fake::new();
+    fake.history(&format!("{PNPM}. my key is {KEY}"));
+    let estimate = fake.plan().estimate().clone();
+    let text = serde_json::to_string(&estimate).unwrap();
+    assert!(text.contains("pnpm"));
+    assert!(!text.contains(KEY), "{text}");
 }
 
 #[test]
