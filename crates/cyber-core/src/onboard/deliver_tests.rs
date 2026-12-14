@@ -71,6 +71,21 @@ impl World {
         listing
     }
 
+    fn with_every_agent(&self) -> Listing {
+        let mut listing = self.with_codex(1);
+        for tool in ["cursor", "gemini"] {
+            listing.agents.push(Agent {
+                tool,
+                sessions: 1,
+                bytes: 10,
+                newest: None,
+                oldest: None,
+                dirs: Vec::new(),
+            });
+        }
+        listing
+    }
+
     fn exclude_work(&mut self) {
         let work = self.claude("-work").join("projects");
         self.env.cfg.exclude_roots = vec![work.to_string_lossy().into_owned()];
@@ -553,4 +568,212 @@ fn an_agent_with_no_hook_writer_is_refused_naming_the_agents_deliver_covers() {
         }
     }
     assert!(!path(w.home()).exists());
+}
+
+fn parsed(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap()
+}
+
+fn on_disk(file: &Path) -> serde_json::Value {
+    parsed(&fs::read_to_string(file).unwrap())
+}
+
+fn event_entries(value: &serde_json::Value) -> BTreeMap<String, Vec<serde_json::Value>> {
+    value["hooks"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(event, entries)| (event.clone(), entries.as_array().unwrap().clone()))
+        .collect()
+}
+
+#[test]
+fn lines_equal_what_deliver_writes_for_every_agent() {
+    let w = World::new();
+    let listing = w.with_every_agent();
+    let before = tree(w.user());
+    let plan = hook_plan(w.cfg(), &w.dirs, &listing).unwrap();
+    assert_eq!(tree(w.user()), before);
+    let agents: Vec<RowAgent> = plan.agents.iter().map(|a| a.agent).collect();
+    assert_eq!(
+        agents,
+        [
+            RowAgent::ClaudeCode,
+            RowAgent::Codex,
+            RowAgent::Cursor,
+            RowAgent::Gemini
+        ]
+    );
+    let planned: Vec<(PathBuf, String)> = plan
+        .agents
+        .iter()
+        .flat_map(|a| &a.files)
+        .map(|f| {
+            assert_eq!(f.change, Change::Write, "{}", f.file.display());
+            assert_eq!(f.removes, None, "{}", f.file.display());
+            (f.file.clone(), f.lines.clone().expect("lines for a write"))
+        })
+        .collect();
+    assert_eq!(planned.len(), 5);
+    deliver(w.cfg(), &w.dirs, &listing, &agents).unwrap();
+    for (file, lines) in planned {
+        let lines = parsed(&lines);
+        let written = on_disk(&file);
+        assert_eq!(
+            event_entries(&lines),
+            event_entries(&written),
+            "{}",
+            file.display()
+        );
+        assert_eq!(lines.as_object().unwrap().len(), 1);
+        assert!(
+            event_entries(&lines).values().flatten().all(|entry| entry
+                .to_string()
+                .contains("hook session-start")
+                || entry.to_string().contains("hook prompt")
+                || entry.to_string().contains("hook session-end")),
+            "{}",
+            file.display()
+        );
+    }
+}
+
+#[test]
+fn lines_carry_only_the_entries_cyber_adds_beside_the_ones_already_there() {
+    let w = World::new();
+    let file = w.claude("").join("settings.json");
+    let theirs = json!({"hooks": [{"type": "command", "command": "/usr/bin/true"}]});
+    fs::write(
+        &file,
+        json!({"theme": "dark", "hooks": {"PostToolUse": [theirs.clone()]}}).to_string(),
+    )
+    .unwrap();
+    let before = fs::read(&file).unwrap();
+    let plan = hook_plan(w.cfg(), &w.dirs, &w.listing()).unwrap();
+    let entry = plan.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == file)
+        .unwrap()
+        .clone();
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let lines = event_entries(&parsed(&entry.lines.unwrap()));
+    assert_eq!(
+        lines.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["SessionEnd", "SessionStart", "UserPromptSubmit"]
+    );
+    deliver(w.cfg(), &w.dirs, &w.listing(), &[RowAgent::ClaudeCode]).unwrap();
+    let written = on_disk(&file);
+    assert_eq!(written["theme"], "dark");
+    let on_disk_entries = event_entries(&written);
+    assert_eq!(on_disk_entries["PostToolUse"], [theirs]);
+    for (event, entries) in lines {
+        assert_eq!(on_disk_entries[&event], entries, "{event}");
+    }
+}
+
+#[test]
+fn a_replaced_entry_shows_as_it_will_stand_and_an_up_to_date_file_shows_none() {
+    let w = World::new();
+    let file = w.claude("").join("settings.json");
+    fs::write(
+        &file,
+        json!({"hooks": {"SessionStart": [
+            {"hooks": [{"type": "command", "command": "/old/place/cyber hook session-start"}]}
+        ]}})
+        .to_string(),
+    )
+    .unwrap();
+    let listing = w.listing();
+    let plan = hook_plan(w.cfg(), &w.dirs, &listing).unwrap();
+    let entry = plan.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == file)
+        .unwrap()
+        .clone();
+    let lines = event_entries(&parsed(&entry.lines.unwrap()));
+    assert!(!lines["SessionStart"][0].to_string().contains("/old/place"));
+    deliver(w.cfg(), &w.dirs, &listing, &[RowAgent::ClaudeCode]).unwrap();
+    let written = event_entries(&on_disk(&file));
+    for (event, entries) in &lines {
+        assert_eq!(&written[event], entries, "{event}");
+    }
+    let again = hook_plan(w.cfg(), &w.dirs, &listing).unwrap();
+    let done = again.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == file)
+        .unwrap();
+    assert_eq!(done.change, Change::Unchanged);
+    assert_eq!((&done.lines, &done.removes), (&None, &None));
+}
+
+#[test]
+fn claude_codes_removes_lists_exactly_the_user_level_entries_it_takes_out() {
+    let w = World::new();
+    let file = w.claude("").join("settings.json");
+    let user_level =
+        json!({"type": "command", "command": "/old/cyber hook session-start --rules-only"});
+    let mine = json!({"type": "command", "command": "/usr/bin/true"});
+    fs::write(
+        &file,
+        json!({"hooks": {"SessionStart": [
+            {"hooks": [user_level.clone()]},
+            {"hooks": [mine.clone()]}
+        ]}})
+        .to_string(),
+    )
+    .unwrap();
+    let before = fs::read(&file).unwrap();
+    let listing = w.listing();
+    let plan = hook_plan(w.cfg(), &w.dirs, &listing).unwrap();
+    let entry = plan.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == file)
+        .unwrap()
+        .clone();
+    assert_eq!(entry.change, Change::Replace);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let removes = event_entries(&parsed(&entry.removes.unwrap()));
+    assert_eq!(
+        removes.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["SessionStart"]
+    );
+    assert_eq!(removes["SessionStart"].len(), 1);
+    assert_eq!(removes["SessionStart"][0], user_level);
+    deliver(w.cfg(), &w.dirs, &listing, &[RowAgent::ClaudeCode]).unwrap();
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(!written.contains("--rules-only"));
+    assert!(written.contains("/usr/bin/true"));
+    let other = plan.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == w.claude("-work").join("settings.json"))
+        .unwrap();
+    assert_eq!(other.removes, None);
+}
+
+#[test]
+fn removes_in_a_mixed_group_lists_only_cybers_hook() {
+    let w = World::new();
+    let file = w.claude("").join("settings.json");
+    let user_level =
+        json!({"type": "command", "command": "/old/cyber hook session-start --rules-only"});
+    let mine = json!({"type": "command", "command": "/usr/bin/true"});
+    fs::write(
+        &file,
+        json!({"hooks": {"SessionStart": [{"hooks": [mine.clone(), user_level.clone()]}]}})
+            .to_string(),
+    )
+    .unwrap();
+    let plan = hook_plan(w.cfg(), &w.dirs, &w.listing()).unwrap();
+    let entry = plan.agents[0]
+        .files
+        .iter()
+        .find(|f| f.file == file)
+        .unwrap();
+    let removes = event_entries(&parsed(entry.removes.as_ref().unwrap()));
+    assert_eq!(removes["SessionStart"], [user_level]);
 }

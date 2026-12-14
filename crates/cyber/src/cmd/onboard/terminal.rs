@@ -715,6 +715,16 @@ fn deliver_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
                     "    {verb} {}",
                     crate::cmd::visible(&f.file.display().to_string())
                 ));
+                for (head, text) in [
+                    ("entries cyber writes", &f.lines),
+                    ("entries cyber takes out", &f.removes),
+                ] {
+                    let Some(text) = text else { continue };
+                    io.say(&format!("      {head}:"));
+                    for line in text.lines() {
+                        io.say(&format!("        {}", crate::cmd::visible(line)));
+                    }
+                }
             }
             for removed in &a.removes {
                 io.say(&format!(

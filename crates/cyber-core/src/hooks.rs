@@ -596,23 +596,23 @@ pub(crate) fn install_file_locked(
 }
 
 pub fn plan_install(path: &Path, agent: Agent, bin: &str) -> Result<SettingsPlan> {
-    plan_with(path, |tree| {
-        let done = install_tree(tree, path, agent, bin)?;
+    plan_with_entries(path, |tree, entries| {
+        let done = install_tree(tree, path, agent, bin, entries)?;
         Ok((done.added, done.updated, Vec::new()))
     })
 }
 
 pub fn plan_uninstall(path: &Path, agent: Agent) -> Result<SettingsPlan> {
-    plan_with(path, |tree| {
-        Ok((Vec::new(), Vec::new(), uninstall_tree(tree, agent)))
+    plan_with_entries(path, |tree, entries| {
+        Ok((Vec::new(), Vec::new(), uninstall_tree(tree, agent, entries)))
     })
 }
 
 pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan> {
-    plan_with(path, |tree| {
+    plan_with_entries(path, |tree, entries| {
         let mut removed: Events = Vec::new();
         for &agent in agents {
-            for event in uninstall_tree(tree, agent) {
+            for event in uninstall_tree(tree, agent, entries) {
                 if !removed.contains(&event) {
                     removed.push(event);
                 }
@@ -623,21 +623,52 @@ pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan>
 }
 
 pub fn plan_claude_full(path: &Path, bin: &str) -> Result<SettingsPlan> {
-    plan_with(path, |tree| {
-        let removed = uninstall_tree(tree, Agent::ClaudeCodeUser);
-        let done = install_tree(tree, path, Agent::ClaudeCode, bin)?;
+    plan_with_entries(path, |tree, entries| {
+        let removed = uninstall_tree(tree, Agent::ClaudeCodeUser, entries);
+        let done = install_tree(tree, path, Agent::ClaudeCode, bin, entries)?;
         Ok((done.added, done.updated, removed))
     })
 }
 
 type Events = Vec<&'static str>;
 
+#[derive(Default)]
+struct Entries {
+    lines: Vec<(&'static str, J)>,
+    removes: Vec<(&'static str, J)>,
+}
+
+fn entries_text(entries: &[(&'static str, J)]) -> Option<String> {
+    if entries.is_empty() {
+        return None;
+    }
+    let mut events: Vec<(String, J)> = Vec::new();
+    for (event, entry) in entries {
+        match events.iter_mut().find(|(k, _)| k == event) {
+            Some((_, J::Array(items))) => items.push(entry.clone()),
+            _ => events.push(((*event).to_owned(), J::Array(vec![entry.clone()]))),
+        }
+    }
+    let tree = J::Object(vec![("hooks".into(), J::Object(events))]);
+    let mut text = String::new();
+    tree.write(&mut text, 0);
+    Some(text)
+}
+
 fn plan_with(
     path: &Path,
     change: impl FnOnce(&mut J) -> Result<(Events, Events, Events)>,
 ) -> Result<SettingsPlan> {
+    plan_with_entries(path, |tree, _| change(tree))
+}
+
+fn plan_with_entries(
+    path: &Path,
+    change: impl FnOnce(&mut J, &mut Entries) -> Result<(Events, Events, Events)>,
+) -> Result<SettingsPlan> {
     let mut tree = read(path)?.unwrap_or(J::Object(Vec::new()));
-    let (added, updated, removed) = change(&mut tree)?;
+    let mut entries = Entries::default();
+    let (added, updated, removed) = change(&mut tree, &mut entries)?;
     let mut text = String::new();
     tree.write(&mut text, 0);
     text.push('\n');
@@ -654,13 +685,21 @@ fn plan_with(
         path: path.to_path_buf(),
         change: kind,
         text,
+        lines: entries_text(&entries.lines),
+        removes: entries_text(&entries.removes),
         added,
         updated,
         removed,
     })
 }
 
-fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
+fn install_tree(
+    tree: &mut J,
+    path: &Path,
+    agent: Agent,
+    bin: &str,
+    entries: &mut Entries,
+) -> Result<Installed> {
     let mut done = Installed::default();
     if agent == Agent::Cursor && tree.get("version").is_none() {
         if let J::Object(entries) = tree {
@@ -686,11 +725,17 @@ fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<In
             if value.runs(&wanted) {
                 if value.repoint(&wanted, &command) {
                     done.updated.push(event);
+                    if let J::Array(items) = &*value {
+                        for item in items.iter().filter(|item| holds(item, &wanted)) {
+                            entries.lines.push((event, item.clone()));
+                        }
+                    }
                 }
                 continue;
             }
         }
         let entry = agent.entry(bin, sub);
+        entries.lines.push((event, entry.clone()));
         match events.iter_mut().find(|(k, _)| k == event) {
             Some((_, J::Array(items))) => items.push(entry),
             Some(_) => {
@@ -704,6 +749,11 @@ fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<In
         done.added.push(event);
     }
     Ok(done)
+}
+
+fn holds(item: &J, wanted: &str) -> bool {
+    is_ours(item, wanted)
+        || matches!(item.get("hooks"), Some(J::Array(hooks)) if hooks.iter().any(|h| is_ours(h, wanted)))
 }
 
 fn is_ours(h: &J, wanted: &str) -> bool {
@@ -743,7 +793,7 @@ pub(crate) fn uninstall_file_locked(
     Ok(plan.removed)
 }
 
-fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
+fn uninstall_tree(tree: &mut J, agent: Agent, taken: &mut Entries) -> Vec<&'static str> {
     let mut removed = Vec::new();
     let Some(J::Object(events)) = tree.get_mut("hooks") else {
         return removed;
@@ -754,11 +804,23 @@ fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
             continue;
         };
         let before = entries.len();
+        taken.removes.extend(
+            entries
+                .iter()
+                .filter(|e| is_ours(e, &wanted))
+                .map(|e| (event, e.clone())),
+        );
         entries.retain(|e| !is_ours(e, &wanted));
         let mut any = entries.len() != before;
         for entry in entries.iter_mut() {
             if let Some(J::Array(hooks)) = entry.get_mut("hooks") {
                 let n = hooks.len();
+                taken.removes.extend(
+                    hooks
+                        .iter()
+                        .filter(|h| is_ours(h, &wanted))
+                        .map(|h| (event, h.clone())),
+                );
                 hooks.retain(|h| !is_ours(h, &wanted));
                 any |= hooks.len() != n;
             }
@@ -887,6 +949,8 @@ pub struct SettingsPlan {
     pub path: PathBuf,
     pub change: &'static str,
     pub text: String,
+    pub lines: Option<String>,
+    pub removes: Option<String>,
     pub added: Vec<&'static str>,
     pub updated: Vec<&'static str>,
     pub removed: Vec<&'static str>,
@@ -1098,6 +1162,8 @@ pub fn guard_plan(
         path: path.to_path_buf(),
         change,
         text,
+        lines: None,
+        removes: None,
         added: Vec::new(),
         updated: Vec::new(),
         removed: Vec::new(),
@@ -1109,6 +1175,8 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "none",
         text,
+        lines: None,
+        removes: None,
         added: Vec::new(),
         updated: Vec::new(),
         removed: Vec::new(),
@@ -1149,6 +1217,8 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "remove",
         text,
+        lines: None,
+        removes: None,
         added: Vec::new(),
         updated: Vec::new(),
         removed: Vec::new(),

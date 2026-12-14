@@ -687,6 +687,13 @@ pub struct KeptCopy {
     pub removable: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntries {
+    pub file: PathBuf,
+    pub lines: Option<String>,
+    pub removes: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AllReport {
     pub v: u32,
@@ -704,6 +711,8 @@ pub struct AllReport {
     pub copies_unreadable: Vec<PathBuf>,
     pub copies_unfinished: bool,
     pub warnings: Vec<Warning>,
+    #[serde(skip)]
+    pub entries: Vec<FileEntries>,
 }
 
 fn default_file(agent: RowAgent, dirs: &AgentDirs) -> Option<(Option<PathBuf>, PathBuf)> {
@@ -931,6 +940,13 @@ fn install_with(
                 continue;
             }
             claude_on |= agent == RowAgent::ClaudeCode;
+            if plan.lines.is_some() || plan.removes.is_some() {
+                report.entries.push(FileEntries {
+                    file: file.clone(),
+                    lines: plan.lines.clone(),
+                    removes: plan.removes.clone(),
+                });
+            }
             if !plan.removed.is_empty() {
                 report.replaced.push(file.clone());
             } else if plan.change != "none" {
