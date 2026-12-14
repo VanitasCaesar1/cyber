@@ -704,10 +704,13 @@ fn skip_setup_at_install_lands_on_home_and_records_the_skip() {
     frame(&mut rt);
     assert!(!names(&rt).contains("Add to terminal"));
 
-    let state: Value = serde_json::from_str(
-        &fs::read_to_string(s.home.join("onboard-state.json")).unwrap_or_default(),
-    )
-    .unwrap_or_else(|e| panic!("no skip was recorded: {e}"));
+    let record = s.home.join("onboard-state.json");
+    let read =
+        || -> Option<Value> { serde_json::from_str(&fs::read_to_string(&record).ok()?).ok() };
+    wait_for(&mut rt, "the skip to be recorded", |_| {
+        read().is_some_and(|v| v["skipped"] == true)
+    });
+    let state = read().expect("the skip record");
     assert_eq!(state["skipped"], true, "{state}");
     assert_eq!(state["done"], false, "{state}");
     let (_, said) = s.cyber(&s.bundle, &["onboard", "status"]);
