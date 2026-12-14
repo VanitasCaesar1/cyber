@@ -53,7 +53,6 @@ RETURN_PRESSES = (
     "welcome-install",
     "welcome-engine",
     "welcome-detect",
-    "welcome-draft",
     "welcome-keep",
 )
 RETURN_HELD = ("welcome-keep-rest", "welcome-keep-stopped")
@@ -169,6 +168,7 @@ def main():
                 "welcome-counting": "Skip drafting",
                 "welcome-ranked": "Skip drafting",
                 "welcome-draft": "Stop drafting",
+                "welcome-draft-start": "Skip drafting",
                 "welcome-keep": "Review hooks",
                 "welcome-keep-rest": "Review hooks",
                 "welcome-keep-stopped": "Review hooks",

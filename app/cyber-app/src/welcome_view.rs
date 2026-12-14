@@ -356,7 +356,26 @@ fn install_check_words(w: &Welcome) -> Words {
     }
 }
 
+fn draft_pending_words(w: &Welcome) -> Words {
+    let because = match &w.estimate {
+        None => Some("Cyber is working out the calls.".to_owned()),
+        Some(e) if !e.model_found => Some("Add a model to draft rules.".to_owned()),
+        Some(e) if e.calls == 0 => Some("There is nothing to draft from.".to_owned()),
+        Some(_) => None,
+    };
+    Words {
+        headline: "Draft with your model.".to_owned(),
+        sentence: "Nothing is sent until you press Start drafting.".to_owned(),
+        primary: "Start drafting",
+        leave: Some("Skip drafting"),
+        because,
+    }
+}
+
 fn draft_words(w: &Welcome) -> Words {
+    if w.draft_pending() {
+        return draft_pending_words(w);
+    }
     let d = &w.drafting;
     let about = match &w.estimate {
         Some(e) => format!(
@@ -582,7 +601,7 @@ fn index_words(w: &Welcome) -> Words {
     let mut out = Words {
         headline: "Counting your corrections.".to_owned(),
         sentence: counting_sentence(r),
-        primary: "Draft rules",
+        primary: "Draft",
         leave: Some("Skip drafting"),
         because: Some("Cyber is still reading.".to_owned()),
     };
@@ -644,7 +663,8 @@ fn index_words(w: &Welcome) -> Words {
 }
 
 fn consent(w: &Welcome) -> Option<String> {
-    if w.step != Step::Index || !w.reading.ended {
+    let at_read = w.step == Step::Index && w.reading.ended;
+    if !at_read && !w.draft_pending() {
         return None;
     }
     let e = w.estimate.as_ref()?;
@@ -654,9 +674,12 @@ fn consent(w: &Welcome) -> Option<String> {
             onboard::list(&e.looked_for)
         ));
     }
+    if at_read {
+        return None;
+    }
     (e.calls > 0).then(|| {
         format!(
-            "Next, Cyber drafts rules with {}: about {}. The redacted turns go to your model provider and nowhere else. Drafts can be wrong, and redaction is pattern matching.",
+            "Cyber drafts rules with {}: about {}. The redacted turns go to your model provider and nowhere else. Drafts can be wrong, and redaction is pattern matching.",
             e.command,
             onboard::plural(e.calls as u64, "call", "calls")
         )
@@ -895,6 +918,7 @@ fn second_line(w: &Welcome) -> Option<String> {
                 None => None,
             }
         }
+        Step::Draft if w.draft_pending() => Some("See what goes first.".to_owned()),
         Step::Draft => {
             let d = &w.drafting;
             if d.failed.is_some() || d.ended() || d.drafts.is_empty() {
@@ -1128,7 +1152,7 @@ fn foot(t: &Tokens, w: &Welcome, words: &Words, margin: f32, reduced: bool) -> E
                     .child(
                         Button::new(t, "welcome/back", "Back", Tier::Quiet)
                             .flush()
-                            .enabled(w.ready() && !w.busy())
+                            .enabled(w.can_back())
                             .build()
                             .on_press(|s: &mut State| {
                                 s.welcome_back();
@@ -1214,6 +1238,12 @@ fn panel_head(t: &Tokens, w: &Welcome) -> (&'static str, Option<El>) {
             Some(_) => ("Repeated corrections", None),
             None => ("Quotes so far", Some(head_aside(t, "Times said", None))),
         },
+        Step::Draft if w.draft_pending() => (
+            "What\u{2019}s sent",
+            w.estimate
+                .as_ref()
+                .map(|e| head_aside(t, &onboard::plural(e.calls as u64, "call", "calls"), None)),
+        ),
         Step::Draft => (
             "Drafts",
             w.estimate
@@ -1235,6 +1265,7 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El
         Step::Install => install_evidence(t, s, w),
         Step::Detect => detect_evidence(t, w),
         Step::Index => index_evidence(t, s, w, reduced),
+        Step::Draft if w.draft_pending() => sent_evidence(t, w),
         Step::Draft => draft_evidence(t, w, reduced),
         Step::Keep => keep_evidence(t, w, width, reduced),
         Step::Deliver => deliver_evidence(t, s, w, reduced),
@@ -1858,7 +1889,7 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
     }
     let mut out = col().w_full().gap(space::L).child(tiles(t, s, r));
     out = out.children(progress(t, r));
-    match r.ranked() {
+    out = match r.ranked() {
         Some(ranked) if ranked.top.is_empty() => out.child(state::block(
             t,
             "welcome/index",
@@ -1887,7 +1918,30 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             )),
             reduced,
         )),
-    }
+    };
+    out.children(removed_line(t, r))
+}
+
+fn removed_line(t: &Tokens, r: &Reading) -> Option<El> {
+    let line = r.removed_line()?;
+    Some(
+        row()
+            .key("welcome/removed")
+            .role("note")
+            .label(line.clone())
+            .w_full()
+            .gap(space::S)
+            .child(icons::icon(Icon::Info, t.muted, space::MARK).a11y_hidden())
+            .child(
+                text(line)
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            ),
+    )
 }
 
 const SHEET_W: f32 = 520.0;
@@ -1993,6 +2047,226 @@ fn waiting_row(t: &Tokens, id: usize, quote: &str) -> El {
                 .nowrap()
                 .a11y_hidden(),
         )
+}
+
+fn sent_turn(t: &Tokens, key: String, turn: &onboard::Turn) -> El {
+    let place = [
+        turn.profile.as_ref().map(|p| format!("profile {p}")),
+        turn.project.as_ref().map(|p| format!("project {p}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let mut label = format!("You said \u{201c}{}\u{201d}", turn.quote);
+    if !turn.action.is_empty() {
+        label = format!("The agent did {}. {label}", turn.action);
+    }
+    let mut body = col()
+        .key(key)
+        .role("group")
+        .label(label)
+        .w_full()
+        .gap(space::TIGHT);
+    if !turn.action.is_empty() {
+        body = body.child(
+            text(format!("The agent did: {}", turn.action))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        );
+    }
+    body = body.child(
+        text(format!("\u{201c}{}\u{201d}", turn.quote))
+            .font(ty::MONO)
+            .color(t.text)
+            .wrap()
+            .wrap_anywhere()
+            .w_full()
+            .min_w(0.0)
+            .a11y_hidden(),
+    );
+    body.children((!place.is_empty()).then(|| {
+        text(place)
+            .font(ty::CAPTION)
+            .color(t.muted)
+            .wrap()
+            .a11y_hidden()
+    }))
+}
+
+fn sent_group(t: &Tokens, g: &onboard::Group, n: usize) -> El {
+    let mut card = console::inset(t)
+        .key(format!("welcome/sent/{}", g.id))
+        .role("group")
+        .label(format!(
+            "Group {n}, \u{201c}{}\u{201d}, in {}",
+            g.quote,
+            onboard::plural(g.sessions, "session", "sessions")
+        ))
+        .w_full()
+        .padding(space::M)
+        .gap(space::M)
+        .child(
+            col()
+                .w_full()
+                .gap(space::TIGHT)
+                .child(
+                    text(format!("Group {n}"))
+                        .font(ty::ROW)
+                        .color(t.text)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(format!(
+                        "Repeated in {}.",
+                        onboard::plural(g.sessions, "session", "sessions")
+                    ))
+                    .font(ty::CAPTION)
+                    .color(t.muted)
+                    .a11y_hidden(),
+                ),
+        );
+    for (i, turn) in g.sent.turns.iter().enumerate() {
+        card = card.child(sent_turn(
+            t,
+            format!("welcome/sent/{}/turn/{i}", g.id),
+            turn,
+        ));
+    }
+    for (i, note) in g.sent.notes.iter().enumerate() {
+        let headings = if note.headings.is_empty() {
+            "no headings".to_owned()
+        } else {
+            note.headings.join(", ")
+        };
+        card = card.child(
+            text(format!("Could go in: {} ({headings})", note.path))
+                .key(format!("welcome/sent/{}/note/{i}", g.id))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .wrap_anywhere()
+                .w_full()
+                .min_w(0.0),
+        );
+    }
+    if let Some(old) = &g.sent.reverses {
+        card = card.child(
+            text(format!("A draft would replace: \u{201c}{old}\u{201d}"))
+                .key(format!("welcome/sent/{}/reverses", g.id))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .w_full()
+                .min_w(0.0),
+        );
+    }
+    card
+}
+
+fn command_text(argv: &[String]) -> String {
+    argv.join(" ")
+}
+
+fn commands_block(t: &Tokens, e: &onboard::Estimate) -> El {
+    let line = |key: &str, label: &str, argv: &[String]| {
+        let shown = if argv.is_empty() {
+            "none found".to_owned()
+        } else {
+            command_text(argv)
+        };
+        row()
+            .key(key.to_owned())
+            .role("group")
+            .label(format!("{label} {shown}"))
+            .w_full()
+            .min_h(space::ROW_COMPACT)
+            .gap(space::L)
+            .center_y()
+            .child(
+                text(label.to_owned())
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .w(space::FACT_LABEL)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(shown)
+                    .font(if argv.is_empty() { ty::BODY } else { ty::MONO })
+                    .color(t.text)
+                    .wrap()
+                    .wrap_anywhere()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            )
+    };
+    console::inset(t)
+        .key("welcome/sent/commands")
+        .w_full()
+        .padding(space::M)
+        .gap(space::XS)
+        .child(line(
+            "welcome/sent/commands/draft",
+            "Drafts with",
+            &e.commands.draft,
+        ))
+        .child(line(
+            "welcome/sent/commands/review",
+            "Reviews with",
+            &e.commands.review,
+        ))
+        .child(
+            text(format!(
+                "{}: one to draft, then one to review each draft.",
+                onboard::plural(e.calls as u64, "call", "calls")
+            ))
+            .key("welcome/sent/calls")
+            .font(ty::CAPTION)
+            .color(t.muted)
+            .wrap()
+            .w_full()
+            .min_w(0.0),
+        )
+}
+
+fn sent_evidence(t: &Tokens, w: &Welcome) -> El {
+    let Some(e) = &w.estimate else {
+        return col()
+            .key("welcome/sent")
+            .w_full()
+            .gap(space::L)
+            .child(skeleton(t));
+    };
+    let mut out = col().key("welcome/sent").w_full().gap(space::L);
+    let shown = if w.draft_all { e.groups.len() } else { 1 };
+    for (i, g) in e.groups.iter().take(shown).enumerate() {
+        out = out.child(sent_group(t, g, i + 1));
+    }
+    let more = e.groups.len().saturating_sub(1);
+    if more > 0 {
+        let label = if w.draft_all {
+            "Show the first only".to_owned()
+        } else {
+            format!(
+                "Show all {}",
+                onboard::plural(e.groups.len() as u64, "group", "groups")
+            )
+        };
+        out = out.child(
+            row().w_full().child(
+                Button::new(t, "welcome/draft/show-all", label, Tier::Quiet)
+                    .flush()
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_show_all();
+                    }),
+            ),
+        );
+    }
+    out.child(commands_block(t, e))
 }
 
 fn draft_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {

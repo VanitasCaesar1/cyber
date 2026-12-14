@@ -480,6 +480,19 @@ fn to_keep(s: &Scratch) -> Runtime<State> {
     let mut rt = to_read(s);
     press(&mut rt, "welcome/primary");
     at(&mut rt, Step::Draft);
+    assert!(s.prompts().is_empty(), "Draft sent before Start drafting");
+    assert!(names(&rt).contains("Start drafting"), "{}", names(&rt));
+    let shown: Vec<String> = match &rt.state.welcome {
+        Slot::Open(w) => w
+            .estimate
+            .iter()
+            .flat_map(|e| e.groups.iter())
+            .flat_map(|g| g.sent.turns.iter().map(|t| t.quote.clone()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert!(!shown.is_empty(), "the estimate carried no evidence");
+    press(&mut rt, "welcome/primary");
     wait_for(
         &mut rt,
         "the drafting to end",
@@ -491,6 +504,13 @@ fn to_keep(s: &Scratch) -> Runtime<State> {
             "drafting failed: {:?}\nprompts:\n{}",
             w.drafting.failed,
             s.prompts()
+        );
+    }
+    let sent = s.prompts();
+    for quote in &shown {
+        assert!(
+            sent.contains(quote.as_str()),
+            "{quote:?} was shown, not sent:\n{sent}"
         );
     }
     press(&mut rt, "welcome/primary");
