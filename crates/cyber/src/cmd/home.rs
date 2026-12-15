@@ -40,9 +40,16 @@ pub struct MergeArgs {
     )]
     #[arg(long, value_name = "FILE", conflicts_with = "dry_run")]
     pub against: Option<PathBuf>,
-    #[arg(help = "Put the target back as it was before the latest merge (not built yet)")]
-    #[arg(long, conflicts_with_all = ["dry_run", "against"])]
-    pub undo: bool,
+    #[arg(
+        help = "Put the target back as it was before the latest merge not yet undone; name its id to check it is that one"
+    )]
+    #[arg(
+        long,
+        num_args = 0..=1,
+        value_name = "MERGE_ID",
+        conflicts_with_all = ["dry_run", "against", "source"]
+    )]
+    pub undo: Option<Option<String>>,
     #[arg(help = "With --undo: undo even when a decision changed since the merge")]
     #[arg(long, requires = "undo")]
     pub force: bool,
@@ -55,11 +62,8 @@ pub fn run(command: Command) -> Result<ExitCode> {
 }
 
 fn merge(args: MergeArgs) -> Result<ExitCode> {
-    if args.undo {
-        bail!(
-            "cyber home merge --undo is not built yet. Nothing was changed; \
-             the merge's saved copy stays in home-merge/ in your home"
-        );
+    if let Some(id) = &args.undo {
+        return undo(id.as_deref(), args.force, args.yes);
     }
     let Some(source) = args.source else {
         bail!("name the other home to merge in");
@@ -114,6 +118,75 @@ fn merge(args: MergeArgs) -> Result<ExitCode> {
     let outcome = home_merge::merge(&source, &target, &plan, &proof)?;
     print_outcome(&outcome);
     Ok(ExitCode::SUCCESS)
+}
+
+fn undo(id: Option<&str>, force: bool, yes: bool) -> Result<ExitCode> {
+    if let Some(why) = accept::person_refusal("cyber home merge") {
+        bail!("{why}");
+    }
+    let target = config::home();
+    let plan = home_merge::undo_plan(&target, id)?;
+    for line in plan.summary() {
+        println!("{}", visible(&line));
+    }
+    if !plan.changed.is_empty() {
+        println!();
+        println!("Changed since the merge:");
+        for line in plan.changed_lines() {
+            println!("{}", visible(&line));
+        }
+        if !force {
+            println!();
+            bail!("{}", plan.force_hint());
+        }
+        println!();
+        println!(
+            "With --force these are deleted (copied lessons and files) or overwritten with the \
+             saved copy; what changed in them is lost."
+        );
+    }
+    if !yes {
+        println!();
+        print!("Undo now? [y/N] ");
+        if !said_yes() {
+            bail!("nothing was undone");
+        }
+    }
+    let proof = PersonConfirmed::terminal_yes(Action::HomeMergeUndo {
+        merge_id: plan.id().to_owned(),
+    })
+    .map_err(|why| anyhow!("{why}"))?;
+    let outcome = home_merge::undo(&target, Some(plan.id()), force, &proof)?;
+    print_undone(&outcome);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_undone(outcome: &home_merge::UndoOutcome) {
+    println!();
+    println!("Undid {}.", visible(&outcome.id));
+    println!(
+        "  {} file(s) put back, {} file(s) deleted, {} session(s) removed from the index.",
+        outcome.restored.len(),
+        outcome.deleted.len(),
+        outcome.sessions_deleted
+    );
+    if outcome.sessions_kept > 0 {
+        println!(
+            "  {} session(s) stay in the index: the target has read their transcripts since, so \
+             the rows are its own.",
+            outcome.sessions_kept
+        );
+    }
+    if outcome.groups_cleaned > 0 {
+        println!(
+            "  {} group(s) lost their link to a deleted lesson; the next lessons pass drafts them again.",
+            outcome.groups_cleaned
+        );
+    }
+    println!(
+        "  The saved copy stays in {}; delete it when you are sure. The source home was not touched.",
+        visible(&outcome.dir.display().to_string())
+    );
 }
 
 fn read_plan(file: &std::path::Path) -> Result<Plan> {

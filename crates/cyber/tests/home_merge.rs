@@ -338,16 +338,35 @@ fn an_agents_merge_is_refused_whatever_the_terminal() {
 }
 
 #[test]
-fn undo_says_it_is_not_built_yet_and_changes_nothing() {
+fn an_undo_needs_a_terminal_and_an_agent_cannot_run_it() {
     let w = World::new();
+    person(&w.source, 1, "kept", PERSON_RULE);
     let before = snapshot(&w.target);
-    let out = w.run_in(&w.target, &["home", "merge", "--undo"]);
-    assert!(!out.status.success());
-    let said = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(said.contains("not built yet"), "{said}");
-    assert_eq!(before, snapshot(&w.target));
+    for args in [
+        &["home", "merge", "--undo"][..],
+        &["home", "merge", "--undo", "--yes"][..],
+    ] {
+        let out = w.run_in(&w.target, args);
+        assert!(!out.status.success());
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(said.contains("needs a terminal"), "{said}");
+    }
     let out = w.run_in(&w.target, &["home", "merge", "--force"]);
     assert!(!out.status.success());
+    let out = Command::new(CYBER)
+        .env_clear()
+        .env("HOME", &w.user)
+        .env("CYBER_HOME", &w.target)
+        .env("PATH", "/usr/bin:/bin")
+        .env("CLAUDECODE", "1")
+        .args(["home", "merge", "--undo", "--yes"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("not an agent"), "{said}");
+    assert_eq!(before, snapshot(&w.target));
 }
 
 #[test]
@@ -1433,4 +1452,122 @@ fn a_lessons_scan_is_refused_while_the_home_lock_is_held() {
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(said.contains("home.lock"), "{said}");
     drop(held);
+}
+
+fn without_merge_files(mut files: BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+    files.retain(|name, _| {
+        !name.starts_with("home-merge")
+            && !name.starts_with("logs")
+            && !name.starts_with("cache")
+            && !matches!(
+                name.as_str(),
+                "ingest.lock" | "home.lock" | "format.json" | "rollup.pending"
+            )
+    });
+    files
+}
+
+fn keep_in_place(home: &Path, n: u32) {
+    let path = home.join("lessons").join(format!("{}.json", lesson_id(n)));
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    record["status"] = json!("kept");
+    record["kept"] = json!({
+        "receipt": lesson_id(900 + n),
+        "at": "2026-12-15T00:00:00Z",
+        "edited": false,
+    });
+    fs::write(&path, record.to_string()).unwrap();
+}
+
+#[test]
+fn an_undo_after_a_decision_changed_is_refused_and_force_puts_the_target_back() {
+    let Projects { w, .. } = projects();
+    person(&w.source, 3, "pending", UNIQUE_RULE);
+    let source = w.source.to_str().unwrap();
+    let before = without_merge_files(snapshot(&w.target));
+    let source_before = snapshot(&w.source);
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", source, "--yes"], "");
+    assert!(ok, "{said}");
+    assert!(w.target.join("format.json").exists());
+    keep_in_place(&w.target, 3);
+    let frozen = snapshot(&w.target);
+
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", "--undo"], "y\n");
+    assert!(!ok, "{said}");
+    assert!(said.contains("Changed since the merge"), "{said}");
+    assert!(
+        said.contains(&format!("lessons/{}.json", lesson_id(3))),
+        "{said}"
+    );
+    assert!(said.contains("--force"), "{said}");
+    assert!(!said.contains("Undo now?"), "{said}");
+    assert_eq!(frozen, snapshot(&w.target), "a refusal writes nothing");
+
+    let (ok, said) = on_terminal(
+        &w,
+        &w.target,
+        &["home", "merge", "--undo", "--force"],
+        "n\n",
+    );
+    assert!(!ok, "{said}");
+    assert!(said.contains("deleted"), "{said}");
+    assert!(said.contains("Undo now?"), "{said}");
+    assert_eq!(frozen, snapshot(&w.target), "a no writes nothing");
+
+    let (ok, said) = on_terminal(
+        &w,
+        &w.target,
+        &["home", "merge", "--undo", "--force"],
+        "y\n",
+    );
+    assert!(ok, "{said}");
+    assert!(said.contains("Undid merge-"), "{said}");
+    assert!(!w
+        .target
+        .join("lessons")
+        .join(format!("{}.json", lesson_id(3)))
+        .exists());
+    assert_eq!(before, without_merge_files(snapshot(&w.target)));
+    assert!(w.target.join("format.json").exists(), "format.json stays");
+    assert_eq!(source_before, snapshot(&w.source));
+
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", "--undo", "--yes"], "");
+    assert!(!ok, "{said}");
+    assert!(said.contains("no merge to undo"), "{said}");
+}
+
+#[test]
+fn an_undo_with_nothing_changed_asks_once_and_the_merge_can_be_run_again() {
+    let Projects { w, web, .. } = projects();
+    let source = w.source.to_str().unwrap();
+    let before = without_merge_files(snapshot(&w.target));
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", source, "--yes"], "");
+    assert!(ok, "{said}");
+    let merged = codex_start(&w, &w.target, &web);
+    assert!(merged.contains(NOTE_RULE), "{merged}");
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", "--undo"], "y\n");
+    assert!(ok, "{said}");
+    assert!(said.contains("Undo now?"), "{said}");
+    assert!(said.contains("Put back"), "{said}");
+    assert!(said.contains("Keep format.json"), "{said}");
+    let undone = codex_start(&w, &w.target, &web);
+    assert!(
+        !undone.contains(NOTE_RULE) && !undone.contains(PERSON_RULE),
+        "{undone}"
+    );
+    let after = without_merge_files(snapshot(&w.target));
+    let changed: Vec<&String> = after
+        .keys()
+        .chain(before.keys())
+        .filter(|k| {
+            !k.starts_with("hook-state")
+                && !k.starts_with("rules")
+                && before.get(*k) != after.get(*k)
+        })
+        .collect();
+    assert!(changed.is_empty(), "{changed:?}");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", source, "--yes"], "");
+    assert!(ok, "{said}");
+    assert!(said.contains("Merged "), "{said}");
 }

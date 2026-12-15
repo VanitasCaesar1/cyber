@@ -585,6 +585,7 @@ mod tests {
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/fleet_admin.rs",
                 "crates/cyber/src/cmd/home.rs",
+                "crates/cyber/src/cmd/home.rs",
                 "crates/cyber/src/cmd/lessons.rs",
                 "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/loadout.rs",

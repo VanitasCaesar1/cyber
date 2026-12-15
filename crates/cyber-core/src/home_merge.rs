@@ -16,8 +16,10 @@ mod apply;
 mod confirm;
 #[cfg(test)]
 mod merge_tests;
+mod undo;
 
-pub use apply::{merge, merge_with, Manifest, Outcome, Skipped};
+pub use apply::{merge, merge_with, Manifest, Outcome, Skipped, FOLDER};
+pub use undo::{copies, undo, undo_plan, undo_with, Changed, MergeCopy, UndoOutcome, UndoPlan};
 
 const SOURCE: &str = "source";
 const TARGET: &str = "target";

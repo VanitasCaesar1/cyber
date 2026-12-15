@@ -342,7 +342,36 @@ fn home_checks(home: &Path, env: &Env) -> Vec<Check> {
         }
         _ => format!("{}; given, not found by the home rule", show(home)),
     };
-    vec![row("home", Status::Ok, detail), format_check(home)]
+    let mut checks = vec![row("home", Status::Ok, detail), format_check(home)];
+    checks.extend(merge_copies_check(home));
+    checks
+}
+
+fn merge_copies_check(home: &Path) -> Option<Check> {
+    let copies = crate::home_merge::copies(home);
+    if copies.is_empty() {
+        return None;
+    }
+    let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+    let total: u64 = copies.iter().map(|c| c.bytes).sum();
+    let list: Vec<String> = copies
+        .iter()
+        .map(|c| format!("{} ({}, {})", c.id, c.state, mib(c.bytes)))
+        .collect();
+    Some(row(
+        "merge copies",
+        Status::Ok,
+        format!(
+            "{} in {}, {} in all: {}. `cyber home merge --undo` needs the latest one that is not undone. \
+             Once you are sure you will not undo a merge, delete its folder by hand to free the space \
+             (`rm -r '{}/<merge id>'`); nothing else reads these",
+            copies.len(),
+            home.join(crate::home_merge::FOLDER).display(),
+            mib(total),
+            list.join(", "),
+            home.join(crate::home_merge::FOLDER).display(),
+        ),
+    ))
 }
 
 fn format_check(home: &Path) -> Check {
