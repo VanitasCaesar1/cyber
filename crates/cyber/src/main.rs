@@ -49,8 +49,8 @@ const GROUPS: [(&str, &[&str]); 6] = [
     (
         "Notes and dreaming",
         &[
-            "context", "dream", "lessons", "remember", "digest", "stats", "review", "revert",
-            "eval",
+            "context", "dream", "lessons", "keep", "dismiss", "undo", "remember", "digest",
+            "stats", "review", "revert", "eval",
         ],
     ),
     ("Packs", &["add", "packs"]),
@@ -222,6 +222,16 @@ enum Command {
     )]
     Lessons(cmd::lessons::Args),
     #[command(
+        about = "Keep a lesson by its id: a waiting one, or a dismissed or undone one (restored first); an agent may only record an answer the person was asked for"
+    )]
+    Keep(cmd::verbs::KeepArgs),
+    #[command(about = "Dismiss a waiting lesson by its id; it comes back only if it recurs")]
+    Dismiss(cmd::verbs::DismissArgs),
+    #[command(
+        about = "Take back a kept lesson, or put a dismissed one back to waiting, by its id"
+    )]
+    Undo(cmd::verbs::UndoArgs),
+    #[command(
         about = "Keep a rule the person asked you to remember, from their own words; run by an agent, never by hand"
     )]
     Remember(cmd::remember::Args),
@@ -321,6 +331,9 @@ fn main() -> ExitCode {
         Command::Lessons(args) => cmd::lessons::run(args),
         Command::Digest(args) => cmd::digest::run(args),
         Command::Remember(args) => cmd::remember::run(args),
+        Command::Keep(args) => cmd::verbs::keep(args),
+        Command::Dismiss(args) => cmd::verbs::dismiss(args),
+        Command::Undo(args) => cmd::verbs::undo(args),
         Command::Stats(command) => cmd::stats::run(command),
         Command::Review(args) => cmd::review::run(args),
         Command::Revert(args) => cmd::revert::run(args),

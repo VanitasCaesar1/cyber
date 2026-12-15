@@ -98,7 +98,7 @@ fn settled(done: &Done) -> Shown {
     let title = super::one_line(&done.lesson.title);
     match done.outcome {
         Outcome::Kept => {
-            let undo = format!("cyber lessons undo {id}");
+            let undo = format!("cyber undo {id}");
             Shown {
                 outcome: "kept",
                 line: format!("kept: {title} ({undo})"),

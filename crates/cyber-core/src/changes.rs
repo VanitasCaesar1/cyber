@@ -317,24 +317,19 @@ impl Changes {
                 (_, _, Some(newer)) => (
                     &mut changes.replaced,
                     l.updated,
-                    Some(format!(
-                        "cyber lessons undo {newer}, then {}",
-                        restore_and_keep(l.id)
-                    )),
+                    Some(format!("cyber undo {newer}, then {}", keep_again(l.id))),
                 ),
                 (Status::Kept, Some(k), None) => (
                     &mut changes.kept,
                     k.at,
-                    Some(format!("cyber lessons undo {}", l.id)),
+                    Some(format!("cyber undo {}", l.id)),
                 ),
                 (Status::Dismissed, Some(_), None) => {
-                    (&mut changes.undone, l.updated, Some(restore_and_keep(l.id)))
+                    (&mut changes.undone, l.updated, Some(keep_again(l.id)))
                 }
-                (Status::Dismissed, None, None) => (
-                    &mut changes.dismissed,
-                    l.updated,
-                    Some(restore_and_keep(l.id)),
-                ),
+                (Status::Dismissed, None, None) => {
+                    (&mut changes.dismissed, l.updated, Some(keep_again(l.id)))
+                }
                 (Status::Retired, _, None) => (&mut changes.retired, l.updated, None),
                 (Status::Rejected, _, None) => (&mut changes.declined, l.updated, None),
                 _ => continue,
@@ -376,8 +371,8 @@ impl Changes {
     }
 }
 
-fn restore_and_keep(id: Ulid) -> String {
-    format!("cyber lessons restore {id}, then cyber lessons keep {id}")
+fn keep_again(id: Ulid) -> String {
+    format!("cyber keep {id}")
 }
 
 fn text_field(l: &Lesson, key: &str) -> Option<String> {
