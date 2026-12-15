@@ -45,6 +45,14 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 | `launchd` | launchd could not start an installed job (`launchctl print` says `job state = spawn failed`, or names a `last exit reason` such as `OS_REASON_CODESIGNING`), or its last run exited with a nonzero code (a job launchd has not loaded, or loaded from another file, is not judged) | one job file is missing from `~/Library/LaunchAgents` (macOS only), or an installed job file was written by an older Cyber and lacks background priority (run `cyber schedule install` once). Neither installed is `ok` (`not set up yet:`) |
 | `sessions` | | more than half of the declared sessions that ended in the last 7 days left no trace: they ended `unspecified` (no notes, handoff or reason given to Cyber) and their transcripts show neither a note edit nor a session-end command run in a shell (such as your own tool's `session-end`) |
 | `session records` | | a record cannot be read, an indexed session has no record (the detail names `cyber ingest --full`), or a derived record has no indexed session |
+| `workspaces` | | Never: with more than one workspace it lists them and says how to remove one |
+| `workspace path` | | an entry in `config.toml` is a path that resolves to another, for example through a symlink |
+| `workspace overlap` | | two entries reach one folder |
+| `workspace id` | | two workspaces share one `workspace_id` |
+| `workspace folder` | | an entry's folder is missing, for example a drive that is not mounted |
+| `home format` | `format.json` is newer than this Cyber knows | |
+| `bin-path` | | `bin-path` is missing or names no file, or, in a home of format 2, names a Cyber older than 1.1.0 or one that does not answer `--version` within two seconds |
+| `dream job engine` | | in a home of format 2, the nightly job runs another Cyber than this one, older than 1.1.0 or not answering `--version` within two seconds (macOS) |
 | `model` | | `model_command` is empty, its program is not on `PATH` (then it is not run), or, with `--model`, the run failed. Without `--model` the row is `ok` and says `not checked` |
 
 ## Common problems
@@ -66,6 +74,27 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 **`receipts | problem`.** A note that dreaming changed less than 24 hours ago matches neither its text before the change nor its text after. Someone edited it right after. Look at the note, and at the receipt named in `.cyber/receipts/`. If the change is wrong, `cyber revert <receipt> --force`.
 
 **`snapshots | problem`.** A snapshot directory exists without a receipt, which happens if Cyber stopped between copying the snapshot and writing the receipt. Look in `.cyber/snapshots/` and check the note it names.
+
+**`workspace path | warn`.** An entry in `config.toml` names a folder through a link or another spelling. A hook compares the session's folder with each entry as written, with no disk access, so such an entry serves no session. The row gives the path to write instead; edit the line or table in `config.toml` by hand.
+
+**`workspace overlap | warn`.** Two entries reach one folder, for example one of them through a symlink. Keep one and delete the other's line or table in `config.toml`.
+
+**`workspace id | warn`.** Two workspaces, usually two clones of one notes repository, share a `workspace_id`, so a note rule's workspace is ambiguous. Give one of them a new `workspace_id` in its `.cyber/cyber.toml`.
+
+**`workspace folder | warn`.** An entry's folder is not there, for example on a drive that is not mounted. No session is served from it until it is back. To stop listing a workspace, delete its `workspace` line or its `[[workspaces]]` table in `config.toml` by hand. Nothing in the workspace is deleted, and its rules stay in your home: they reach no session until the entry is listed again.
+
+**`bin-path | warn` or `dream job engine | warn`: older than 1.1.0.** A home of format 2 (it has a `format.json` saying so) holds shapes a Cyber older than 1.1.0 misreads: a command-line 1.0 binary checks no format, so the nightly `cyber dream` it runs could keep one repository's rule as a rule for every session. Install a newer Cyber, then run `cyber start` (it rewrites `bin-path`) and `cyber schedule install` (it points the nightly job at the binary that runs it). A Cyber that does not answer `--version` within two seconds is treated the same way.
+
+**`home format | problem`.** `format.json` in your home names a format newer than this Cyber reads, so its hooks and the app stop on the home rather than guess. Update Cyber.
+
+**Going back to Cyber 1.0 after a home reached format 2.** Cyber writes `format.json` (format 2) before it first writes a `[[workspaces]]` table or a lesson for one repository. A 1.0 hook or app stops on it (`engine-too-old`), and a 1.0 command-line binary ignores it. To go back:
+
+1. Dismiss each repository lesson, and each note lesson that has a `workspace` field, with `cyber dismiss <id>` (`cyber lessons` lists them). A 1.0 Cyber would read a repository lesson with an unknown scope and keep it as a rule for every session.
+2. Delete the `[[workspaces]]` tables from `config.toml`. The `workspace` key is the first workspace and keeps working under 1.0; the workspaces you take out are not deleted and their rules stay in your home.
+3. Delete `format.json` from your home.
+4. Install the 1.0 Cyber and run `cyber doctor`.
+
+The `workspace` key's workspace, its note rules and all person rules work under 1.0 as before. Cyber has no automatic downgrade.
 
 **`context over budget`.** The entry note's opening section, the required notes, the session line and any warning exceed `budget_bytes`. Shorten the entry note's text before its first `## ` heading, remove `required_notes`, or raise the budget. Long context makes instructions harder for agents to follow, so shortening is the better fix.
 

@@ -3506,7 +3506,6 @@ fn claims_older_than_a_day_are_pruned() {
     assert!(claims_dir(&w.home).join("new").exists());
 }
 
-const FIRST_ID: &str = "01JC7Q5W2N8X3Y4Z5A6B7C8D9E";
 const SECOND_ID: &str = "01JC7Q5W2N8X3Y4Z5A6B7C8D9F";
 
 impl Ws {
@@ -3567,7 +3566,7 @@ fn a_check_under_a_table_workspace_uses_that_workspaces_own_file() {
     assert_eq!(read_compiled_for(&w.home, Some(&second)).unwrap(), own);
 
     let base = for_check(&w.home, Some(&w.root)).unwrap();
-    assert_eq!(base.key, FIRST_ID);
+    assert_eq!(base.key, "01JC7Q5W2N8X3Y4Z5A6B7C8D9E");
     assert_eq!(names(&base), ["first only"]);
     assert_eq!(base.fail, Fail::default());
     assert_eq!(
@@ -3607,7 +3606,7 @@ fn a_check_in_a_worktree_outside_the_table_workspace_uses_the_base_file() {
     )
     .unwrap();
     let picked = for_check(&w.home, Some(&outside)).unwrap();
-    assert_eq!(picked.key, FIRST_ID);
+    assert_eq!(picked.key, "01JC7Q5W2N8X3Y4Z5A6B7C8D9E");
     let inside = for_check(&w.home, Some(&main)).unwrap();
     assert_eq!(inside.key, SECOND_ID);
 }
@@ -3634,7 +3633,7 @@ fn the_longest_listed_workspace_wins_and_the_base_competes_with_the_tables() {
     assert_eq!(for_check(&w.home, Some(&deep)).unwrap().key, SECOND_ID);
     assert_eq!(
         for_check(&w.home, Some(&w.root.join("notes"))).unwrap().key,
-        FIRST_ID
+        "01JC7Q5W2N8X3Y4Z5A6B7C8D9E"
     );
 }
 
@@ -3650,7 +3649,7 @@ fn a_table_workspace_whose_folder_is_missing_is_not_listed_and_does_not_recompil
     fs::write(w.home.join("config.toml"), config).unwrap();
     let base = for_check(&w.home, Some(&gone)).unwrap();
     assert!(base.tables.is_empty());
-    assert_eq!(base.key, FIRST_ID);
+    assert_eq!(base.key, "01JC7Q5W2N8X3Y4Z5A6B7C8D9E");
     let stamp = fs::metadata(compiled_path(&w.home, None))
         .unwrap()
         .modified()
@@ -3750,7 +3749,7 @@ fn current_keeps_each_workspace_in_its_own_slot() {
     let table = current(&cfg, Some(&table_ws)).unwrap();
     assert_eq!(
         (base.key.as_str(), table.key.as_str()),
-        (FIRST_ID, SECOND_ID)
+        ("01JC7Q5W2N8X3Y4Z5A6B7C8D9E", SECOND_ID)
     );
     assert_eq!(read_compiled(&w.home).unwrap().key, base.key);
     assert_eq!(read_trusted(&w.home, Some(&second)).unwrap().key, SECOND_ID);
