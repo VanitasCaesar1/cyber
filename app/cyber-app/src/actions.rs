@@ -373,12 +373,9 @@ impl State {
         }
     }
 
-    fn patch_rules(
-        &mut self,
-        change: impl FnOnce(&mut crate::data::Rules, &mut crate::data::Week),
-    ) {
+    fn patch_rules(&mut self, change: impl FnOnce(&mut crate::data::Rules)) {
         if let Some(o) = self.home_data_mut().and_then(|d| d.overview_mut()) {
-            change(&mut o.rules, &mut o.week);
+            change(&mut o.rules);
         }
     }
 
@@ -435,7 +432,7 @@ impl State {
                 let (undo_id, undo_receipt) = (id.to_owned(), receipt.clone());
                 self.leave_card(id);
                 self.memory_leave(id);
-                self.patch_rules(|r, week| {
+                self.patch_rules(|r| {
                     if let Some(mut taken) = r.take_waiting(&undo_id) {
                         taken.rule = kept_rule;
                         taken.title = kept_title;
@@ -443,7 +440,6 @@ impl State {
                         taken.edited = edited;
                         taken.updated = now;
                         r.put_kept(taken, receipt, now);
-                        week.kept();
                     }
                 });
                 self.toast(
@@ -493,11 +489,9 @@ impl State {
             Ok(_) => {
                 let undo_row = row.clone();
                 self.memory_leave(id);
-                self.patch_rules(|r, week| {
+                self.patch_rules(|r| {
                     if let Some(taken) = r.take_kept(&undo_row.id) {
                         r.put_retired(taken, Retirement::Undone, now);
-                        week.kept_by_you = week.kept_by_you.saturating_sub(1);
-                        week.dismissed += 1;
                     }
                 });
                 let said = format!("Same as cyber undo {}", short(&row.id, 12));
@@ -598,10 +592,9 @@ impl State {
         }
         match restore(&cfg, id, now) {
             Ok(()) => {
-                self.patch_rules(|r, week| {
+                self.patch_rules(|r| {
                     if let Some(taken) = r.take_kept(id) {
                         r.put_waiting(taken);
-                        week.unkept();
                     }
                 });
                 self.show_rule(Some(id.to_owned()));
@@ -609,12 +602,10 @@ impl State {
             }
             Err(why) => {
                 let mut taken = None;
-                self.patch_rules(|r, week| {
+                self.patch_rules(|r| {
                     taken = r.take_kept(id);
                     if let Some(row) = taken.clone() {
                         r.put_retired(row, Retirement::Undone, now);
-                        week.unkept();
-                        week.dismissed();
                     }
                 });
                 let title = match note {
@@ -647,10 +638,9 @@ impl State {
         let done = match restore(&cfg, id, OffsetDateTime::now_utc()) {
             Ok(()) => {
                 if let Some(back) = row {
-                    self.patch_rules(|r, week| {
+                    self.patch_rules(|r| {
                         r.take_retired(&back.id);
                         r.put_waiting(back);
-                        week.undismissed();
                     });
                     self.show_rule(Some(id.to_owned()));
                 }
@@ -693,10 +683,9 @@ impl State {
                 let undo_row = row.clone();
                 self.leave_card(id);
                 self.memory_leave(id);
-                self.patch_rules(|r, week| {
+                self.patch_rules(|r| {
                     if let Some(taken) = r.take_waiting(&undo_row.id) {
                         r.put_retired(taken, Retirement::Dismissed, stamp);
-                        week.dismissed();
                     }
                 });
                 self.toast(

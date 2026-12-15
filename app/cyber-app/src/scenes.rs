@@ -236,13 +236,14 @@ pub fn needs(s: &mut State, which: &str) {
     s.home_view.tab = Some(crate::home::Tab::NeedsYou);
 }
 
-fn panel_week(o: &mut Overview, kept: (usize, usize)) {
-    o.week = crate::data::Week {
-        kept_by_cyber: kept.0,
+fn panel_week(o: &Overview, kept: (usize, usize)) -> crate::activity::Counts {
+    crate::activity::Counts {
+        kept_automatically: kept.0,
         kept_by_you: kept.1,
         dismissed: 4,
         waiting: o.rules.waiting.len(),
-    };
+        ..crate::activity::Counts::default()
+    }
 }
 
 const PANEL_DAYS: [(usize, usize, bool); 14] = [
@@ -298,13 +299,13 @@ pub fn panel(s: &mut State, which: &str) {
             o
         }
     };
-    panel_week(&mut o, if which == "fresh" { (0, 0) } else { (2, 1) });
+    let week = panel_week(&o, if which == "fresh" { (0, 0) } else { (2, 1) });
     if which != "fresh" {
         o.days = panel_days();
         o.today = o.days.len() - 1;
     }
     s.paused = true;
-    s.panel_scene = Some(crate::menubar::Glance::of(Some(&o)));
+    s.panel_scene = Some(crate::menubar::Glance::of(Some(&o), week));
 }
 
 pub fn checks(s: &mut State) {
