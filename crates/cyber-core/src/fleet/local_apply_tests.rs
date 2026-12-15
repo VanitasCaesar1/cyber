@@ -243,3 +243,30 @@ fn a_bundle_file_names_its_bad_line_and_an_empty_one_is_refused() {
         .to_string()
         .contains("no records"));
 }
+
+#[test]
+fn attended_is_refused_for_a_mapped_uid_only() {
+    use super::local_apply::{attended_refusal, mapped_user};
+    use super::managed::{MappedUser, NodeMap};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("managed.toml");
+    assert_eq!(attended_refusal(&path, 4242, Some(true)), None);
+    let mut map = NodeMap::new(2000);
+    map.users.insert(
+        4242,
+        MappedUser {
+            name: "agent".into(),
+            home: "/home/agent/.cyber".into(),
+            unattended: true,
+        },
+    );
+    std::fs::write(&path, map.render()).unwrap();
+    let why = attended_refusal(&path, 4242, Some(true)).unwrap();
+    assert!(why.contains("agent"), "{why}");
+    assert!(why.contains("sudo cyber fleet hooks uninstall --user agent"));
+    assert_eq!(attended_refusal(&path, 4242, Some(false)), None);
+    assert_eq!(attended_refusal(&path, 4242, None), None);
+    assert_eq!(attended_refusal(&path, 4243, Some(true)), None);
+    assert_eq!(mapped_user(&path, 4242).unwrap().name, "agent");
+    assert_eq!(mapped_user(&path, 1), None);
+}

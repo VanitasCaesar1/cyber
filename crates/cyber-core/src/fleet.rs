@@ -1,5 +1,6 @@
 pub mod apply;
 pub mod bundle;
+pub mod hooks_cli;
 pub mod local_apply;
 pub mod loosening;
 pub mod managed;

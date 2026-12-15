@@ -5,6 +5,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::apply::{apply_with, Applied, CopySource, Mode};
+use super::managed::{MappedUser, NodeMap};
 use super::records::Envelope;
 use super::{paths, Node};
 use crate::error::{Error, Result};
@@ -43,6 +44,27 @@ pub struct Plan {
 
 pub fn is_root() -> bool {
     super::managed::geteuid() == 0
+}
+
+pub fn current_uid() -> u32 {
+    super::managed::geteuid()
+}
+
+pub fn mapped_user(map: &Path, uid: u32) -> Option<MappedUser> {
+    NodeMap::read(map).ok().flatten()?.users.remove(&uid)
+}
+
+pub fn attended_refusal(map: &Path, uid: u32, attended: Option<bool>) -> Option<String> {
+    if attended != Some(true) {
+        return None;
+    }
+    let user = mapped_user(map, uid)?;
+    Some(format!(
+        "{} is pinned unattended by the node map ({}), so --attended is refused; a person takes it out of the fleet with sudo cyber fleet hooks uninstall --user {}",
+        user.name,
+        map.display(),
+        user.name
+    ))
 }
 
 pub fn has_interactive_sessions(home: &Path) -> bool {

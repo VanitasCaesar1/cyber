@@ -1030,6 +1030,20 @@ pub fn guard_installed_managed(
 }
 
 pub fn managed_guard_at(path: &Path, agent: GuardAgent) -> Result<Option<String>> {
+    Ok(managed_guard_entry_at(path, agent)?.map(|e| e.command))
+}
+
+pub fn managed_guard_entry(
+    paths: &crate::fleet::managed::Paths,
+    agent: GuardAgent,
+) -> Result<Option<GuardEntry>> {
+    match managed_guard_file(paths, agent) {
+        Some(file) => managed_guard_entry_at(&file, agent),
+        None => Ok(None),
+    }
+}
+
+pub fn managed_guard_entry_at(path: &Path, agent: GuardAgent) -> Result<Option<GuardEntry>> {
     let Some(tree) = read(path)? else {
         return Ok(None);
     };
@@ -1046,7 +1060,17 @@ pub fn managed_guard_at(path: &Path, agent: GuardAgent) -> Result<Option<String>
         for h in hooks {
             if let Some(J::Scalar(Value::String(c))) = h.get("command") {
                 if crate::fleet::managed::is_managed_ours(c) && c.trim_end().ends_with(&wanted) {
-                    return Ok(Some(c.clone()));
+                    let on_failure = match h.get("onFailure") {
+                        Some(J::Scalar(Value::String(v))) => Some(v.clone()),
+                        _ => None,
+                    };
+                    let fail_closed =
+                        agent == GuardAgent::ClaudeCode && on_failure.as_deref() == Some("block");
+                    return Ok(Some(GuardEntry {
+                        command: c.clone(),
+                        on_failure,
+                        fail_closed,
+                    }));
                 }
             }
         }

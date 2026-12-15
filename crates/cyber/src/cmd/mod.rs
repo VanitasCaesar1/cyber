@@ -12,6 +12,7 @@ pub mod dream;
 pub mod eval;
 pub mod fleet;
 pub mod fleet_admin;
+pub mod fleet_hooks;
 pub mod guard;
 pub mod hook;
 pub mod hooks;

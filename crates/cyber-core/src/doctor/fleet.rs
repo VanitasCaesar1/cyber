@@ -94,7 +94,8 @@ fn unguarded_check(today: &UnguardedToday, managed: &[ManagedRow]) -> Check {
     if unknown_under_allowed_policy(today, managed) {
         detail.push_str(
             "; Claude Code calls with reason unknown while the managed hooks are installed \
-             and allowed: check for a server-managed policy",
+             and allowed: a server-managed Claude Code policy can hide Cyber's managed file; \
+             check with the organisation's administrator",
         );
     }
     row("fleet unguarded", Status::Warn, detail)
@@ -437,7 +438,9 @@ mod tests {
         assert_eq!(named(&rows, "fleet managed hooks").status, Status::Ok);
         let unguarded = named(&rows, "fleet unguarded");
         assert!(
-            unguarded.detail.contains("server-managed policy"),
+            unguarded
+                .detail
+                .contains("a server-managed Claude Code policy can hide Cyber's managed file"),
             "{}",
             unguarded.detail
         );
@@ -445,6 +448,6 @@ mod tests {
         assert_eq!(named(&off, "fleet managed hooks").status, Status::Warn);
         assert!(!named(&off, "fleet unguarded")
             .detail
-            .contains("server-managed policy"));
+            .contains("server-managed Claude Code policy"));
     }
 }

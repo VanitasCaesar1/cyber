@@ -12,6 +12,7 @@ use serde_json::json;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::fleet_admin as admin;
+use super::fleet_hooks;
 use super::{load_history, visible};
 
 #[derive(clap::Args)]
@@ -78,6 +79,13 @@ pub enum Command {
         )]
         #[arg(long)]
         remove: bool,
+    },
+    #[command(
+        about = "The root step for unattended nodes: install, remove and check Cyber's managed hooks"
+    )]
+    Hooks {
+        #[command(subcommand)]
+        command: fleet_hooks::Command,
     },
     #[command(about = "Rules you kept that the fleet question has not been answered for")]
     Rules {
@@ -230,6 +238,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 )
             }
         }
+        Some(Command::Hooks { command }) => fleet_hooks::run(command),
         Some(Command::Flush { out }) => admin::flush(out.as_deref()),
         Some(Command::Status { json }) => admin::status(json),
     }

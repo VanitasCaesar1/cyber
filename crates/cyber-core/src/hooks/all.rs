@@ -482,12 +482,22 @@ pub fn managed_rows(
     accounts: &dyn AccountsByUid,
     plist: &dyn PlistReader,
 ) -> Vec<ManagedRow> {
+    managed_rows_for(paths, accounts, plist, None)
+}
+
+pub fn managed_rows_for(
+    paths: &Paths,
+    accounts: &dyn AccountsByUid,
+    plist: &dyn PlistReader,
+    only: Option<&str>,
+) -> Vec<ManagedRow> {
     let Ok(Some(map)) = NodeMap::read(&paths.node_map) else {
         return Vec::new();
     };
     let users: Vec<PolicyUser> = map
         .users
         .iter()
+        .filter(|(_, user)| only.is_none_or(|name| user.name == name))
         .filter_map(|(uid, user)| {
             Some(PolicyUser {
                 name: user.name.clone(),
