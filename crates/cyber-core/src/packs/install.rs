@@ -52,7 +52,7 @@ fn verdict_word(verdict: Verdict) -> &'static str {
     }
 }
 
-pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
+pub fn scheduled_program(launch_agents: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         use std::process::{Command, Stdio};
@@ -76,21 +76,94 @@ pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
         if program.is_empty() {
             return None;
         }
-        let program = PathBuf::from(program);
-        let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if canonical(&program) == canonical(exe) {
-            return None;
-        }
-        Some(format!(
-            "the dream job runs {}, not this cyber ({}); an older cyber there runs packs without their note filters and pass reviewer",
-            escape(&program.display().to_string()),
-            escape(&exe.display().to_string())
-        ))
+        Some(PathBuf::from(program))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (launch_agents, exe);
+        let _ = launch_agents;
         None
+    }
+}
+
+pub fn other_scheduled_program(launch_agents: &Path, exe: &Path) -> Option<PathBuf> {
+    let program = scheduled_program(launch_agents)?;
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    (canonical(&program) != canonical(exe)).then_some(program)
+}
+
+pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
+    let program = other_scheduled_program(launch_agents, exe)?;
+    Some(format!(
+        "the dream job runs {}, not this cyber ({}); an older cyber there runs packs without their note filters and pass reviewer",
+        escape(&program.display().to_string()),
+        escape(&exe.display().to_string())
+    ))
+}
+
+pub const FIRST_ENGINE_WITH_FORMAT_2: (u64, u64, u64) = (1, 1, 0);
+
+pub const ENGINE_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+pub fn engine_version(program: &Path, limit: std::time::Duration) -> Option<(u64, u64, u64)> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+
+    let mut child = Command::new(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < limit => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let mut text = String::new();
+    child
+        .stdout
+        .take()?
+        .take(4096)
+        .read_to_string(&mut text)
+        .ok()?;
+    text.split_whitespace()
+        .find_map(crate::config::parse_version)
+}
+
+pub fn old_engine_warning(
+    home: &Path,
+    program: &Path,
+    limit: std::time::Duration,
+) -> Option<String> {
+    let format = crate::config::home_format(home).format;
+    if format < crate::config::HOME_FORMAT {
+        return None;
+    }
+    let (major, minor, patch) = FIRST_ENGINE_WITH_FORMAT_2;
+    let shown = escape(&program.display().to_string());
+    match engine_version(program, limit) {
+        None => Some(format!(
+            "{shown} did not answer `--version` in time, so it may be older than {major}.{minor}.{patch}, the first cyber that knows this home's format {format}"
+        )),
+        Some(version) if version < FIRST_ENGINE_WITH_FORMAT_2 => Some(format!(
+            "{shown} is cyber {}.{}.{}, older than {major}.{minor}.{patch}, the first cyber that knows this home's format {format}",
+            version.0, version.1, version.2
+        )),
+        Some(_) => None,
     }
 }
 
@@ -2312,6 +2385,70 @@ mod tests {
         plist(&link);
         assert_eq!(schedule_warning(agents.path(), &exe), None);
         assert!(schedule_warning(agents.path(), &other).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_engine_is_probed_by_its_version_within_a_limit() {
+        use crate::util::fake_engine;
+        use std::time::{Duration, Instant};
+        let _guard = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let limit = Duration::from_millis(300);
+        let probe = |body: &str| {
+            let path = dir.path().join("cyber");
+            fake_engine(&path, body);
+            engine_version(&path, limit)
+        };
+        assert_eq!(probe("echo 'cyber 1.0.3'"), Some((1, 0, 3)));
+        assert_eq!(probe("echo 'cyber 1.1.0-rc.1'"), Some((1, 1, 0)));
+        assert_eq!(probe("echo 'cyber'"), None);
+        assert_eq!(probe("echo 'cyber 1.1.0'; exit 1"), None);
+        let started = Instant::now();
+        assert_eq!(probe("sleep 30"), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(engine_version(&dir.path().join("none"), limit), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_engine_is_a_warning_only_on_a_home_that_needs_the_new_one() {
+        use crate::util::fake_engine;
+        let _guard = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let limit = std::time::Duration::from_millis(300);
+        let old = dir.path().join("old/cyber");
+        let new = dir.path().join("new/cyber");
+        let mute = dir.path().join("mute/cyber");
+        fake_engine(&old, "echo 'cyber 1.0.2'");
+        fake_engine(&new, "echo 'cyber 1.1.0'");
+        fake_engine(&mute, "sleep 30");
+        for program in [&old, &new, &mute, &dir.path().join("none")] {
+            assert_eq!(old_engine_warning(&home, program, limit), None, "format 1");
+        }
+        fs::write(
+            home.join("format.json"),
+            r#"{"format": 2, "engine": "1.1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(old_engine_warning(&home, &new, limit), None);
+        let text = old_engine_warning(&home, &old, limit).unwrap();
+        assert!(
+            text.ends_with(
+                "is cyber 1.0.2, older than 1.1.0, the first cyber that knows this home's format 2"
+            ),
+            "{text}"
+        );
+        assert!(text.starts_with(&old.display().to_string()), "{text}");
+        for program in [&mute, &dir.path().join("none")] {
+            let text = old_engine_warning(&home, program, limit).unwrap();
+            assert!(
+                text.contains("did not answer `--version` in time"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
