@@ -17,14 +17,16 @@ pub enum Section {
     Home,
     Memory,
     Loadout,
+    Activity,
     Settings,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
+    pub const ALL: [Section; 5] = [
         Section::Home,
         Section::Memory,
         Section::Loadout,
+        Section::Activity,
         Section::Settings,
     ];
 
@@ -33,6 +35,7 @@ impl Section {
             Section::Home => "Home",
             Section::Memory => "Memory",
             Section::Loadout => "Chips",
+            Section::Activity => "Activity",
             Section::Settings => "Settings",
         }
     }
@@ -95,6 +98,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         Section::Home => crate::home::screen(&t, s),
         Section::Memory => crate::memory_view::screen(&t, s),
         Section::Loadout => crate::loadout_view::screen(&t, s),
+        Section::Activity => crate::activity_view::screen(&t, s),
         Section::Settings => crate::settings_view::screen(&t, s),
     }
     .instant_entrances()

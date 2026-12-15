@@ -1,9 +1,13 @@
+use cyber_core::changes::{Ended, Health};
 use cyber_core::config::Config;
 use cyber_core::coverage::{self, AgentRate, Coverage, Measure, Rate, Reason};
 use cyber_core::hooks::AgentDirs;
+use cyber_core::lessons::Lesson;
+use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
+use crate::activity::{Activity, Filter, Who};
 use crate::data::{
     self, Checked, HomeData, Hooks, Inputs, MissRow, Overview, Quote, Repository, Retirement,
     RuleRow, Rules, Tone,
@@ -1210,4 +1214,213 @@ pub fn welcome_schedule_done(s: &mut State) {
     w.scheduled = Some("03:30".to_owned());
     w.details_open = true;
     open_welcome(s, w);
+}
+
+fn sample_lesson(n: u32, status: &str, at: OffsetDateTime, extra: serde_json::Value) -> Lesson {
+    let stamp = at.format(&Rfc3339).unwrap_or_default();
+    let mut record = serde_json::json!({
+        "id": format!("01JACT00000000000000000{n:03}"),
+        "kind": "correction",
+        "key": format!("sample-{n}"),
+        "title": "",
+        "rule": "",
+        "evidence": [],
+        "seen": {"sessions": 3, "profiles": [], "first": stamp, "last": stamp},
+        "status": status,
+        "created": stamp,
+        "updated": stamp,
+    });
+    for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+        record[key] = value;
+    }
+    serde_json::from_value(record).expect("a sample lesson")
+}
+
+fn sample_kept(by: &str, at: OffsetDateTime) -> serde_json::Value {
+    serde_json::json!({"receipt": "01JACT00000000000000000999", "at": at.format(&Rfc3339).unwrap_or_default(), "edited": false, "by": by})
+}
+
+fn sample_changes() -> Vec<Lesson> {
+    let now = sample_now();
+    let named = |title: &str, rule: &str, extra: serde_json::Value| {
+        let mut record = serde_json::json!({"title": title, "rule": rule});
+        for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+            record[key] = value;
+        }
+        record
+    };
+    vec![
+        sample_lesson(
+            1,
+            "kept",
+            now - Duration::hours(1),
+            named(
+                "Run the formatter before committing",
+                "Run cargo fmt before every commit.",
+                serde_json::json!({"kept": sample_kept("person", now - Duration::hours(1))}),
+            ),
+        ),
+        sample_lesson(
+            2,
+            "kept",
+            now - Duration::hours(2),
+            named(
+                "Name the branch before the first push",
+                "Create the branch with its final name first.",
+                serde_json::json!({
+                    "origin": "remember",
+                    "kept": sample_kept("agent", now - Duration::hours(2)),
+                }),
+            ),
+        ),
+        sample_lesson(
+            3,
+            "kept",
+            now - Duration::hours(30),
+            named(
+                "Check the simulator count before booting one",
+                "Two simulators is the limit; list the booted ones first.",
+                serde_json::json!({"kept": sample_kept("auto", now - Duration::hours(30))}),
+            ),
+        ),
+        sample_lesson(
+            4,
+            "dismissed",
+            now - Duration::days(2),
+            named(
+                "Seed the data after the migrations",
+                "Seed the data after the migrations run.",
+                serde_json::json!({"kept": sample_kept("person", now - Duration::days(3))}),
+            ),
+        ),
+        sample_lesson(
+            5,
+            "dismissed",
+            now - Duration::days(3),
+            named(
+                "Keep commit subjects short",
+                "Keep commit subjects under 72 characters.",
+                serde_json::json!({}),
+            ),
+        ),
+        sample_lesson(
+            6,
+            "retired",
+            now - Duration::days(4),
+            named(
+                "Use the staging database for previews",
+                "Point previews at staging.",
+                serde_json::json!({"retired_reason": "its source file was retired"}),
+            ),
+        ),
+        sample_lesson(
+            7,
+            "rejected",
+            now - Duration::days(5),
+            named(
+                "Deploy from the release branch",
+                "Deploy with the release script.",
+                serde_json::json!({"why": "names a command the repository doesn't have: release"}),
+            ),
+        ),
+        sample_lesson(
+            8,
+            "dismissed",
+            now - Duration::days(3),
+            named(
+                "Format before committing",
+                "Format before committing.",
+                serde_json::json!({"superseded_by": "01JACT00000000000000000001"}),
+            ),
+        ),
+        sample_lesson(
+            9,
+            "pending",
+            now - Duration::hours(5),
+            named(
+                "Deploy through the staging host",
+                "Deploy through the staging host first.",
+                serde_json::json!({
+                    "origin": "remember",
+                    "wait_reason": "names a host: deploy.example.com",
+                }),
+            ),
+        ),
+        sample_lesson(
+            10,
+            "pending",
+            now - Duration::hours(9),
+            named(
+                "Check the load before a heavy build",
+                "Check the load average before a heavy build.",
+                serde_json::json!({}),
+            ),
+        ),
+        sample_lesson(
+            11,
+            "pending",
+            now - Duration::hours(9),
+            named(
+                "From an instruction file",
+                "Always run the tests.",
+                serde_json::json!({"source": "CLAUDE.md"}),
+            ),
+        ),
+    ]
+}
+
+fn sample_health() -> Health {
+    Health {
+        at: sample_now() - Duration::hours(3),
+        eligible: 214,
+        covered: 200,
+        rate: Some(200.0 / 214.0),
+        below_target: true,
+        ended: Ended::Finished,
+    }
+}
+
+fn show_activity(s: &mut State, lessons: &[Lesson], health: Option<Health>) {
+    let mut data = HomeData::of(overview(|_| {}));
+    data.activity = Activity::build(lessons, health, sample_now());
+    s.section = Section::Activity;
+    s.paused = true;
+    s.person = Person::present();
+    s.read_at = Some(crate::shell::local_now());
+    s.data = Loadable::Ready(data);
+}
+
+pub fn activity(s: &mut State, filter: Filter, who: Who) {
+    show_activity(s, &sample_changes(), None);
+    s.activity_view.filter = filter;
+    s.activity_view.who = who;
+}
+
+pub fn activity_health(s: &mut State) {
+    show_activity(s, &sample_changes(), Some(sample_health()));
+}
+
+pub fn activity_empty(s: &mut State) {
+    show_activity(s, &[], None);
+}
+
+pub fn activity_quiet(s: &mut State) {
+    let settled: Vec<Lesson> = sample_changes()
+        .into_iter()
+        .filter(|l| l.status != cyber_core::lessons::Status::Pending)
+        .collect();
+    show_activity(s, &settled, None);
+    s.data = match std::mem::replace(&mut s.data, Loadable::loading()) {
+        Loadable::Ready(mut d) => {
+            d.activity = Activity::build(&settled, None, sample_now() + Duration::days(20));
+            Loadable::Ready(d)
+        }
+        other => other,
+    };
+}
+
+pub fn activity_none(s: &mut State, filter: Filter) {
+    let kept: Vec<Lesson> = sample_changes().into_iter().take(3).collect();
+    show_activity(s, &kept, None);
+    s.activity_view.filter = filter;
 }

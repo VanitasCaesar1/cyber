@@ -254,6 +254,7 @@ fn section_icon(section: Section) -> Icon {
     match section {
         Section::Memory => Icon::Memory,
         Section::Loadout => Icon::Loadout,
+        Section::Activity => Icon::Activity,
         Section::Settings => Icon::Settings,
         Section::Home => Icon::Home,
     }
@@ -263,6 +264,7 @@ fn shortcut(section: Section) -> &'static str {
     match section {
         Section::Memory => "⌘2",
         Section::Loadout => "⌘3",
+        Section::Activity => "⌘5",
         Section::Settings => "⌘,",
         Section::Home => "⌘1",
     }
@@ -272,6 +274,7 @@ fn shortcut_key(section: Section) -> &'static str {
     match section {
         Section::Memory => "2",
         Section::Loadout => "3",
+        Section::Activity => "5",
         Section::Settings => ",",
         Section::Home => "1",
     }

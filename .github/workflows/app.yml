@@ -62,10 +62,10 @@ jobs:
       - name: Build the engine
         working-directory: .
         run: cargo build -p cyber --locked
-      - name: Walk Welcome against the real engine
+      - name: Walk Welcome, and compare Activity with cyber digest, against the real engine
         env:
           CYBER_E2E_BIN: ${{ github.workspace }}/target/debug/cyber
-        run: cargo test --locked --test welcome_e2e
+        run: cargo test --locked --test welcome_e2e --test activity
 
   deny:
     runs-on: ubuntu-latest

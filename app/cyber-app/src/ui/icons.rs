@@ -19,6 +19,7 @@ pub enum Icon {
     Chevron,
     Home,
     Loadout,
+    Activity,
     Settings,
     Sidebar,
     General,
@@ -38,7 +39,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 27] = [
+    pub const ALL: [Icon; 28] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -50,6 +51,7 @@ impl Icon {
         Icon::Chevron,
         Icon::Home,
         Icon::Loadout,
+        Icon::Activity,
         Icon::Settings,
         Icon::Sidebar,
         Icon::General,
@@ -81,6 +83,7 @@ impl Icon {
             Icon::Chevron => "Chevron",
             Icon::Home => "Home",
             Icon::Loadout => "Chips",
+            Icon::Activity => "Activity",
             Icon::Settings => "Settings",
             Icon::Sidebar => "Sidebar",
             Icon::General => "General",
@@ -113,6 +116,7 @@ impl Icon {
             Icon::Chevron => &CHEVRON,
             Icon::Home => &HOME,
             Icon::Loadout => &LOADOUT,
+            Icon::Activity => &SCHEDULE,
             Icon::Settings => &SETTINGS,
             Icon::Sidebar => &SIDEBAR,
             Icon::General => &GENERAL,
@@ -183,10 +187,17 @@ static OPENCODE: Svg = Svg::svg(
 static TICK: Svg = Svg::svg("cyber-tick", include_str!("../../icons/tick.svg"));
 
 pub fn drawings() -> impl Iterator<Item = &'static Svg> {
+    let mut seen: Vec<*const Svg> = Vec::new();
     Icon::ALL
         .iter()
         .map(|icon| icon.svg())
         .chain([&CLAUDE_CODE, &CODEX, &CURSOR, &OPENCODE, &TICK])
+        .filter(move |svg| {
+            let at: *const Svg = *svg;
+            let new = !seen.contains(&at);
+            seen.push(at);
+            new
+        })
 }
 
 pub fn tick_glyph(ink: Color, size: f32) -> El {
@@ -232,7 +243,7 @@ mod tests {
 
     #[test]
     fn every_icon_has_a_distinct_name() {
-        assert_eq!(Icon::ALL.len(), 27);
+        assert_eq!(Icon::ALL.len(), 28);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();
@@ -263,10 +274,16 @@ mod tests {
     #[test]
     fn drawings_hold_every_icon_mark_and_the_tick_once() {
         let mut names: Vec<&str> = drawings().map(|svg| svg.name).collect();
-        assert_eq!(names.len(), Icon::ALL.len() + 5);
+        for icon in Icon::ALL {
+            assert!(names.contains(&icon.svg().name), "{}", icon.name());
+        }
+        for mark in [&CLAUDE_CODE, &CODEX, &CURSOR, &OPENCODE, &TICK] {
+            assert!(names.contains(&mark.name), "{}", mark.name);
+        }
+        let all = names.len();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), Icon::ALL.len() + 5);
+        assert_eq!(names.len(), all);
     }
 
     #[test]
