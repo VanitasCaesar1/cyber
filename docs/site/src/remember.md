@@ -8,7 +8,7 @@ Say it in your own words, in the session:
 
 > Remember this: run the database migrations before the test suite.
 
-The agent turns that into a short rule and runs [`cyber remember`](commands.md#cyber-remember) with the rule and your exact words. Every start block of a Claude Code or Codex session tells the agent how. You do not run anything yourself. A person at a terminal keeps a waiting rule with `cyber lessons keep`.
+The agent turns that into a short rule and runs [`cyber remember`](commands.md#cyber-remember) with the rule and your exact words. Every start block of a Claude Code or Codex session tells the agent how. You do not run anything yourself. In Codex, the agent first asks you to let `cyber remember` run outside Codex's sandbox, which blocks what it needs; approve it once for that command. At a terminal you keep a waiting rule yourself with [`cyber keep`](commands.md#cyber-keep-dismiss-and-undo).
 
 Say what to do and, if it matters, where. "Remember to run the migrations before the tests" is a good rule. "Remember what we just did" is not one, because the rule would have to guess.
 
