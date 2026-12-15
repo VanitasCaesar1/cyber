@@ -22,7 +22,9 @@ case "$1 $2" in
   "onboard status") cat "$dir/status.json"; echo '{"event":"end"}' ;;
   "onboard detect") cat "$dir/detect.json"; echo '{"event":"end"}' ;;
   "onboard read")
-    echo '{"event":"count","files_done":3,"files_total":9,"sessions":3,"corrections":2,"removed":{"provider":3,"email":1},"reached":"2026-11-02T09:00:00Z"}'
+    reps=',"repositories":2'
+    [ -f "$dir/no-repositories" ] && reps=''
+    printf '{"event":"count","files_done":3,"files_total":9,"sessions":3,"corrections":2,"by_agent":{"claude-code":2},"removed":{"provider":3,"email":1},"reached":"2026-11-02T09:00:00Z"%s}\n' "$reps"
     echo '{"event":"repeated","id":1,"quote":"use pnpm, not npm","count":3,"last":"2026-12-08T10:00:00Z","agents":["claude-code"]}'
     if read line; then
       echo "$line" >> "$dir/stdin.log"
@@ -644,6 +646,43 @@ fn read_shows_the_removed_line_from_the_event_and_hides_it_when_nothing_was_remo
     }
     frame(&mut rt);
     assert!(!names(&rt).contains("Removed before indexing"));
+}
+
+#[test]
+fn read_shows_repositories_as_the_third_tile_when_the_engine_counts_them() {
+    let w = world();
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the count",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.reading.repositories.is_some()),
+    );
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/tile/repositories").as_deref(),
+        Some("2 repositories")
+    );
+    assert!(rt.find("welcome/tile/agents").is_none(), "{}", names(&rt));
+}
+
+#[test]
+fn read_keeps_the_agents_tile_when_the_engine_sends_no_repositories() {
+    let w = world();
+    w.put("no-repositories", "");
+    let mut rt = runtime(&w);
+    open_at(&w, &mut rt, AT_INDEX);
+    wait_for(
+        &mut rt,
+        "the count",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.reading.files_total == 9),
+    );
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, "welcome/tile/agents").as_deref(),
+        Some("1 agent")
+    );
+    assert!(rt.find("welcome/tile/repositories").is_none());
 }
 
 #[test]
@@ -1889,6 +1928,22 @@ fn the_facts_rows_match_the_design() {
 }
 
 #[test]
+fn the_read_scenes_show_agents_until_the_engine_counts_repositories() {
+    let rt = scene_at(cyber_app::scenes::welcome_counting, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/tile/agents").as_deref(),
+        Some("3 agents")
+    );
+    assert!(rt.find("welcome/tile/repositories").is_none());
+    let rt = scene_at(cyber_app::scenes::welcome_counting_repositories, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, "welcome/tile/repositories").as_deref(),
+        Some("11 repositories")
+    );
+    assert!(rt.find("welcome/tile/agents").is_none());
+}
+
+#[test]
 fn a_disabled_primary_keeps_the_step_sentence_that_says_why() {
     let rt = scene_at(cyber_app::scenes::welcome_counting, SIZES[0]);
     let primary = node(&rt.accessibility_json(), "welcome/primary").unwrap();
@@ -2061,7 +2116,7 @@ fn an_engine_above_the_contract_goes_on_as_normal() {
     use cyber_app::welcome::Check;
     let w = world();
     let mut rt = runtime(&w);
-    let newer = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"2.4.0","contract":9}}"#;
+    let newer = r#"{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{"version":"2.4.0","contract":99}}"#;
     open_at(&w, &mut rt, newer);
     assert_eq!(step(&rt.state), Some(Step::Hello));
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
@@ -3827,12 +3882,12 @@ fn an_engine_at_contract_six_is_too_old_for_the_app() {
 
     let w = world();
     let mut rt = runtime(&w);
-    let seven = format!(
+    let current = format!(
         r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{{"version":"1.1.0","contract":{}}}}}"#,
         cyber_app::onboard::ONBOARD_CONTRACT
     );
-    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 7);
-    open_at(&w, &mut rt, &seven);
+    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 8);
+    open_at(&w, &mut rt, &current);
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
 }
 
