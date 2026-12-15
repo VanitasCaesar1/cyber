@@ -133,7 +133,7 @@ fn leftover_bytes(home: &Path) -> u64 {
         .sum()
 }
 
-fn free_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     // SAFETY: an all-zero `statvfs` is a valid value to overwrite.
@@ -217,7 +217,7 @@ pub(crate) fn keep_scopes(conn: &Connection, old: &Path) -> Result<()> {
     copied
 }
 
-fn uri_escape(path: &Path) -> String {
+pub(crate) fn uri_escape(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut out = String::new();
     for &b in path.as_os_str().as_bytes() {

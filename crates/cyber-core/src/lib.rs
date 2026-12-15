@@ -20,6 +20,7 @@ pub mod eval;
 pub mod fleet;
 mod full_guard;
 pub mod guard;
+pub mod home_merge;
 pub mod hook_log;
 pub mod hooks;
 pub mod incidents;

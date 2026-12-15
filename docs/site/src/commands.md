@@ -1,6 +1,6 @@
 # Commands
 
-`cyber` has 41 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
+`cyber` has 42 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
 Run `cyber` with no arguments first. On a machine that is not set up it runs the first run, seven steps: install, detect, index, draft, keep, deliver and schedule ([`cyber`](#cyber-with-no-arguments) says what each asks). Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
@@ -71,6 +71,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`schedule`](#cyber-schedule) | Schedule ingest and dreaming |
 | [`hooks`](#cyber-hooks) | Install, remove or check Cyber's hooks in every agent |
 | [`guard`](#cyber-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
+| [`home`](#cyber-home) | Fold a second home into this one; so far a dry run that lists every change |
 | [`mcp`](#cyber-mcp) | Serve Cyber's tools to any MCP client; configure a client |
 | [`app`](#cyber-app) | Install, update, roll back or remove Cyber.app (macOS) |
 
@@ -817,6 +818,27 @@ cyber guard test --days 30       # what it would have flagged
 ```
 
 For dsh and OpenCode, set `guard: true` in the plugin's options ([dsh](https://github.com/VanitasCaesar1/cyber/tree/main/plugins/dsh), [OpenCode](https://github.com/VanitasCaesar1/cyber/tree/main/plugins/opencode)).
+
+## cyber home
+
+```text
+cyber home merge <source> --dry-run [--json]
+```
+
+`merge` is for a person who made two homes before one home could hold several workspaces, and pointed each project at one with `CYBER_HOME`. With `--dry-run` it reads the other home (`<source>`, a folder with a `config.toml`) and the home `cyber doctor` shows (the target), and prints every change a merge would make, writing nothing in either: not even `format.json` or a lock file. **The merge itself is not built yet.** Without `--dry-run` the command refuses and says so; nothing changes whichever way you run it.
+
+The plan lists:
+
+- the settings it would add: the source's workspaces (a second one is a `[[workspaces]]` table, which makes the target format 2), transcript folders and memory sources, with the folders the target already covers counted, and the settings that differ, which the target keeps;
+- the source's lessons, each with its scope and status. A lesson keeps its id. A note rule gets the id of the source workspace it belongs to. Two lessons are duplicates when they have the same scope and the same rule (spacing, case and a closing full stop don't count), or, when neither has a rule, the same kind and key; the loser is copied as dismissed and names the winner. A kept lesson wins over any other status, a decided one over a pending one, and the target's wins a tie. When a kept rule meets a duplicate someone dismissed, declined or rejected, the kept one stays, and the plan gives the command that reverses it;
+- the person rules (and their guard rules) that reached only sessions using the source and would now reach every session, each with the command that takes it back;
+- the lines of the source's kept log and the guard rules the target lacks, and the chips, loadouts and instincts it would copy; one with the same name and other content is listed, not copied;
+- the source's sessions the target's index lacks. A session whose transcript is under one of the target's `exclude_roots`, or whose transcript the target already indexes under another id, is listed and not copied;
+- everything it would leave in the source, each with its reason: local accepts, groups, per-machine files and files it does not know;
+- the disk space needed and free;
+- what still points at the source: scheduled jobs that run it (on macOS, each `dev.cyber.*` job with the `launchctl bootout` command that stops it; elsewhere the `cron` and `systemd` lines to check by hand), and hook copies in a project's `.claude/settings.local.json` or `.claude/settings.json` that start `CYBER_HOME=<source>`, each with its file and line. The scan for those stops after two seconds, and the plan says when it did.
+
+`--json` prints the same plan as one object. The command refuses, writing nothing, when the two folders are the same or one holds the other, when a workspace in the source has the same `workspace_id` as a different folder in the target, when the source has no `config.toml`, a newer home format or an older index (it names `cyber ingest` with `CYBER_HOME` set to the source, which is yours to run), when the target's ingest is running, or when the target's disk is too small. It prints session ids and counts, never what a transcript says. The merge is described in [the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/home-merge.md).
 
 ## cyber mcp
 

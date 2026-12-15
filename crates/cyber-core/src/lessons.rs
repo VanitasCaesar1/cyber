@@ -1436,10 +1436,20 @@ pub fn restore(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     lesson.status = Status::Pending;
     lesson.closed_sessions = None;
     lesson.kept = None;
+    lesson.links.superseded_by = None;
     lesson.updated = now;
     lesson.clear_review_request();
     lesson.save(&cfg.home)?;
     Ok(lesson)
+}
+
+pub fn normalised_rule(text: &str) -> String {
+    let folded = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    folded.strip_suffix('.').unwrap_or(&folded).to_owned()
 }
 
 pub fn bullet_marked(title: &str, rule: &str, date: time::Date, dir: &str) -> String {

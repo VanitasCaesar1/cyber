@@ -16,7 +16,8 @@ mod copies;
 mod gaps;
 pub use all::*;
 pub use copies::{
-    pin_overridden, project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT,
+    pin_overridden, pinned_home, pinned_to, project_copies, remove_copies, remove_project_copies,
+    CopyReport, PinnedReport, SCAN_LIMIT,
 };
 pub use gaps::*;
 
