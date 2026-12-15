@@ -156,7 +156,7 @@ The `<name>` of `hp-page-<name>`, listed in the crate's `PAGES` (not in `CLASSES
 
 ### Every page
 
-Every page is `<!doctype html>` with `<html lang="en">`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, a `<title>` of the page's name followed by ` | cyber`, and the page icon (`brand/cyber-icon.svg`: the mark's 16-pixel cut on a graphite square, [cyber-mark.md](designs/cyber-mark.md#the-page-icon)) as its icon. The viewport line is what makes the 360-pixel layout hold on phones. The mark in the top bar sits beside the visible name "cyber", so it is hidden from screen readers.
+Every page is `<!doctype html>` with `<html lang="en">`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, a `<title>` of the page's name followed by ` | cyber`, and the page icon (`brand/cyber-icon.svg`: the whole mark in white with its die lit green, on a graphite square, [cyber-mark.md](designs/cyber-mark.md#the-page-icon)) as its icon. The viewport line is what makes the 360-pixel layout hold on phones. The mark in the top bar sits beside the visible name "cyber", so it is hidden from screen readers.
 
 ### Versioning
 

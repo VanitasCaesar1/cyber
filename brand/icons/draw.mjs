@@ -6,7 +6,7 @@
 //   brand/cyber-mark.svg         the mark, currentColor (cyber-theme includes it)
 //   brand/cyber-mark-dark.svg    the mark in #F4F4F4, for dark backgrounds
 //   brand/cyber-mark-light.svg   the mark in #0B0B0B, for light backgrounds
-//   brand/cyber-icon.svg         the page icon: the 16-pixel cut on graphite
+//   brand/cyber-icon.svg         the page icon: the flat 32 px app icon
 //   brand/cyber-mark-16.svg      the 16-pixel cut, currentColor
 //   brand/cyber-app-icon.svg     the macOS app icon, 1024 px
 //   brand/icons/app-icon-16.svg  the app icon's flat 16 px drawing
@@ -75,12 +75,6 @@ const CUT = (() => {
 
 const cut16 = (fill) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="${fill}" shape-rendering="crispEdges" role="img" aria-label="Cyber"><path d="${CUT}"/></svg>`;
-
-// ---- The page icon: the cut on a graphite square, edge to edge. ----
-const pageIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Cyber">
-<rect width="16" height="16" rx="3.5" fill="#141414"/>
-<path d="${CUT}" fill="#F4F4F4" shape-rendering="crispEdges"/>
-</svg>`;
 
 // ---- The app icon. ----
 // Apple's macOS grid: an 824-pixel superellipse (exponent 5) in a 1024 canvas.
@@ -165,7 +159,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   write("cyber-mark.svg", mark("currentColor"));
   write("cyber-mark-dark.svg", mark("#F4F4F4"));
   write("cyber-mark-light.svg", mark("#0B0B0B"));
-  write("cyber-icon.svg", pageIcon);
+  // The page icon is the app icon's flat 32 px drawing: the whole mark, its die green.
+  write("cyber-icon.svg", appIconFlat(32));
   write("cyber-mark-16.svg", cut16("currentColor"));
   write("cyber-app-icon.svg", appIcon("a"));
   write("icons/app-icon-16.svg", appIconFlat(16));

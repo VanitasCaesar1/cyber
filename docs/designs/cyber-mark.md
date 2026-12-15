@@ -55,7 +55,7 @@ At 16 pixels the 64-unit drawing blurs: a 4-unit pin is one pixel wide and falls
 *   the die: x 8 to 12, y 6 to 10, with no pin-1 cut;
 *   two pins on each closed side, one pixel wide and two long: above at columns 6 and 11 (y 1 to 3), below at the same columns (y 13 to 15), and on the left at rows 5 and 10 (x 2 to 4).
 
-It is used wherever the mark is drawn at 20 points or less: page icons, browser tabs, and the menu-bar item when it arrives in 1.x ([desktop.md](desktop.md)). On a high-density screen those are 32 to 40 device pixels, and the cut is shown doubled, without the pins' third pair and the pin-1 corner. That loss is accepted: at that size the cut reads more clearly than the full mark.
+It is used wherever the mark is drawn at 20 points or less: the app icon's 16-pixel slot and the menu-bar item when it arrives in 1.x ([desktop.md](desktop.md)). On a high-density screen those are 32 to 40 device pixels, and the cut is shown doubled, without the pins' third pair and the pin-1 corner. That loss is accepted: at that size the cut reads more clearly than the full mark.
 
 ## The app icon
 
@@ -78,7 +78,9 @@ At the smallest sizes the 3D chip turns to noise, so those slots in the `.icns` 
 
 ## The page icon
 
-The page icon is the icon browsers show in a tab and in bookmarks, which [themes.md](../themes.md#every-page) requires on every page. It stays at `brand/cyber-icon.svg`. Its new drawing is a 16 × 16 square in flat `#141414`, with corners rounded by 3.5 pixels, holding the 16-pixel cut in `#F4F4F4` (a contrast of about 17:1). A browser shows it at 16 pixels, where the 3D app icon would be a smudge, and at 32 on a high-density screen, where the cut doubles cleanly.
+The page icon is the icon browsers show in a tab and in bookmarks, which [themes.md](../themes.md#every-page) requires on every page. It stays at `brand/cyber-icon.svg`, and it is the app icon's flat 32-pixel drawing (`brand/icons/app-icon-32.svg`): the whole 64-unit mark in `#F4F4F4` with its die in the icon's green, on the same graphite gradient, with corners rounded by 3.5/16 of its side. A browser draws a tab icon at 32 device pixels on a high-density screen, where the 64-unit mark lands two units a pixel; on a 16-pixel screen it is scaled down and loses some sharpness at the pins.
+
+Founder, 12 December 2026: the page icon first used the 16-pixel cut, white on flat `#141414`. Beside the app icon it read as an older, different logo (two pins a side, no die), so the site's tab icon now matches the app.
 
 themes.md is a versioned contract between Cyber's web pages and the theme packs people write for them. Its version rises only when a class, a custom property or a page name is removed, renamed or moved. This change touches none of those, only the sentence that describes the icon, so the contract stays version 1.
 
