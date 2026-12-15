@@ -1,5 +1,5 @@
 # cyber machine configuration, written by `cyber init`.
-# The keys are described at https://vanitascaesar1.github.io/cyber/docs/configuration.html
+# The keys are described at https://cyber.vestapowered.in/docs/configuration.html
 # `~` is expanded in `workspace` and `transcript_roots`.
 
 # `workspace` (path; left out until a notes folder is chosen, which history alone does not need)

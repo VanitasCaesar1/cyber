@@ -2,7 +2,7 @@
 
 This is version 1.0.0. cyber is one person's project, so there are no dates here. "Planned" means I intend to do it and know roughly how. "Idea" means it is not designed yet and may not happen.
 
-The text lives in `ROADMAP.md` at the root of the repository, and the docs site shows the same file. How the built parts work is in [Architecture](https://vanitascaesar1.github.io/cyber/docs/architecture.html); what is missing or rough today is in [Limits and known gaps](https://vanitascaesar1.github.io/cyber/docs/limits.html).
+The text lives in `ROADMAP.md` at the root of the repository, and the docs site shows the same file. How the built parts work is in [Architecture](https://cyber.vestapowered.in/docs/architecture.html); what is missing or rough today is in [Limits and known gaps](https://cyber.vestapowered.in/docs/limits.html).
 
 ## What is built
 

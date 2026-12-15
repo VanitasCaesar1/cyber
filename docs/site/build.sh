@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the whole static site into docs/site/out (gitignored), for GitHub
-# Pages at https://vanitascaesar1.github.io/cyber/:
+# Pages at https://cyber.vestapowered.in/:
 #
 #   index.html               the landing page (docs/site/landing.html,
 #                            prerendered from the React app in
@@ -132,7 +132,7 @@ mdbook build "$root/docs/site" -d "$out/docs"
 # Check every page of the whole site: no script, nothing loaded from another
 # host, a strict Content-Security-Policy, every image described and sized,
 # every local link and resource exists, and every asset is used.
-site=https://vanitascaesar1.github.io/cyber/
+site=https://cyber.vestapowered.in/
 
 # The tags of the page on stdin, one per line, with the page flattened first
 # so a tag that spans lines is read whole.

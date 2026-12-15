@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Documentation
-    url: https://vanitascaesar1.github.io/cyber/
+    url: https://cyber.vestapowered.in/
     about: Install, first run, packs, and the known limits.
   - name: Report a security problem
     url: https://github.com/VanitasCaesar1/cyber/security/advisories/new

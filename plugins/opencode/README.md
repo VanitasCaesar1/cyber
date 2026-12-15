@@ -37,7 +37,7 @@ Cyber sends nothing for these commands. But the start block (and a chip, once na
 | `command` | `cyber` | The Cyber binary: a name looked up as above, or an absolute path |
 | `timeoutMs` | `10000` | How long one Cyber command may run |
 | `tools` | `true` | Add `cyber_ask` and `cyber_day`, and `cyber_chip` while the chips folder exists |
-| `guard` | `false` | Run `cyber guard check` before every tool call ([the guard](https://vanitascaesar1.github.io/cyber/docs/security.html#the-guard)) |
+| `guard` | `false` | Run `cyber guard check` before every tool call ([the guard](https://cyber.vestapowered.in/docs/security.html#the-guard)) |
 
 A wrong or unknown option is reported in OpenCode's log, and its default is used.
 

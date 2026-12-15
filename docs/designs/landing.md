@@ -15,7 +15,7 @@
 
 ## Background
 
-The site's front page, `docs/site/landing.html`, is served as `index.html` at https://vanitascaesar1.github.io/cyber/. It still introduces **cyber**. Its hero is a graded film of a cyber at night, and its parts are Liquid Glass components built with React, Vite and Motion in `docs/site/glass/`. None of the three fits any more:
+The site's front page, `docs/site/landing.html`, is served as `index.html` at https://cyber.vestapowered.in/. It still introduces **cyber**. Its hero is a graded film of a cyber at night, and its parts are Liquid Glass components built with React, Vite and Motion in `docs/site/glass/`. None of the three fits any more:
 
 *   The product is called Cyber in 1.0, and its mark is a chip (#257).
 *   The app is moving to a console look ([#261](https://github.com/VanitasCaesar1/cyber/pull/261), with its code in #258–#260):
