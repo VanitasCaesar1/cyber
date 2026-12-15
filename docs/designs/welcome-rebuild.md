@@ -363,8 +363,7 @@ In desktop.md elsewhere:
 *   [Decisions](desktop.md#decisions) 1 and 17: `cyber-sync` comes with the backup design, not with the bundle.
 *   [Decision 8](desktop.md#decisions): Back's undos are undos; there is still no redo.
 
-In [cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), the 2026-12-12 amendment: `status`'s `engine` field, `onboard install --to`, `read`'s `removed` and `repositories`, the estimate's `evidence` and `commands`, `deliver --plan`'s `lines` and `removes`, `preview --rules` with `bytes` and `budget`, and `keep --list`'s `already_in`. "The app writes nothing itself" stands: the engine places itself.
-In [cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), the 2026-12-12 amendment: `status`'s `engine` field, `onboard install --to`, `read`'s `removed`, the estimate's `evidence` and `commands`, `deliver --plan`'s `lines` and `removes`, `preview --rules` with `bytes` and `budget`, `keep --list`'s `already_in`, and `status`'s `hooks_seen`. "The app writes nothing itself" stands: the engine places itself.
+In [cyber-1.0.md](cyber-1.0.md#install-and-the-first-ten-minutes-first-runmd), the 2026-12-12 amendment: `status`'s `engine` field, `onboard install --to`, `read`'s `removed` and `repositories`, the estimate's `evidence` and `commands`, `deliver --plan`'s `lines` and `removes`, `preview --rules` with `bytes` and `budget`, `keep --list`'s `already_in`, and `status`'s `hooks_seen`. "The app writes nothing itself" stands: the engine places itself.
 
 In [app-system.md](app-system.md): the list of what the app's runner runs gains `onboard`'s subcommands, `config add exclude_roots`, `lessons undo`, `lessons restore`, `hooks uninstall --agent` and `schedule uninstall`.
 
