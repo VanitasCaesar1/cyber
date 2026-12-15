@@ -57,9 +57,15 @@ pub fn run(args: Args) -> Result<ExitCode> {
         selection,
     )?;
     if selection != PartSelection::Optional {
-        let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace));
+        let reach = match std::env::current_dir() {
+            Ok(dir) => {
+                cyber_core::lessons::SessionScope::in_folder(&config, Some(&workspace), &dir)
+            }
+            Err(_) => cyber_core::lessons::SessionScope::new(&config, Some(&workspace), None),
+        };
+        let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace), &reach);
         let fleet = cyber_core::context::fleet_lessons(&config.home);
-        compiled.add_rules_with(&rules, &fleet, true, config.remember.rules_budget(), budget);
+        compiled.add_rules_with(&rules, &fleet, config.remember.rules_budget(), budget);
     }
     if args.json {
         let paths = |paths: &[std::path::PathBuf]| -> Vec<String> {

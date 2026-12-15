@@ -606,7 +606,7 @@ fn keep_edit_and_dismiss_go_through_the_lesson_write_path_one_at_a_time() {
         state::status(fake.home()).unwrap(),
         Status::InProgress(Step::Deliver)
     );
-    assert!(lessons::kept_rules(fake.home(), None)
+    assert!(lessons::kept_person_rules(fake.home())
         .iter()
         .any(|r| r.text.contains("Never push to main")));
 }

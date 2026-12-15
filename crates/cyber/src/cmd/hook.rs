@@ -489,6 +489,14 @@ impl Place {
         }
     }
 
+    fn reach(&self, cfg: &Config, ws: Option<&Workspace>) -> lessons::SessionScope {
+        let repository = match &self.resolved.at {
+            Where::Repository(key) => Some(key.key()),
+            _ => None,
+        };
+        lessons::SessionScope::new(cfg, ws, repository)
+    }
+
     fn repo(&self) -> Option<String> {
         let root = self.resolved.main_root.as_deref()?;
         if self.resolved.workspace.as_deref() == Some(root) {
@@ -845,7 +853,7 @@ impl Run<'_> {
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if !place.served() {
-                    let text = machine_rules(self.cfg, &guard, d);
+                    let text = session_rules(self.cfg, &guard, &place, d);
                     return Ok(start_output(printer, d, &text, chip.as_ref()));
                 }
                 self.start_record(
@@ -902,12 +910,22 @@ impl Run<'_> {
         let room = ChipOut::room(chip, printer, ws.budget_bytes);
         let view = lessons::rules_view(&self.cfg.home, true);
         let remember = tells_remember(tool);
-        let (rules, held) = add_rules(self.cfg, &view, &ws, &mut compiled, room, guard, remember);
+        let reach = place.reach(self.cfg, Some(&ws));
+        let (rules, held) = add_rules(
+            self.cfg,
+            &view,
+            &reach,
+            &ws,
+            &mut compiled,
+            room,
+            guard,
+            remember,
+        );
         if remember {
             compiled.add_remember(room);
         }
         if ask {
-            add_ask(self.cfg, &view, &mut compiled, room);
+            add_ask(self.cfg, &view, &reach, &mut compiled, room);
         }
         let text = compiled.text();
         if let Some(pending) = pending {
@@ -948,11 +966,11 @@ impl Run<'_> {
             return Ok(end);
         }
         if !place.served() {
-            let text = machine_rules(self.cfg, guard, d);
+            let text = session_rules(self.cfg, guard, &place, d);
             return Ok(deliver(d, &text, raw));
         }
         let ws = load_workspace(self.cfg, &place)?;
-        let text = required_block(self.cfg, &ws, guard, true, d)?;
+        let text = required_block(self.cfg, &ws, &place, guard, true, d)?;
         Ok(deliver(d, &text, raw))
     }
 
@@ -977,7 +995,8 @@ impl Run<'_> {
         }
         let text = if place.served() {
             let ws = load_workspace(self.cfg, &place)?;
-            let rules = lessons::rules_view(&self.cfg.home, true).rules(Some(&ws));
+            let reach = place.reach(self.cfg, Some(&ws));
+            let rules = lessons::rules_view(&self.cfg.home, true).rules(Some(&ws), &reach);
             let held = guard.held(&self.cfg.home, &rules);
             let refs: Vec<&lessons::Rule> =
                 rules.iter().filter(|r| !held.contains(&r.id)).collect();
@@ -992,7 +1011,7 @@ impl Run<'_> {
                 t + "\n"
             }
         } else {
-            machine_rules(self.cfg, guard, d)
+            session_rules(self.cfg, guard, &place, d)
         };
         Ok(deliver(d, &text, raw))
     }
@@ -1031,7 +1050,7 @@ impl Run<'_> {
                 if !top {
                     return Ok(Ending::Empty);
                 }
-                let text = machine_rules(self.cfg, &guard, d);
+                let text = session_rules(self.cfg, &guard, &place, d);
                 Ok(start_output(printer, d, &text, chip.as_ref()))
             }
             Command::Prompt { .. } => {
@@ -1061,7 +1080,7 @@ impl Run<'_> {
                 time::OffsetDateTime::now_utc(),
             );
         }
-        let summary = match self.daily_summary(automated, prompt, printer, d)? {
+        let summary = match self.daily_summary(automated, prompt, &folder, printer, d)? {
             Daily::Stop(end) => return Ok(end),
             Daily::None => None,
             Daily::Text(text) => Some(text),
@@ -1126,6 +1145,7 @@ impl Run<'_> {
         &self,
         automated: bool,
         prompt: &str,
+        folder: &Path,
         printer: Printer,
         d: &mut Draft,
     ) -> Result<Daily, HookError> {
@@ -1138,7 +1158,13 @@ impl Run<'_> {
         let view = lessons::rules_view(home, true);
         let health = changes::read_health(home);
         let last = changes::last_summary(home);
-        let Some(summary) = changes::summary(home, &view, health.as_ref(), last, now) else {
+        let reach = if view.has_waiting() {
+            self.reach_of(folder)
+        } else {
+            lessons::SessionScope::person()
+        };
+        let Some(summary) = changes::summary(home, &view, &reach, health.as_ref(), last, now)
+        else {
             return Ok(Daily::None);
         };
         if let Some(end) = self.prompt_claim(prompt, d)? {
@@ -1160,6 +1186,17 @@ impl Run<'_> {
             lessons::mark_asked(home, &summary.asked, now);
         }
         Ok(Daily::Text(compiled.text()))
+    }
+
+    fn reach_of(&self, folder: &Path) -> lessons::SessionScope {
+        let Ok(place) = locate(self.cfg, self.dirs, folder.to_path_buf(), None) else {
+            return lessons::SessionScope::person();
+        };
+        let ws = place
+            .served()
+            .then(|| load_workspace(self.cfg, &place).ok())
+            .flatten();
+        place.reach(self.cfg, ws.as_ref())
     }
 
     fn prompt_notes(
@@ -1193,7 +1230,16 @@ impl Run<'_> {
         }
         if session.task_seen {
             let budget = ChipOut::room(chip, printer, ws.budget_bytes).saturating_sub(d.held);
-            let Some(t) = topic::next(self.cfg, &ws, &id, prompt, budget, &guard.as_guard())?
+            let reach = place.reach(self.cfg, Some(&ws));
+            let Some(t) = topic::next(
+                self.cfg,
+                &ws,
+                &reach,
+                &id,
+                prompt,
+                budget,
+                &guard.as_guard(),
+            )?
             else {
                 return Ok(Notes::None);
             };
@@ -1533,9 +1579,9 @@ impl Run<'_> {
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg, &place)?;
-            required_block(self.cfg, &ws, &guard, false, d)?
+            required_block(self.cfg, &ws, &place, &guard, false, d)?
         } else {
-            machine_rules(self.cfg, &guard, d)
+            session_rules(self.cfg, &guard, &place, d)
         };
         Ok(deliver(d, &text, |t| {
             format!("{}\n", serde_json::json!({ "additional_context": t }))
@@ -1557,9 +1603,9 @@ impl Run<'_> {
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg, &place)?;
-            required_block(self.cfg, &ws, &guard, false, d)?
+            required_block(self.cfg, &ws, &place, &guard, false, d)?
         } else {
-            machine_rules(self.cfg, &guard, d)
+            session_rules(self.cfg, &guard, &place, d)
         };
         Ok(start_output(printer, d, &text, chip.as_ref()))
     }
@@ -1654,6 +1700,7 @@ fn start_output(printer: Printer, d: &mut Draft, block: &str, chip: Option<&Chip
 fn required_block(
     cfg: &Config,
     ws: &Workspace,
+    place: &Place,
     guard: &Guarded,
     remember: bool,
     d: &mut Draft,
@@ -1668,9 +1715,11 @@ fn required_block(
         PartSelection::Required,
     )?;
     let view = lessons::rules_view(&cfg.home, true);
+    let reach = place.reach(cfg, Some(ws));
     let (rules, held) = add_rules(
         cfg,
         &view,
+        &reach,
         ws,
         &mut compiled,
         ws.budget_bytes,
@@ -1717,38 +1766,42 @@ fn rules_cap(cfg: &Config, remember: bool) -> usize {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_rules(
     cfg: &Config,
     view: &lessons::RulesView,
+    reach: &lessons::SessionScope,
     ws: &Workspace,
     compiled: &mut Compiled,
     budget: usize,
     guard: &Guarded,
     remember: bool,
 ) -> (Vec<ulid::Ulid>, Vec<ulid::Ulid>) {
-    let mut rules = view.rules(Some(ws));
+    let mut rules = view.rules(Some(ws), reach);
     let held = guard.held(&cfg.home, &rules);
     rules.retain(|r| !held.contains(&r.id));
     let fleet = context::fleet_lessons(&cfg.home);
-    let given = compiled.add_rules_with(&rules, &fleet, true, rules_cap(cfg, remember), budget);
+    let given = compiled.add_rules_with(&rules, &fleet, rules_cap(cfg, remember), budget);
     (given, held.into_iter().collect())
 }
 
-fn add_ask(cfg: &Config, view: &lessons::RulesView, compiled: &mut Compiled, budget: usize) {
+fn add_ask(
+    cfg: &Config,
+    view: &lessons::RulesView,
+    reach: &lessons::SessionScope,
+    compiled: &mut Compiled,
+    budget: usize,
+) {
     let now = time::OffsetDateTime::now_utc();
-    if let Some((text, ids)) = view.ask(&cfg.home, now) {
+    if let Some((text, ids)) = view.ask(&cfg.home, now, reach) {
         if compiled.add_ask(&text, budget) {
             lessons::mark_asked(&cfg.home, &ids, now);
         }
     }
 }
 
-fn machine_rules(cfg: &Config, guard: &Guarded, d: &mut Draft) -> String {
-    let rules: Vec<lessons::Rule> = lessons::rules_view(&cfg.home, true)
-        .rules(None)
-        .into_iter()
-        .filter(|r| r.machine)
-        .collect();
+fn session_rules(cfg: &Config, guard: &Guarded, place: &Place, d: &mut Draft) -> String {
+    let rules = lessons::rules_view(&cfg.home, true).rules(None, &place.reach(cfg, None));
     let held = guard.held(&cfg.home, &rules);
     let refs: Vec<&lessons::Rule> = rules.iter().filter(|r| !held.contains(&r.id)).collect();
     let fleet = context::fleet_lessons(&cfg.home);

@@ -167,9 +167,9 @@ pub fn resolve(home: &Path, text: &str) -> Result<String> {
         if lessons_too {
             let upper = needle.to_ascii_uppercase();
             hits.extend(
-                lessons::kept_rules(home, None)
+                lessons::kept_person_rules(home)
                     .into_iter()
-                    .filter(|r| r.machine && r.id.to_string().starts_with(&upper))
+                    .filter(|r| r.id.to_string().starts_with(&upper))
                     .map(|r| lesson_key(r.id)),
             );
         }
@@ -217,9 +217,9 @@ pub fn machine_rules(home: &Path) -> Vec<guard::Rule> {
 }
 
 pub fn kept_lesson(home: &Path, id: &str) -> Option<lessons::Rule> {
-    lessons::kept_rules(home, None)
+    lessons::kept_person_rules(home)
         .into_iter()
-        .find(|r| r.machine && r.id.to_string() == id)
+        .find(|r| r.scope.is_person() && r.id.to_string() == id)
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -20,7 +20,9 @@ pub struct Args {
     #[arg(help = "A short title for the rule [default: the rule itself]")]
     #[arg(long)]
     title: Option<String>,
-    #[arg(help = "Keep the rule for every project on this machine, not only this workspace")]
+    #[arg(
+        help = "Keep the rule for every project on this machine, not only this workspace or repository"
+    )]
     #[arg(long)]
     machine: bool,
     #[arg(help = "Print one JSON object")]
@@ -160,16 +162,25 @@ fn attempt(args: &Args, now: OffsetDateTime) -> std::result::Result<(Done, Strin
         .and_then(|e| Workspace::load_entry(&config, e).ok())
         .filter(|w| w.check_can_write().is_ok());
     let served = resolved.workspace.is_some() && workspace.is_some();
-    let scope = if args.machine || !served {
+    let repository = match &resolved.at {
+        scope::Where::Repository(key) if resolved.workspace.is_none() => Some(key.key()),
+        _ => None,
+    };
+    let scope = if args.machine {
         Scope::Machine
-    } else {
+    } else if served {
         Scope::Workspace
+    } else if repository.is_some() {
+        Scope::Repository
+    } else {
+        Scope::Machine
     };
     let request = Request {
         rule: &args.rule,
         quote: &args.quote,
         title: args.title.as_deref(),
         scope,
+        repository: repository.as_deref(),
         repo_root: resolved.checkout.as_deref(),
         session: &session,
         agent,

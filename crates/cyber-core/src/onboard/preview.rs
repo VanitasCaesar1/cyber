@@ -4,7 +4,7 @@ use ulid::Ulid;
 use crate::config::{Config, Workspace};
 use crate::context::{self, PartSelection};
 use crate::error::{Error, Result};
-use crate::lessons::{self, Rule};
+use crate::lessons::{self, Rule, SessionScope};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StartBlock {
@@ -13,7 +13,8 @@ pub struct StartBlock {
 }
 
 pub fn preview(cfg: &Config, ws: Option<&Workspace>) -> Result<StartBlock> {
-    let rules = lessons::rules_view(&cfg.home, false).rules(ws);
+    let session = SessionScope::new(cfg, ws, None);
+    let rules = lessons::rules_view(&cfg.home, false).rules(ws, &session);
     preview_of(cfg, ws, &rules)
 }
 
@@ -37,7 +38,7 @@ pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Resul
     let cap = cfg.remember.rules_budget();
     let fleet = context::fleet_lessons(&cfg.home);
     let Some(ws) = ws else {
-        let refs: Vec<&Rule> = rules.iter().filter(|r| r.machine).collect();
+        let refs: Vec<&Rule> = rules.iter().filter(|r| r.scope.is_person()).collect();
         let (text, given) = context::rules_text_with(&refs, &fleet, cap);
         let text = if text.is_empty() { text } else { text + "\n" };
         return Ok(StartBlock { text, rules: given });
@@ -54,7 +55,6 @@ pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Resul
     let given = compiled.add_rules_with(
         rules,
         &fleet,
-        true,
         context::rules_cap_with_remember(cap),
         ws.budget_bytes,
     );

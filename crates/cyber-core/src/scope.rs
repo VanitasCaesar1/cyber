@@ -64,6 +64,15 @@ pub enum RepoKey {
     Path(PathBuf),
 }
 
+impl RepoKey {
+    pub fn key(&self) -> String {
+        match self {
+            RepoKey::Remote(repo) => repo.as_str().to_owned(),
+            RepoKey::Path(path) => path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
 impl fmt::Display for RepoKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

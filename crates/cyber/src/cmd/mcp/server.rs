@@ -341,7 +341,9 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
             };
             let (config, workspace) =
                 super::super::load_at(&pick_arg(args)?, dir.as_deref().unwrap_or(Path::new("/")))?;
-            let repo = dir.and_then(|d| context::rank::repo_name(&d, &workspace.root));
+            let repo = dir
+                .as_deref()
+                .and_then(|d| context::rank::repo_name(d, &workspace.root));
             let mut compiled = context::compile(
                 &workspace,
                 None,
@@ -351,12 +353,17 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
                 workspace.budget_bytes,
                 PartSelection::All,
             )?;
-            let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace));
+            let reach = match dir.as_deref() {
+                Some(dir) => {
+                    cyber_core::lessons::SessionScope::in_folder(&config, Some(&workspace), dir)
+                }
+                None => cyber_core::lessons::SessionScope::new(&config, Some(&workspace), None),
+            };
+            let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace), &reach);
             let fleet = cyber_core::context::fleet_lessons(&config.home);
             compiled.add_rules_with(
                 &rules,
                 &fleet,
-                true,
                 config.remember.rules_budget(),
                 workspace.budget_bytes,
             );

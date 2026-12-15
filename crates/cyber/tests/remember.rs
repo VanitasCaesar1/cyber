@@ -463,6 +463,45 @@ fn a_rule_outside_the_workspace_or_with_machine_is_a_machine_rule() {
 }
 
 #[test]
+fn a_rule_in_a_repository_no_workspace_serves_is_a_repository_rule() {
+    let w = World::new();
+    let api = w.user.join("api");
+    fs::create_dir_all(api.join(".git")).unwrap();
+    fs::write(
+        api.join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@GitHub.com:Acme/API.git\n",
+    )
+    .unwrap();
+    w.say("s1", SAY);
+    w.say("s1", "remember: prefer small commits with the area first");
+    assert!(!w.home.join("format.json").exists());
+    let out = w.remember_at(&api, "s1", RULE, QUOTE, &[], &[]);
+    assert!(out.ok, "{}", out.text);
+    let lesson = w.only();
+    assert_eq!(lesson["scope"], "repository", "{lesson}");
+    assert_eq!(lesson["repository"], "github.com/acme/api", "{lesson}");
+    assert!(lesson["target"].is_null(), "{lesson}");
+    assert!(lesson.get("workspace").is_none(), "{lesson}");
+    assert_eq!(lesson["status"], "kept", "{lesson}");
+    assert_eq!(w.kept_log().len(), 1);
+    assert!(w.home.join("format.json").exists());
+
+    let out = w.remember_at(
+        &api,
+        "s1",
+        "Prefer small commits with the area first.",
+        "prefer small commits with the area first",
+        &["--machine"],
+        &[],
+    );
+    assert!(out.ok, "{}", out.text);
+    let lessons = w.lessons();
+    assert_eq!(lessons.len(), 2);
+    assert_eq!(lessons[1]["scope"], "machine", "{}", lessons[1]);
+    assert!(lessons[1].get("repository").is_none(), "{}", lessons[1]);
+}
+
+#[test]
 fn a_codex_thread_is_found_under_its_codex_id() {
     let w = World::new();
     w.say_codex("thread1", SAY);

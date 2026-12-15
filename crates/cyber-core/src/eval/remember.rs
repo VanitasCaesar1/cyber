@@ -379,7 +379,11 @@ pub fn run(
             }
         ));
     }
-    let kept = lessons::kept_rules(&cfg.home, Some(&ws));
+    let kept = lessons::kept_rules(
+        &cfg.home,
+        Some(&ws),
+        &lessons::SessionScope::new(&cfg, Some(&ws), None),
+    );
     for s in key.sessions.iter().filter(|s| !s.needs.is_empty()) {
         let given = given_now(&cfg, &ws, &kept, s)?;
         let given: BTreeSet<&str> = given
@@ -437,7 +441,7 @@ fn given_now(
     s: &PlantedSession,
 ) -> Result<Vec<Ulid>> {
     if s.outside {
-        let refs: Vec<&lessons::Rule> = kept.iter().filter(|r| r.machine).collect();
+        let refs: Vec<&lessons::Rule> = kept.iter().filter(|r| r.scope.is_person()).collect();
         return Ok(context::rules_text(&refs, cfg.remember.rules_budget()).1);
     }
     let mut compiled = context::compile(
@@ -449,7 +453,7 @@ fn given_now(
         ws.budget_bytes,
         PartSelection::Required,
     )?;
-    let mut given = compiled.add_rules(kept, true, cfg.remember.rules_budget(), ws.budget_bytes);
+    let mut given = compiled.add_rules(kept, cfg.remember.rules_budget(), ws.budget_bytes);
     let mut state = topic::Topic {
         rules: given.clone(),
         ..topic::Topic::default()
@@ -464,9 +468,15 @@ fn given_now(
         state.changed(&detect::key_terms(first), cfg.remember.reinject_every());
         state.save(&cfg.home, &s.id)?;
         for p in &prompts[1..] {
-            if let Some(t) =
-                topic::next(cfg, ws, &s.id, p, ws.budget_bytes, &topic::Guard::default())?
-            {
+            if let Some(t) = topic::next(
+                cfg,
+                ws,
+                &lessons::SessionScope::new(cfg, Some(ws), None),
+                &s.id,
+                p,
+                ws.budget_bytes,
+                &topic::Guard::default(),
+            )? {
                 given.extend(t.rules);
             }
         }

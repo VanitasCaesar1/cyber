@@ -258,17 +258,51 @@ pub(crate) fn print_kept(cfg: &cyber_core::config::Config, id: &str, kept: &less
                 kept.receipt
             )
         ),
-        None => println!(
-            "{id}: kept as a machine rule: every agent session on this machine gets it (receipt {})",
-            kept.receipt
-        ),
+        None => match kept.lesson.rule_scope().as_ref().and_then(|s| s.repository()) {
+            Some(key) => println!(
+                "{id}: kept as a repository rule: every agent session in {} gets it (receipt {})",
+                visible(key),
+                kept.receipt
+            ),
+            None => println!(
+                "{id}: kept as a machine rule: every agent session on this machine gets it (receipt {})",
+                kept.receipt
+            ),
+        },
     }
     for line in &kept.replaced {
         println!("  {}", visible(line));
     }
-    if kept.note.is_none() {
+    if kept.note.is_none()
+        && kept
+            .lesson
+            .rule_scope()
+            .is_some_and(|scope| scope.is_person())
+    {
         ask_fleet(&cfg.home, id, kept.lesson.id);
     }
+}
+
+pub(crate) fn workspace_to_write(
+    cfg: &cyber_core::config::Config,
+    lesson: &lessons::Lesson,
+) -> Result<Option<cyber_core::config::Workspace>> {
+    if cfg.workspace.is_none() && cfg.workspaces.is_empty() {
+        return Ok(None);
+    }
+    if let Some(scope) = lesson.rule_scope().filter(|scope| scope.is_note()) {
+        return match lessons::workspace_of(cfg, &scope) {
+            Some(ws) => {
+                ws.check_can_write()?;
+                Ok(Some(ws))
+            }
+            None => Ok(Some(load_for_write()?.1)),
+        };
+    }
+    if lesson.links.supersedes.is_empty() && lesson.applied.is_none() {
+        return Ok(load_for_write().ok().map(|(_, ws)| ws));
+    }
+    Ok(Some(load_for_write()?.1))
 }
 
 pub(crate) fn undo_kept(
@@ -285,10 +319,7 @@ pub(crate) fn undo_kept(
             anyhow::bail!(why);
         }
     }
-    let ws = match cfg.workspace {
-        Some(_) => Some(load_for_write()?.1),
-        None => None,
-    };
+    let ws = workspace_to_write(cfg, &lessons::get(&cfg.home, id)?)?;
     Ok(lessons::undo(
         cfg,
         ws.as_ref(),
@@ -371,10 +402,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             let cfg = cyber_core::config::Config::load()?;
-            let ws = match cfg.workspace {
-                Some(_) => Some(load_for_write()?.1),
-                None => None,
-            };
+            let ws = workspace_to_write(&cfg, &lessons::get(&cfg.home, parse_id(&id)?)?)?;
             agent_may_decide(&cfg, &id)?;
             let kept = lessons::keep_rule(
                 &cfg,

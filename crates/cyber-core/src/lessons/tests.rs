@@ -1369,9 +1369,13 @@ fn auto_keep_keeps_a_rule_seen_in_three_sessions_with_who_kept_it() {
     let l = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(l.status, Status::Kept);
     assert_eq!(l.kept.unwrap().by, Some(Keeper::Auto));
-    let rules = kept_rules(&s.cfg.home, Some(&s.ws));
+    let rules = kept_rules(
+        &s.cfg.home,
+        Some(&s.ws),
+        &SessionScope::new(&s.cfg, Some(&s.ws), None),
+    );
     assert_eq!(rules.len(), 1);
-    assert!(!rules[0].machine);
+    assert!(rules[0].scope.is_note());
 }
 
 fn newer_lesson(status: &str, scope: Option<&str>) -> Lesson {
@@ -1432,7 +1436,7 @@ fn a_lesson_from_a_newer_cyber_is_not_delivered_or_reopened() {
         l.save(home.path()).unwrap();
     }
     assert_eq!(list(home.path()).unwrap().len(), 4, "all four load");
-    let rules = kept_rules(home.path(), None);
+    let rules = kept_person_rules(home.path());
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].id, kept.id);
     assert!(!shelved.status.closed());
@@ -1577,7 +1581,7 @@ fn a_retired_lesson_and_an_unknown_route_are_kept_as_written() {
     for l in [&kept, &retired] {
         l.save(home.path()).unwrap();
     }
-    let rules = kept_rules(home.path(), None);
+    let rules = kept_person_rules(home.path());
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].id, kept.id);
     let back = serde_json::to_value(&retired).unwrap();
@@ -2678,7 +2682,7 @@ fn held_is_the_kept_lessons_whose_applied_rule_is_in_the_holding_set() {
     let rule = |applied: Option<&str>| Rule {
         id: Ulid::generate(),
         text: "A rule.".into(),
-        machine: true,
+        scope: RuleScope::Person,
         sessions: 2,
         terms: Vec::new(),
         route: Some(Route::Guard),

@@ -501,7 +501,7 @@ fn the_preview_is_the_start_block_the_kept_machine_rules_give() {
     }
     assert!(block.text.ends_with('\n'));
     assert_eq!(block.rules.len(), 2);
-    let kept = lessons::kept_rules(w.home(), None);
+    let kept = lessons::kept_person_rules(w.home());
     let refs: Vec<&lessons::Rule> = kept.iter().collect();
     let (expected, ids) = context::rules_text(&refs, w.cfg().remember.rules_budget());
     assert_eq!(block.text, format!("{expected}\n"));
@@ -528,7 +528,7 @@ fn a_set_of_rules_previews_only_those_rules() {
     for (n, (id, rule)) in KEPT.iter().enumerate() {
         keep_lesson(w.home(), id, rule, "machine", 5 + n as u32);
     }
-    let all = lessons::kept_rules(w.home(), None);
+    let all = lessons::kept_person_rules(w.home());
     let first = &all[..1];
     let block = preview_of(w.cfg(), None, first).unwrap();
     assert_eq!(block.rules, [first[0].id]);
@@ -540,10 +540,10 @@ fn a_set_of_rules_previews_only_those_rules() {
 fn a_rule_scoped_to_a_repository_is_not_in_the_machine_wide_preview() {
     let w = World::new();
     keep_lesson(w.home(), KEPT[0].0, KEPT[0].1, "machine", 5);
-    let scoped = lessons::kept_rules(w.home(), None);
+    let scoped = lessons::kept_person_rules(w.home());
     assert_eq!(scoped.len(), 1);
     let mut rule = scoped[0].clone();
-    rule.machine = false;
+    rule.scope = lessons::RuleScope::Repository("github.com/acme/api".to_owned());
     let block = preview_of(w.cfg(), None, &[rule]).unwrap();
     assert!(block.text.is_empty() && block.rules.is_empty());
 }
