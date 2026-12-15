@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use cyber_app::actions::restore_by_id;
+use cyber_app::activity::Counts;
 use cyber_app::data::{
     self, Headline, Inputs, Overview, reason_words, repository_label, repository_labels,
 };
@@ -471,7 +472,6 @@ fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
         "{titles:?}"
     );
 
-    let week = s.overview().unwrap().week;
     s.restore_rule(id, Some(row), restore_by_id);
     assert_eq!(status_of(&home), LessonStatus::Pending);
     let o = s.overview().unwrap();
@@ -479,12 +479,10 @@ fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
         o.rules.waiting.iter().any(|r| r.id == id),
         "Try again puts the row back at once"
     );
-    assert_eq!(o.week.waiting, week.waiting + 1);
-    assert_eq!(o.week.dismissed, week.dismissed.saturating_sub(1));
 }
 
 #[test]
-fn keep_and_dismiss_move_the_week_counts_at_once() {
+fn keep_undo_and_dismiss_move_this_weeks_counts_on_the_next_read() {
     let (_tmp, home) = scratch_home();
     let mut s = State {
         home: home.clone(),
@@ -492,32 +490,33 @@ fn keep_and_dismiss_move_the_week_counts_at_once() {
         person: Person::present(),
         ..State::default()
     };
+    let week = |s: &State| cyber_app::activity::week(s.activity().unwrap());
+    let kept = |w: Counts| w.kept_by_you + w.kept_by_agent + w.kept_automatically;
     s.load_now();
-    let before = s.overview().unwrap().week;
+    let before = week(&s);
     let id = "01J00000000000000000000C01";
     s.keep_rule(id);
-    let week = s.overview().unwrap().week;
-    assert_eq!(week.kept_by_you, before.kept_by_you + 1);
-    assert_eq!(week.waiting, before.waiting - 1);
-    let by_an_agent = cyber_core::accept::agent_marker(|k| std::env::var(k).ok()).is_some();
     s.load_now();
-    if !by_an_agent {
-        assert_eq!(s.overview().unwrap().week, week, "a read agrees");
-    }
+    let after = week(&s);
+    assert_eq!(kept(after), kept(before) + 1);
+    assert_eq!(after.waiting, before.waiting - 1);
 
     let row = s.overview().unwrap().rules.kept[0].clone();
     let receipt = row.receipt.clone().unwrap();
     s.undo_keep(id, &receipt, None, restore_by_id);
-    assert_eq!(s.overview().unwrap().week, before);
     s.load_now();
-    assert_eq!(s.overview().unwrap().week, before, "a read agrees");
+    let after = week(&s);
+    assert_eq!(kept(after), kept(before));
+    assert_eq!(after.waiting, before.waiting);
 
     s.dismiss_rule(id);
-    let week = s.overview().unwrap().week;
-    assert_eq!(week.dismissed, before.dismissed + 1);
-    assert_eq!(week.waiting, before.waiting - 1);
     s.load_now();
-    assert_eq!(s.overview().unwrap().week, week, "a read agrees");
+    let after = week(&s);
+    assert_eq!(
+        after.dismissed + after.undone,
+        before.dismissed + before.undone + 1
+    );
+    assert_eq!(after.waiting, before.waiting - 1);
 }
 
 #[test]

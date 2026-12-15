@@ -291,36 +291,6 @@ pub struct Need {
     pub action: NeedAction,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Week {
-    pub kept_by_cyber: usize,
-    pub kept_by_you: usize,
-    pub dismissed: usize,
-    pub waiting: usize,
-}
-
-impl Week {
-    pub fn kept(&mut self) {
-        self.waiting = self.waiting.saturating_sub(1);
-        self.kept_by_you += 1;
-    }
-
-    pub fn dismissed(&mut self) {
-        self.waiting = self.waiting.saturating_sub(1);
-        self.dismissed += 1;
-    }
-
-    pub fn unkept(&mut self) {
-        self.kept_by_you = self.kept_by_you.saturating_sub(1);
-        self.waiting += 1;
-    }
-
-    pub fn undismissed(&mut self) {
-        self.dismissed = self.dismissed.saturating_sub(1);
-        self.waiting += 1;
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartBlock {
     pub bytes: usize,
@@ -401,7 +371,6 @@ pub struct Overview {
     pub budget: usize,
     pub rules: Rules,
     pub notes_root: Option<PathBuf>,
-    pub week: Week,
     pub auto_keep: bool,
     pub hooks: Hooks,
     pub not_measured_why: Option<String>,
@@ -839,7 +808,6 @@ impl Inputs<'_> {
             .collect();
         let days = day_cells(self.cov, today_date, &kept_days);
         let hooks = hooks_chip(self.cov);
-        let week = week(self.lessons, self.now);
         let health = self.health(&hooks);
         let draft_need = self.draft_need();
         let next_step = self.next_step(&hooks);
@@ -901,7 +869,6 @@ impl Inputs<'_> {
             budget: self.budget,
             rules,
             notes_root: self.notes_root.clone(),
-            week,
             auto_keep: self.auto_keep,
             hooks,
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
@@ -1386,28 +1353,6 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
     }
 }
 
-pub fn week(lessons: &[Lesson], now: OffsetDateTime) -> Week {
-    let since = now - Duration::days(7);
-    let mut w = Week::default();
-    for l in lessons {
-        match &l.status {
-            LessonStatus::Pending => w.waiting += 1,
-            LessonStatus::Kept => {
-                if let Some(k) = l.kept.as_ref().filter(|k| k.at >= since) {
-                    match k.by {
-                        Some(Keeper::Auto) => w.kept_by_cyber += 1,
-                        Some(Keeper::Agent) => {}
-                        Some(Keeper::Person) | None => w.kept_by_you += 1,
-                    }
-                }
-            }
-            LessonStatus::Dismissed if l.updated >= since => w.dismissed += 1,
-            _ => {}
-        }
-    }
-    w
-}
-
 pub fn home() -> PathBuf {
     config::home()
 }
@@ -1418,47 +1363,6 @@ mod tests {
     use super::*;
     use cyber_core::coverage::{AgentRate, Day as CovDay, Rate, RepositoryRate};
     use time::macros::{date, datetime};
-
-    fn kept(n: u8, by: Option<&str>, at: &str) -> Lesson {
-        let mut kept = serde_json::json!({
-            "receipt": format!("01J000000000000000000000{n:02}"),
-            "at": at,
-            "edited": false,
-        });
-        if let Some(by) = by {
-            kept["by"] = by.into();
-        }
-        serde_json::from_value(serde_json::json!({
-            "id": format!("01J000000000000000000001{n:02}"),
-            "kind": "correction",
-            "key": format!("k{n}"),
-            "title": "A rule",
-            "rule": "Run migrations before tests",
-            "evidence": [],
-            "seen": {"sessions": 3, "profiles": [], "first": at, "last": at},
-            "status": "kept",
-            "created": at,
-            "updated": at,
-            "kept": kept,
-        }))
-        .expect("a lesson record")
-    }
-
-    #[test]
-    fn this_week_counts_each_keeper_once_and_an_agents_keep_in_neither() {
-        let now = datetime!(2026-12-09 12:00 UTC);
-        let recent = "2026-12-08T10:00:00Z";
-        let lessons = [
-            kept(1, Some("auto"), recent),
-            kept(2, Some("auto"), recent),
-            kept(3, Some("person"), recent),
-            kept(4, None, recent),
-            kept(5, Some("agent"), recent),
-            kept(6, Some("person"), "2026-11-25T10:00:00Z"),
-        ];
-        let w = week(&lessons, now);
-        assert_eq!((w.kept_by_cyber, w.kept_by_you), (2, 2));
-    }
 
     fn empty_cov() -> Coverage {
         let Measure::NotMeasured { coverage, .. } = coverage::measure(

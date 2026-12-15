@@ -664,7 +664,10 @@ mod tests {
     }
 
     fn full() -> Glance {
-        crate::menubar::Glance::of(Some(&crate::scenes::overview(|_| {})))
+        crate::menubar::Glance::of(
+            Some(&crate::scenes::overview(|_| {})),
+            crate::activity::Counts::default(),
+        )
     }
 
     #[test]
@@ -686,7 +689,10 @@ mod tests {
 
     #[test]
     fn before_the_first_read_or_when_it_failed_the_panel_is_the_short_one() {
-        for g in [Glance::of(None), Glance::unreadable()] {
+        for g in [
+            Glance::of(None, crate::activity::Counts::default()),
+            Glance::unreadable(),
+        ] {
             assert_eq!(parts(&g), [Part::Head, Part::Open, Part::Foot]);
             assert!(card_height(&g) < card_height(&full()));
         }
