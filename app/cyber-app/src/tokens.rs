@@ -352,7 +352,7 @@ pub mod space {
     pub const WELCOME_TICK: f32 = 16.0;
     pub const WELCOME_ROW: f32 = 52.0;
     pub const WELCOME_TEXT_W: f32 = 520.0;
-    pub const WELCOME_AGENT_W: f32 = 120.0;
+    pub const WELCOME_AGENT_W: f32 = 152.0;
     pub const WELCOME_STATE_W: f32 = 92.0;
     pub const WELCOME_FIELD_MAX: f32 = 176.0;
     pub const WELCOME_SEGMENT: f32 = 40.0;

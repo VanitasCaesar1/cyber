@@ -671,6 +671,12 @@ impl Drafting {
         self.epoch += 1;
     }
 
+    pub fn calls_done(&self) -> usize {
+        let now = self.drafts.iter().filter(|d| d.epoch == self.epoch);
+        let reviewed = now.clone().filter(|d| d.verdict.is_some()).count();
+        now.count() + reviewed + self.no_rule.len()
+    }
+
     pub fn fail(&mut self, why: String) {
         self.failed = Some(why);
     }
@@ -877,6 +883,7 @@ pub fn decided(line: &str) -> Option<usize> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookFile {
     pub path: String,
+    pub profile: Option<String>,
     pub change: String,
     pub lines: Option<String>,
     pub removes: Option<String>,
@@ -944,6 +951,10 @@ pub fn plan(line: &str) -> Option<Vec<AgentPlan>> {
                         f.iter()
                             .map(|f| HookFile {
                                 path: text(f, "file"),
+                                profile: f["profile"]
+                                    .as_str()
+                                    .filter(|p| !p.is_empty() && *p != "default")
+                                    .map(str::to_owned),
                                 change: text(f, "change"),
                                 lines: f["lines"].as_str().map(str::to_owned),
                                 removes: f["removes"].as_str().map(str::to_owned),

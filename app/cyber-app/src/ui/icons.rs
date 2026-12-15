@@ -172,6 +172,30 @@ hugeicons! {
     REFRESH = "refresh";
 }
 
+static CLAUDE_CODE: Svg = Svg::svg("lobe-claude", include_str!("../../icons/agents/claude.svg"));
+static CODEX: Svg = Svg::svg("lobe-codex", include_str!("../../icons/agents/codex.svg"));
+static CURSOR: Svg = Svg::svg("lobe-cursor", include_str!("../../icons/agents/cursor.svg"));
+static OPENCODE: Svg = Svg::svg(
+    "lobe-opencode",
+    include_str!("../../icons/agents/opencode.svg"),
+);
+
+static TICK: Svg = Svg::svg("cyber-tick", include_str!("../../icons/tick.svg"));
+
+pub fn tick_glyph(ink: Color, size: f32) -> El {
+    glyph(&TICK, ink, size)
+}
+
+pub fn agent_svg(tool: &str) -> Option<&'static Svg> {
+    match tool {
+        "claude-code" => Some(&CLAUDE_CODE),
+        "codex" => Some(&CODEX),
+        "cursor" => Some(&CURSOR),
+        "opencode" => Some(&OPENCODE),
+        _ => None,
+    }
+}
+
 pub fn stroke_scale(size: f32) -> f32 {
     STROKE * GRID / (DRAWN * size.max(1.0))
 }
@@ -216,6 +240,30 @@ mod tests {
             assert_eq!(svg.view_box(), Some([0.0, 0.0, GRID, GRID]), "{}", i.name());
             assert!(svg.body.contains("stroke=\"currentColor\""), "{}", i.name());
         }
+    }
+
+    #[test]
+    fn the_agent_marks_are_filled_drawings_on_the_24_point_grid() {
+        for tool in ["claude-code", "codex", "cursor", "opencode"] {
+            let svg = agent_svg(tool).unwrap();
+            assert_eq!(svg.view_box(), Some([0.0, 0.0, GRID, GRID]), "{tool}");
+            assert!(svg.body.contains("fill=\"currentColor\""), "{tool}");
+            assert!(!svg.body.contains("<title"), "{tool}");
+        }
+        assert!(agent_svg("gemini").is_none());
+    }
+
+    #[test]
+    fn the_tick_is_a_stroked_drawing_on_the_24_point_grid() {
+        assert_eq!(TICK.view_box(), Some([0.0, 0.0, GRID, GRID]));
+        assert!(TICK.body.contains("stroke=\"currentColor\""));
+    }
+
+    #[test]
+    fn the_agent_marks_ship_with_their_licence() {
+        let licence = include_str!("../../icons/agents/LICENSE");
+        assert!(licence.starts_with("MIT License"));
+        assert!(licence.contains("LobeHub"));
     }
 
     #[test]

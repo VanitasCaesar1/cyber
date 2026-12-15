@@ -51,6 +51,7 @@ FOOT = 72
 RETURN_PRESSES = (
     "welcome-hello",
     "welcome-arriving",
+    "welcome-done",
     "welcome-install",
     "welcome-engine",
     "welcome-detect",
@@ -79,7 +80,7 @@ def welcome_frame(png, tree, size, scale):
     the evidence."""
     problems = []
     root = tree.get("accessibility", {})
-    hello = png.name.startswith(("welcome-hello", "welcome-arriving"))
+    hello = png.name.startswith(("welcome-hello", "welcome-arriving", "welcome-done"))
     bar = find(root, "welcome/capsule")
     if hello:
         if bar:
@@ -107,7 +108,7 @@ def welcome_frame(png, tree, size, scale):
         problems.append(f"{png.name}: no footer")
     elif [round(v) for v in foot["bounds"]] != [0, size[1] - FOOT, size[0], FOOT]:
         problems.append(f"{png.name}: the footer is at {foot['bounds']}")
-    for key in ("welcome/primary", "welcome/resume"):
+    for key in ("welcome/primary",) + (() if png.name.startswith("welcome-done") else ("welcome/resume",)):
         if not find(foot, key):
             problems.append(f"{png.name}: no {key} in the footer")
     headline = find(root, "welcome/headline")
@@ -117,7 +118,7 @@ def welcome_frame(png, tree, size, scale):
     elif round(headline["bounds"][1]) != round(panel["bounds"][1]):
         problems.append(f"{png.name}: the words and the evidence start on different lines")
     elif find(foot, "welcome/leave") is None and not png.name.startswith(
-        ("welcome-keep", "welcome-deliver-done")
+        ("welcome-keep", "welcome-deliver-done", "welcome-done")
     ):
         problems.append(f"{png.name}: no leave button in the footer")
     return problems
@@ -183,11 +184,16 @@ def main():
                 "welcome-keep-done": "Review hooks",
                 "welcome-deliver": "Skip hooks",
                 "welcome-deliver-done": "Set a schedule",
-                "welcome-schedule": "Skip schedule",
+                "welcome-schedule": "Skip nightly",
             }
             leaf = max((k for k in leaves if png.name.startswith(k)), key=len, default=None)
             leave = leaves.get(leaf, "Skip setup")
-            needs = (f'"{leave}"', '"Quit any time. Cyber picks up here."')
+            resume = '"Quit any time. Cyber picks up here."'
+            if png.name.startswith("welcome-keep") and not png.name.startswith("welcome-keep-done"):
+                resume = json.dumps("\u2190 \u2192 to move \u00b7 \u232b dismiss \u00b7 E edit")
+            needs = (f'"{leave}"', resume)
+            if png.name.startswith("welcome-done"):
+                needs = ('"Open Cyber"', '"Read the docs"')
             engine = {
                 "welcome-engine-old": ("Cyber needs an update.", "Update engine", "Check again"),
                 "welcome-engine-broken": ("Cyber didn't start.", "Try again", "Details"),

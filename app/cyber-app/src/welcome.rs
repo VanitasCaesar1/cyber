@@ -29,6 +29,7 @@ pub enum Step {
     Keep,
     Deliver,
     Schedule,
+    Done,
 }
 
 impl Step {
@@ -42,6 +43,7 @@ impl Step {
             Step::Keep => Some(4),
             Step::Deliver => Some(5),
             Step::Schedule => Some(6),
+            Step::Done => None,
         }
     }
 
@@ -55,6 +57,7 @@ impl Step {
             Step::Keep => "Keep",
             Step::Deliver => "Deliver",
             Step::Schedule => "Schedule",
+            Step::Done => "Done",
         }
     }
 
@@ -68,18 +71,23 @@ impl Step {
             Step::Keep => Some(Step::Draft),
             Step::Deliver => Some(Step::Keep),
             Step::Schedule => Some(Step::Deliver),
+            Step::Done => None,
         }
     }
 
     pub fn return_presses(self) -> bool {
         matches!(
             self,
-            Step::Hello | Step::Install | Step::Detect | Step::Keep
+            Step::Hello | Step::Install | Step::Detect | Step::Keep | Step::Done
         )
     }
 
     pub fn writes(self) -> bool {
-        !matches!(self, Step::Hello)
+        !matches!(self, Step::Hello | Step::Done)
+    }
+
+    pub fn hero(self) -> bool {
+        matches!(self, Step::Hello | Step::Done)
     }
 
     pub fn leaves_by_skip(self) -> bool {
@@ -140,6 +148,51 @@ pub enum ReadState {
 }
 
 pub const DEFAULT_NIGHT: &str = "03:30";
+pub const NIGHT_STEP: i32 = 15;
+pub const DOCS_URL: &str = "https://vanitascaesar1.github.io/cyber/docs/quick-start.html";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HelloTab {
+    #[default]
+    Said,
+    Rule,
+}
+
+pub fn night_stepped(text: &str, minutes: i32) -> String {
+    let at = text.trim();
+    let from = match at.split_once(':') {
+        Some((h, m)) if crate::settings_edit::clock_valid(at) => {
+            h.parse::<i32>().unwrap_or(0) * 60 + m.parse::<i32>().unwrap_or(0)
+        }
+        _ => 3 * 60 + 30,
+    };
+    let day = 24 * 60;
+    let to = (from + minutes).rem_euclid(day);
+    format!("{:02}:{:02}", to / 60, to % 60)
+}
+
+pub fn time_zone() -> String {
+    let linked = std::fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|p| {
+            let shown = p.to_string_lossy().into_owned();
+            shown
+                .split_once("zoneinfo/")
+                .map(|(_, name)| name.to_owned())
+        })
+        .filter(|n| !n.is_empty());
+    if let Some(name) = linked {
+        return name;
+    }
+    let now = time::OffsetDateTime::now_utc();
+    let off = cyber_core::usage::local_offset_at(now);
+    let (h, m, _) = off.as_hms();
+    if m == 0 {
+        format!("UTC{h:+}")
+    } else {
+        format!("UTC{h:+}:{:02}", m.abs())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
@@ -238,6 +291,7 @@ pub struct BlockSize {
 
 #[derive(Clone, Default)]
 pub struct KeepState {
+    pub at: usize,
     pub size: BlockSize,
     pub rest: Option<KeepRest>,
     pub waiting: Option<Vec<Waiting>>,
@@ -252,12 +306,25 @@ pub struct KeepState {
 }
 
 impl KeepState {
+    pub fn shown(&self) -> usize {
+        let len = self.waiting.as_ref().map_or(0, Vec::len);
+        self.at.min(len.saturating_sub(1))
+    }
+
     pub fn current(&self) -> Option<&Waiting> {
-        self.waiting.as_ref().and_then(|w| w.first())
+        self.waiting.as_ref().and_then(|w| w.get(self.shown()))
     }
 
     pub fn place(&self) -> usize {
-        self.kept + self.dismissed + 1
+        self.kept + self.dismissed + self.shown() + 1
+    }
+
+    pub fn movable(&self) -> bool {
+        self.deciding.is_none()
+            && self.edit.is_none()
+            && self.rest.is_none()
+            && !self.leaving
+            && self.failed.is_none()
     }
 
     pub fn keeping_rest(&self) -> bool {
@@ -281,6 +348,21 @@ pub enum PlanState {
     Loading,
     Ready(Vec<AgentPlan>),
     Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookRow {
+    File(usize, usize),
+    Out(usize, usize),
+    Bare(usize),
+}
+
+impl HookRow {
+    pub fn agent(self) -> usize {
+        match self {
+            HookRow::File(i, _) | HookRow::Out(i, _) | HookRow::Bare(i) => i,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -338,6 +420,9 @@ pub struct Welcome {
     pub delivering: bool,
     pub delivered: Option<Delivered>,
     pub night: TextEdit,
+    pub night_skipped: bool,
+    pub hello_tab: HelloTab,
+    pub sent_tab: bool,
     pub scheduling: Option<bool>,
     pub details_open: bool,
     pub error_of: Option<(u64, String)>,
@@ -356,6 +441,7 @@ pub struct Welcome {
     pub hello_run: Option<u64>,
     name_at: Option<Instant>,
     copy: Option<String>,
+    open_docs: bool,
 }
 
 impl Welcome {
@@ -412,6 +498,9 @@ impl Welcome {
             delivering: false,
             delivered: None,
             night: TextEdit::new(DEFAULT_NIGHT.to_owned()),
+            night_skipped: false,
+            hello_tab: HelloTab::default(),
+            sent_tab: false,
             scheduling: None,
             details_open: false,
             error_of: None,
@@ -430,6 +519,7 @@ impl Welcome {
             hello_run: None,
             name_at: None,
             copy: None,
+            open_docs: false,
         }
     }
 
@@ -633,14 +723,47 @@ impl Welcome {
                         && !self.delivering)
             }
             Step::Schedule => self.night_valid() && self.scheduling.is_none(),
+            Step::Done => true,
         }
     }
 
     pub fn announcement(&self) -> String {
         match self.step.capsule() {
             Some(n) => format!("Step {} of {}, {}", n + 1, CAPSULE.len(), CAPSULE[n]),
+            None if self.step == Step::Done => "Setup is done".to_owned(),
             None => "Welcome".to_owned(),
         }
+    }
+
+    pub fn draft_tabs(&self) -> bool {
+        self.step == Step::Draft && !self.draft_pending() && self.estimate.is_some()
+    }
+
+    pub fn showing_sent(&self) -> bool {
+        self.step == Step::Draft && (self.draft_pending() || (self.draft_tabs() && self.sent_tab))
+    }
+
+    pub fn hook_rows(&self) -> Vec<HookRow> {
+        let PlanState::Ready(agents) = &self.plan else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        for (i, a) in agents.iter().enumerate() {
+            for n in 0..a.files.len() {
+                rows.push(HookRow::File(i, n));
+            }
+            for n in 0..a.removes.len() {
+                rows.push(HookRow::Out(i, n));
+            }
+            if a.files.is_empty() && a.removes.is_empty() {
+                rows.push(HookRow::Bare(i));
+            }
+        }
+        rows
+    }
+
+    pub fn nightly_summary(&self) -> Option<String> {
+        self.scheduled.clone()
     }
 
     fn focus_key(step: Step) -> &'static str {
@@ -851,7 +974,7 @@ impl State {
             Step::Deliver => self.begin_deliver(),
             Step::Schedule => self.note_scheduled(),
             Step::Hello => self.begin_hello(),
-            Step::Install | Step::Draft => {}
+            Step::Install | Step::Draft | Step::Done => {}
         }
     }
 
@@ -1016,8 +1139,23 @@ impl State {
             Step::Keep => self.review_hooks(reduced),
             Step::Deliver => self.install_hooks_step(reduced),
             Step::Schedule => self.run_nightly(),
+            Step::Done => self.finish_welcome(),
         }
         true
+    }
+
+    fn finish_welcome(&mut self) {
+        let off = self
+            .welcome_shown()
+            .is_some_and(|w| w.night_skipped && w.scheduled.is_none());
+        self.welcome = Slot::None;
+        if off {
+            self.toast(
+                Toast::info("The nightly run is off")
+                    .detail("Turn it on in Settings, under Schedule."),
+            );
+        }
+        self.reload_after_write();
     }
 
     fn move_to(&mut self, to: Step, back: bool, reduced: bool) {
@@ -1086,6 +1224,7 @@ impl State {
             Step::Keep => return false,
             Step::Deliver => self.skip_hooks(),
             Step::Schedule => self.skip_schedule(),
+            Step::Done => return false,
         }
         true
     }
@@ -1322,11 +1461,77 @@ impl State {
         self.run_draft(calls);
     }
 
+    pub fn welcome_hello_tab(&mut self, tab: HelloTab) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.step != Step::Hello || !w.ready() || w.hello_tab == tab {
+            return false;
+        }
+        w.hello_tab = tab;
+        w.appeared = true;
+        true
+    }
+
+    pub fn welcome_draft_tab(&mut self, sent: bool) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if !w.draft_tabs() || w.sent_tab == sent {
+            return false;
+        }
+        w.sent_tab = sent;
+        w.appeared = true;
+        true
+    }
+
+    pub fn welcome_move(&mut self, delta: i32) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.step != Step::Keep || !w.ready() || !w.keep.movable() {
+            return false;
+        }
+        let len = w.keep.waiting.as_ref().map_or(0, Vec::len);
+        let from = w.keep.shown();
+        let to = (from as i64 + i64::from(delta)).clamp(0, len.saturating_sub(1) as i64) as usize;
+        if len < 2 || to == from {
+            return false;
+        }
+        w.keep.at = to;
+        w.appeared = true;
+        self.refresh_block();
+        true
+    }
+
+    pub fn welcome_read_docs(&mut self) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.step != Step::Done || !w.ready() {
+            return false;
+        }
+        w.open_docs = true;
+        true
+    }
+
+    pub fn welcome_night_step(&mut self, minutes: i32) -> bool {
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        if w.step != Step::Schedule || !w.ready() || w.scheduling.is_some() {
+            return false;
+        }
+        let next = night_stepped(&w.night.text, minutes);
+        w.night = TextEdit::new(next);
+        true
+    }
+
     pub fn welcome_show_all(&mut self) -> bool {
         let Some(w) = self.welcome_mut() else {
             return false;
         };
-        if !w.draft_pending() {
+        if !w.showing_sent() {
             return false;
         }
         w.draft_all = !w.draft_all;
@@ -1337,6 +1542,7 @@ impl State {
         let run = self.spawn_with(Ask::Draft, &["--calls".to_owned(), calls.to_string()]);
         if let Some(w) = self.welcome_mut() {
             w.draft_started = true;
+            w.sent_tab = false;
             w.draft_run = run;
             w.stopping = false;
             w.drafting.begin();
@@ -2067,7 +2273,8 @@ impl State {
         if ev.mods.cmd {
             return false;
         }
-        match ev.key {
+        let step = w.step;
+        match &ev.key {
             Key::Enter => {
                 if w.keep.edit.is_none()
                     && w.keep.rest.is_none()
@@ -2083,7 +2290,50 @@ impl State {
             Key::Escape => {
                 self.welcome_close_edit() || self.welcome_keep_rest_cancel() || self.welcome_back()
             }
+            Key::Left | Key::Right if self.plain_keys(ev) => {
+                let right = matches!(ev.key, Key::Right);
+                match step {
+                    Step::Hello => self.welcome_hello_tab(if right {
+                        HelloTab::Rule
+                    } else {
+                        HelloTab::Said
+                    }),
+                    Step::Draft => self.welcome_draft_tab(!right),
+                    _ => self.welcome_move(if right { 1 } else { -1 }),
+                }
+            }
+            Key::Backspace | Key::Delete if step == Step::Keep && self.plain_keys(ev) => {
+                self.welcome_decide(How::Dismiss)
+            }
+            Key::Text(t)
+                if step == Step::Keep && t.eq_ignore_ascii_case("e") && self.plain_keys(ev) =>
+            {
+                self.welcome_edit()
+            }
             _ => false,
+        }
+    }
+
+    fn plain_keys(&self, ev: &KeyEvent) -> bool {
+        let plain = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.shift);
+        plain
+            && self.welcome_shown().is_some_and(|w| {
+                w.keep.edit.is_none()
+                    && w.keep.rest.is_none()
+                    && matches!(w.step, Step::Hello | Step::Draft | Step::Keep)
+            })
+    }
+
+    fn open_link(&mut self, tx: &mut Tx, url: &str) {
+        if let Err(e) = tx.open_url(url) {
+            let error = crate::ui::error::AppError::new(
+                crate::ui::error::ErrorCode::CommandFailed {
+                    args: "open link".to_owned(),
+                    code: None,
+                },
+                e.to_string(),
+            );
+            self.toast(Toast::failure(error, None));
         }
     }
 
@@ -2092,6 +2342,7 @@ impl State {
         let mut animated = false;
         let reduced = self.reduced();
         let key = self.window_key;
+        let mut docs = false;
         if let Some(w) = self.welcome_mut() {
             animated |= std::mem::take(&mut w.appeared);
             if !w.arrived {
@@ -2110,9 +2361,15 @@ impl State {
             if let Some(line) = w.copy.take() {
                 tx.copy(line);
             }
+            if std::mem::take(&mut w.open_docs) {
+                docs = true;
+            }
             if let Some(key) = w.focus.take() {
                 tx.focus_when_shown(key, false);
             }
+        }
+        if docs {
+            self.open_link(tx, DOCS_URL);
         }
         if let Some(wait) = self.welcome_wait(reduced) {
             tx.wake_after_key(crate::WAKE_WELCOME, wait);
@@ -2524,8 +2781,8 @@ impl State {
                 return false;
             };
             w.agent_ticks = agents.iter().map(|a| a.default).collect();
-            w.entries_open = vec![false; agents.len()];
             w.plan = PlanState::Ready(agents);
+            w.entries_open = vec![false; w.hook_rows().len()];
             w.appeared = true;
             return true;
         }
@@ -2583,13 +2840,13 @@ impl State {
             self.toast(run_error(Ask::Schedule, code, details));
             return true;
         }
-        self.welcome = Slot::None;
-        if skipped {
-            self.toast(
-                Toast::info("The nightly run is off")
-                    .detail("Turn it on in Settings, under Schedule."),
-            );
+        let reduced = self.reduced();
+        if let Some(w) = self.welcome_mut() {
+            w.scheduling = None;
+            w.night_skipped = skipped;
+            w.scheduled = (!skipped).then(|| w.night_time());
         }
+        self.move_to(Step::Done, false, reduced);
         self.reload_after_write();
         true
     }
