@@ -295,11 +295,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 for r in &p.pending {
                     println!(
                         "{}",
-                        format_args!(
-                            "  waiting: {}  (cyber lessons keep {})",
-                            visible(&r.rule),
-                            r.id
-                        )
+                        format_args!("  waiting: {}  (cyber keep {})", visible(&r.rule), r.id)
                     );
                 }
                 for (path, title) in &p.links_out {
@@ -484,7 +480,7 @@ fn print_morning(m: &morning::Morning) {
             if let Some(n) = &r.note_label {
                 println!(
                     "{}",
-                    format_args!("      into {}  (cyber lessons keep {})", visible(n), r.id)
+                    format_args!("      into {}  (cyber keep {})", visible(n), r.id)
                 );
             }
         }

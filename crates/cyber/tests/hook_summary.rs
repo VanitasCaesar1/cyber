@@ -477,7 +477,7 @@ fn the_ask_carries_ids_and_an_agent_may_record_the_answer_afterwards() {
         "{out}"
     );
     assert!(
-        out.contains("Record each answer: `cyber lessons keep <id>`"),
+        out.contains("Record each answer: `cyber keep <id>`"),
         "{out}"
     );
     assert!(w.asked());

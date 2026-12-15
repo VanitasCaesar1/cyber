@@ -247,7 +247,69 @@ fn ask_fleet(home: &std::path::Path, shown: &str, id: Ulid) {
     }
 }
 
-fn parse_id(text: &str) -> Result<Ulid> {
+pub(crate) fn print_kept(cfg: &cyber_core::config::Config, id: &str, kept: &lessons::KeptRule) {
+    match &kept.note {
+        Some(path) => println!(
+            "{}",
+            format_args!(
+                "{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
+                visible(&path.display().to_string()),
+                kept.receipt,
+                kept.receipt
+            )
+        ),
+        None => println!(
+            "{id}: kept as a machine rule: every agent session on this machine gets it (receipt {})",
+            kept.receipt
+        ),
+    }
+    for line in &kept.replaced {
+        println!("  {}", visible(line));
+    }
+    if kept.note.is_none() {
+        ask_fleet(&cfg.home, id, kept.lesson.id);
+    }
+}
+
+pub(crate) fn undo_kept(
+    cfg: &cyber_core::config::Config,
+    id: Ulid,
+    command: &str,
+) -> Result<String> {
+    let applied = lessons::get(&cfg.home, id)
+        .is_ok_and(|l| l.applied.is_some() || l.other.contains_key("applied"));
+    if applied {
+        if let Some(why) = cyber_core::accept::person_refusal(&format!(
+            "{command} of a lesson whose guard rule was added"
+        )) {
+            anyhow::bail!(why);
+        }
+    }
+    let ws = match cfg.workspace {
+        Some(_) => Some(load_for_write()?.1),
+        None => None,
+    };
+    Ok(lessons::undo(
+        cfg,
+        ws.as_ref(),
+        id,
+        OffsetDateTime::now_utc(),
+    )?)
+}
+
+pub(crate) fn print_dismissed(id: Ulid) {
+    println!(
+        "{id}: dismissed; proposed again only if it comes back in {} more sessions, after {} days",
+        lessons::DISMISSED_SESSIONS,
+        lessons::DISMISSED_DAYS
+    );
+}
+
+pub(crate) fn print_restored(id: Ulid) {
+    println!("{id}: waiting again");
+}
+
+pub(crate) fn parse_id(text: &str) -> Result<Ulid> {
     super::parse_id(
         text,
         "lesson",
@@ -323,41 +385,13 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 note,
                 OffsetDateTime::now_utc(),
             )?;
-            match &kept.note {
-                Some(path) => println!("{}", format_args!("{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
-                    visible(&path.display().to_string()),
-                    kept.receipt,
-                    kept.receipt)),
-                None => println!(
-                    "{id}: kept as a machine rule: every agent session on this machine gets it (receipt {})",
-                    kept.receipt
-                ),
-            }
-            for line in &kept.replaced {
-                println!("  {}", visible(line));
-            }
-            if kept.note.is_none() {
-                ask_fleet(&cfg.home, &id, kept.lesson.id);
-            }
+            print_kept(&cfg, &id, &kept);
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Sources { on, off, json }) => sources(on, off, json),
         Some(Command::Undo { id }) => {
             let cfg = cyber_core::config::Config::load()?;
-            let applied = lessons::get(&cfg.home, parse_id(&id)?)
-                .is_ok_and(|l| l.applied.is_some() || l.other.contains_key("applied"));
-            if applied {
-                if let Some(why) = cyber_core::accept::person_refusal(
-                    "cyber lessons undo of a lesson whose guard rule was added",
-                ) {
-                    anyhow::bail!(why);
-                }
-            }
-            let ws = match cfg.workspace {
-                Some(_) => Some(load_for_write()?.1),
-                None => None,
-            };
-            let line = lessons::undo(&cfg, ws.as_ref(), parse_id(&id)?, OffsetDateTime::now_utc())?;
+            let line = undo_kept(&cfg, parse_id(&id)?, "cyber lessons undo")?;
             println!("{}", visible(&line));
             Ok(ExitCode::SUCCESS)
         }
@@ -393,11 +427,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             agent_may_decide(&cfg, &id)?;
             let id = parse_id(&id)?;
             lessons::dismiss(&cfg, id, OffsetDateTime::now_utc())?;
-            println!(
-                "{id}: dismissed; proposed again only if it comes back in {} more sessions, after {} days",
-                lessons::DISMISSED_SESSIONS,
-                lessons::DISMISSED_DAYS
-            );
+            print_dismissed(id);
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Restore { id }) => {
@@ -405,7 +435,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             agent_may_decide(&cfg, &id)?;
             let id = parse_id(&id)?;
             lessons::restore(&cfg, id, OffsetDateTime::now_utc())?;
-            println!("{id}: waiting again");
+            print_restored(id);
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Propose {

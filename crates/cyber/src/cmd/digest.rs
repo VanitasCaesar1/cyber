@@ -141,7 +141,7 @@ fn waiting(out: &mut String, list: &[Waiting]) {
             ));
         }
         out.push_str(&format!(
-            "    keep: cyber lessons keep {}   dismiss: cyber lessons dismiss {}\n",
+            "    keep: cyber keep {}   dismiss: cyber dismiss {}\n",
             w.id, w.id
         ));
     }

@@ -935,7 +935,7 @@ fn schedule_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<ExitCode> {
         }
     }
     io.say("\nReady. Start a new session in one of your agents.");
-    io.say("  Take a rule back:  cyber lessons undo <id>");
+    io.say("  Take a rule back:  cyber undo <id>");
     io.say("  Remove cyber's hooks and jobs:  cyber hooks uninstall, cyber schedule uninstall");
     io.say("  What cyber saw:  cyber");
     Ok(ExitCode::SUCCESS)

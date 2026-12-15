@@ -66,7 +66,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::NoAgent => f.write_str(
-                "this is for an agent the person asked to remember something; a person keeps a rule with cyber lessons keep",
+                "this is for an agent the person asked to remember something; a person keeps a rule with cyber keep",
             ),
             Refusal::NoSession => f.write_str(
                 "no session id: neither CLAUDE_CODE_SESSION_ID nor CODEX_THREAD_ID is set for this command",

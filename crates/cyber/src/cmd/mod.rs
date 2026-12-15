@@ -40,6 +40,7 @@ pub mod show;
 pub mod skills;
 pub mod start;
 pub mod stats;
+pub mod verbs;
 pub mod view;
 pub mod xray;
 
