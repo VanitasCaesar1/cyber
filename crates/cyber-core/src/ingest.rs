@@ -85,6 +85,86 @@ impl fmt::Display for IngestSummary {
     }
 }
 
+struct Target<'a> {
+    ws: &'a Workspace,
+    scope: sessions::Scope,
+}
+
+fn other_workspaces(cfg: &Config, ws: Option<&Workspace>) -> Vec<Workspace> {
+    cfg.workspaces
+        .iter()
+        .filter(|e| !e.from_key && ws.is_none_or(|w| w.root != e.path))
+        .filter_map(|e| match Workspace::load_entry(cfg, e) {
+            Ok(loaded) => Some(loaded),
+            Err(err) => {
+                tracing::warn!(path = %e.path.display(), "workspace skipped by ingest: {err}");
+                None
+            }
+        })
+        .collect()
+}
+
+fn targets<'a>(
+    cfg: &Config,
+    ws: Option<&'a Workspace>,
+    others: &'a [Workspace],
+) -> Result<Vec<Target<'a>>> {
+    let mut listed: Vec<&'a Workspace> = Vec::new();
+    for entry in &cfg.workspaces {
+        if let Some(w) = ws.filter(|w| w.root == entry.path) {
+            listed.push(w);
+        } else if let Some(o) = others.iter().find(|o| o.root == entry.path) {
+            listed.push(o);
+        }
+    }
+    if let Some(w) = ws {
+        if !listed.iter().any(|l| l.root == w.root) {
+            listed.insert(0, w);
+        }
+    }
+    listed
+        .into_iter()
+        .map(|ws| {
+            Ok(Target {
+                ws,
+                scope: sessions::Scope::new(ws)?,
+            })
+        })
+        .collect()
+}
+
+fn serving(
+    targets: &[Target<'_>],
+    index: &Index,
+    id: &str,
+    cwd: Option<&Path>,
+) -> Result<Option<usize>> {
+    if let [only] = targets {
+        return Ok(only.scope.belongs(index, id, cwd)?.then_some(0));
+    }
+    let mut by_folder: Option<usize> = None;
+    if let Some(dir) = cwd {
+        for (at, target) in targets.iter().enumerate() {
+            let longer = by_folder.is_none_or(|b| {
+                target.scope.root().components().count()
+                    > targets[b].scope.root().components().count()
+            });
+            if longer && target.scope.holds(dir) {
+                by_folder = Some(at);
+            }
+        }
+    }
+    if by_folder.is_some() {
+        return Ok(by_folder);
+    }
+    for (at, target) in targets.iter().enumerate() {
+        if target.scope.edited(index, id)? {
+            return Ok(Some(at));
+        }
+    }
+    Ok(None)
+}
+
 pub fn ingest(cfg: &Config, ws: Option<&Workspace>, full: bool) -> Result<IngestSummary> {
     ingest_with(cfg, ws, full, &adapters::all())
 }
@@ -153,11 +233,22 @@ fn run_with(
     let Some(lock) = lock(&cfg.home)? else {
         return Ok(IngestSummary::AlreadyRunning);
     };
+    let others = other_workspaces(cfg, ws);
+    let targets = targets(cfg, ws, &others)?;
 
     let counts = if full {
         crate::full_guard::check(&cfg.home, drop_missing)?;
         Index::rebuild(&cfg.home, |index| {
-            let counts = walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())?;
+            let counts = walk(
+                cfg,
+                ws,
+                &targets,
+                adapters,
+                full,
+                index,
+                &HashMap::new(),
+                on.take(),
+            )?;
             index.keep_scopes_from(&cfg.home.join(crate::index::FILE_NAME))?;
             if !drop_missing {
                 let lost = index.sessions_lost_from(&cfg.home.join(crate::index::FILE_NAME))?;
@@ -170,7 +261,16 @@ fn run_with(
     } else {
         let mut index = Index::open(&cfg.home, true)?;
         let known = index.file_hashes()?;
-        let counts = walk(cfg, ws, adapters, full, &mut index, &known, on.take())?;
+        let counts = walk(
+            cfg,
+            ws,
+            &targets,
+            adapters,
+            full,
+            &mut index,
+            &known,
+            on.take(),
+        )?;
         for failed in index.failed_files()? {
             let path = Path::new(&failed.transcript_path);
             if !adapters.iter().any(|a| a.file_matches(path)) {
@@ -184,12 +284,21 @@ fn run_with(
     let previous = IngestState::load(&state_path).ok();
     let mut counts = counts;
     let mut scoped = previous.as_ref().and_then(|s| s.scoped_workspace.clone());
-    if let Some(ws) = ws {
-        let root = ws.root.canonicalize().unwrap_or_else(|_| ws.root.clone());
-        let root = root.to_string_lossy().into_owned();
+    if !targets.is_empty() {
+        let root = targets
+            .iter()
+            .map(|t| {
+                let root =
+                    t.ws.root
+                        .canonicalize()
+                        .unwrap_or_else(|_| t.ws.root.clone());
+                root.to_string_lossy().into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         if full || scoped.as_deref() != Some(root.as_str()) {
             let index = Index::open(&cfg.home, false)?;
-            counts.removed += sweep(ws, &index, adapters)?;
+            counts.removed += sweep(&targets, &index, adapters)?;
             scoped = Some(root);
         }
     }
@@ -290,27 +399,28 @@ struct Counts {
     refreshed_at: Option<(u64, u64)>,
 }
 
-fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result<u64> {
-    let scope = sessions::Scope::new(ws)?;
+fn sweep(targets: &[Target<'_>], index: &Index, adapters: &[Box<dyn Adapter>]) -> Result<u64> {
     let mut removed = 0;
-    for listed in crate::records::list_sessions(ws)? {
-        let Ok(record) = listed.record else {
-            continue;
-        };
-        if !record.derived {
-            continue;
-        }
-        let Some((tool, transcript)) = index.source(&record.id)? else {
-            continue;
-        };
-        let cwd = match adapters.iter().find(|a| a.file_matches(&transcript)) {
-            Some(adapter) => adapter.cwd(&record.id, &transcript),
-            None => crate::session_meta::origin(&record.id, &tool, &transcript).cwd,
-        };
-        if !scope.belongs(index, &record.id, cwd.as_deref())?
-            && sessions::remove_derived(ws, &record.id)?
-        {
-            removed += 1;
+    for (at, target) in targets.iter().enumerate() {
+        for listed in crate::records::list_sessions(target.ws)? {
+            let Ok(record) = listed.record else {
+                continue;
+            };
+            if !record.derived {
+                continue;
+            }
+            let Some((tool, transcript)) = index.source(&record.id)? else {
+                continue;
+            };
+            let cwd = match adapters.iter().find(|a| a.file_matches(&transcript)) {
+                Some(adapter) => adapter.cwd(&record.id, &transcript),
+                None => crate::session_meta::origin(&record.id, &tool, &transcript).cwd,
+            };
+            if serving(targets, index, &record.id, cwd.as_deref())? != Some(at)
+                && sessions::remove_derived(target.ws, &record.id)?
+            {
+                removed += 1;
+            }
         }
     }
     Ok(removed)
@@ -400,9 +510,11 @@ pub(crate) fn discover(
     Ok((files, unreadable))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk(
     cfg: &Config,
     ws: Option<&Workspace>,
+    targets: &[Target<'_>],
     adapters: &[Box<dyn Adapter>],
     full: bool,
     index: &mut Index,
@@ -421,7 +533,6 @@ fn walk(
         modified: None,
         rollup: false,
     };
-    let scope = ws.map(sessions::Scope::new).transpose()?;
     let stats = index.file_stats()?;
     let present: HashSet<String> = files
         .iter()
@@ -438,9 +549,8 @@ fn walk(
         .collect();
     let user_home = crate::config::user_home();
     let mut run = Run {
-        ws,
+        targets,
         own_runs: [cfg.home.join(MODEL_RUNS_DIR), cfg.home.join("review-runs")],
-        scope: scope.as_ref(),
         user_home: user_home.as_deref(),
         full,
         known,
@@ -561,9 +671,8 @@ impl Sink {
 
     pub(crate) fn file(&mut self, adapter: &dyn Adapter, found: &Found) -> Result<Option<String>> {
         let mut run = Run {
-            ws: None,
+            targets: &[],
             own_runs: self.own_runs.clone(),
-            scope: None,
             user_home: self.user_home.as_deref(),
             full: false,
             known: &self.known,
@@ -600,9 +709,8 @@ impl Sink {
 }
 
 struct Run<'a> {
-    ws: Option<&'a Workspace>,
+    targets: &'a [Target<'a>],
     own_runs: [PathBuf; 2],
-    scope: Option<&'a sessions::Scope>,
     user_home: Option<&'a Path>,
     full: bool,
     known: &'a HashMap<String, String>,
@@ -743,20 +851,23 @@ impl Run<'_> {
         self.index.put_scope(&id, &stored)?;
         self.counts.indexed += 1;
         self.remember(path, stat, &hash, false);
-        let (Some(ws), Some(scope)) = (self.ws, self.scope) else {
-            return Ok(Some(id));
-        };
-        if !scope.belongs(self.index, &id, cwd.as_deref())? {
-            if sessions::is_valid_id(&id) && sessions::remove_derived(ws, &id)? {
-                self.counts.removed += 1;
-            }
+        if self.targets.is_empty() {
             return Ok(Some(id));
         }
-        match sessions::derive(ws, &id, tool, started, &turns) {
-            Ok(true) => self.counts.derived += 1,
-            Ok(false) => {}
-            Err(err) => {
-                tracing::warn!(session = %id, path = %path.display(), "no record derived: {err}");
+        let at = serving(self.targets, self.index, &id, cwd.as_deref())?;
+        for (n, target) in self.targets.iter().enumerate() {
+            if Some(n) != at {
+                if sessions::is_valid_id(&id) && sessions::remove_derived(target.ws, &id)? {
+                    self.counts.removed += 1;
+                }
+                continue;
+            }
+            match sessions::derive(target.ws, &id, tool, started, &turns) {
+                Ok(true) => self.counts.derived += 1,
+                Ok(false) => {}
+                Err(err) => {
+                    tracing::warn!(session = %id, path = %path.display(), "no record derived: {err}");
+                }
             }
         }
         Ok(Some(id))
@@ -1882,6 +1993,190 @@ mod tests {
         assert!(counts.contains_key("other"), "{counts:?}");
         let hits = env.index().recall("zeta", 20, false).unwrap();
         assert_eq!(sessions_of(&hits), vec![("other", 0)]);
+    }
+
+    fn write_cwd(path: &Path, id: &str, cwd: &Path, text: &str) {
+        let body = format!(
+            "{id}\tclaude-code\t2026-11-08T02:59:00Z\t{}\nuser\t2026-11-08T03:00:00Z\t\t{text}\n",
+            cwd.display()
+        );
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+
+    fn workspace_at(root: &Path) -> Workspace {
+        fs::create_dir_all(root.join(".cyber")).unwrap();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(
+            root.join(".cyber/cyber.toml"),
+            "notes_dir = \"notes\"\nentry_note = \"notes/START HERE.md\"\n",
+        )
+        .unwrap();
+        Workspace {
+            root: root.to_path_buf(),
+            notes_dir: "notes".into(),
+            entry_note: "notes/START HERE.md".into(),
+            log_path: "notes/Session log.md".into(),
+            budget_bytes: crate::DEFAULT_CONTEXT_BUDGET,
+            lessons: true,
+            ..Default::default()
+        }
+    }
+
+    fn list_of(env: &mut Env, tables: &[&Path]) {
+        let mut list = vec![crate::config::Entry {
+            path: env.ws.root.clone(),
+            from_key: true,
+        }];
+        list.extend(tables.iter().map(|p| crate::config::Entry {
+            path: p.to_path_buf(),
+            from_key: false,
+        }));
+        env.cfg.workspaces = list;
+    }
+
+    fn has_record(root: &Path, id: &str) -> bool {
+        root.join(".cyber/sessions")
+            .join(format!("{id}.json"))
+            .is_file()
+    }
+
+    #[test]
+    fn a_record_goes_into_the_workspace_that_serves_the_session() {
+        let mut env = Env::new();
+        let second = env.dir.path().join("second");
+        workspace_at(&second);
+        list_of(&mut env, &[&second]);
+        let first = env.ws.root.clone();
+        write_cwd(
+            &env.root.join("a.fake"),
+            "in-first",
+            &first.join("app"),
+            "alpha",
+        );
+        write_cwd(
+            &env.root.join("b.fake"),
+            "in-second",
+            &second.join("app"),
+            "beta",
+        );
+        write_cwd(
+            &env.root.join("c.fake"),
+            "in-neither",
+            Path::new("/elsewhere"),
+            "gamma",
+        );
+        assert_eq!(env.ingest(false), done(3, 0, 2));
+        assert!(has_record(&first, "in-first"));
+        assert!(!has_record(&second, "in-first"));
+        assert!(has_record(&second, "in-second"));
+        assert!(!has_record(&first, "in-second"));
+        assert!(!has_record(&first, "in-neither") && !has_record(&second, "in-neither"));
+    }
+
+    #[test]
+    fn a_nested_workspace_takes_its_own_folders_sessions_and_the_outer_keeps_the_rest() {
+        let mut env = Env::new();
+        let inner = env.ws.root.join("team");
+        workspace_at(&inner);
+        list_of(&mut env, &[&inner]);
+        let outer = env.ws.root.clone();
+        write_cwd(
+            &env.root.join("a.fake"),
+            "deep",
+            &inner.join("app"),
+            "alpha",
+        );
+        write_cwd(
+            &env.root.join("b.fake"),
+            "shallow",
+            &outer.join("docs"),
+            "beta",
+        );
+        assert_eq!(env.ingest(false), done(2, 0, 2));
+        assert!(has_record(&inner, "deep"));
+        assert!(!has_record(&outer, "deep"));
+        assert!(has_record(&outer, "shallow"));
+        assert!(!has_record(&inner, "shallow"));
+    }
+
+    #[test]
+    fn a_record_in_the_wrong_workspace_is_swept_when_the_list_changes() {
+        let mut env = Env::new();
+        let inner = env.ws.root.join("team");
+        workspace_at(&inner);
+        let outer = env.ws.root.clone();
+        write_cwd(
+            &env.root.join("a.fake"),
+            "deep",
+            &inner.join("app"),
+            "alpha",
+        );
+        assert_eq!(env.ingest(false), done(1, 0, 1));
+        assert!(has_record(&outer, "deep"));
+        list_of(&mut env, &[&inner]);
+        let summary = env.ingest(false);
+        assert!(
+            matches!(summary, IngestSummary::Done { removed: 1, .. }),
+            "{summary:?}"
+        );
+        assert!(!has_record(&outer, "deep"));
+        env.ingest(true);
+        assert!(!has_record(&outer, "deep"));
+        assert!(has_record(&inner, "deep"));
+    }
+
+    #[test]
+    fn a_session_that_cites_notes_of_two_workspaces_belongs_to_the_first_in_the_list() {
+        let mut env = Env::new();
+        let second = env.dir.path().join("second");
+        workspace_at(&second);
+        list_of(&mut env, &[&second]);
+        let first = env.ws.root.clone();
+        for root in [&first, &second] {
+            fs::create_dir_all(root.join("notes")).unwrap();
+            fs::write(root.join("notes/Alpha.md"), "# Alpha\n").unwrap();
+        }
+        write_elsewhere(&env.root.join("c.fake"), "cites", "see [[Alpha]] first");
+        assert_eq!(env.ingest(false), done(1, 0, 1));
+        assert!(has_record(&first, "cites"));
+        assert!(!has_record(&second, "cites"));
+    }
+
+    #[test]
+    fn an_entry_whose_folder_is_missing_is_skipped_and_ingest_goes_on() {
+        let mut env = Env::new();
+        let gone = env.dir.path().join("unmounted");
+        list_of(&mut env, &[&gone]);
+        let first = env.ws.root.clone();
+        write_cwd(
+            &env.root.join("a.fake"),
+            "in-first",
+            &first.join("app"),
+            "alpha",
+        );
+        assert_eq!(env.ingest(false), done(1, 0, 1));
+        assert!(has_record(&first, "in-first"));
+        assert!(!gone.exists());
+    }
+
+    #[test]
+    fn only_table_entries_are_added_to_the_workspace_a_caller_passes() {
+        let mut env = Env::new();
+        list_of(&mut env, &[]);
+        write_cwd(
+            &env.root.join("a.fake"),
+            "x",
+            &env.ws.root.join("app"),
+            "alpha",
+        );
+        let summary = ingest_with(&env.cfg, None, false, &env.adapters).unwrap();
+        assert_eq!(
+            summary,
+            done(1, 0, 0),
+            "the key's workspace is never loaded by ingest itself"
+        );
+        assert!(!has_record(&env.ws.root, "x"));
     }
 
     #[test]

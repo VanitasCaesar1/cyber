@@ -504,7 +504,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn hooked(&self, resolved: &Resolved, workspace: Option<&Path>, home: Option<&Path>) -> bool {
+    fn hooked(&self, resolved: &Resolved, home: Option<&Path>) -> bool {
         let reads = |f: &Path, plugin: bool| {
             scope::read_small(f).is_some_and(|t| {
                 hooks::text_runs_session_start(&t) || (plugin && hooks::text_enables_plugin(&t))
@@ -515,17 +515,13 @@ impl Walk {
                 return true;
             }
         }
-        project_settings(resolved, workspace, home)
+        project_settings(resolved, home)
             .iter()
             .any(|f| reads(f, false))
     }
 }
 
-fn project_settings(
-    resolved: &Resolved,
-    workspace: Option<&Path>,
-    home: Option<&Path>,
-) -> Vec<PathBuf> {
+fn project_settings(resolved: &Resolved, home: Option<&Path>) -> Vec<PathBuf> {
     let Some(folder) = resolved.folder.as_deref() else {
         return Vec::new();
     };
@@ -534,7 +530,7 @@ fn project_settings(
         .as_deref()
         .filter(|c| folder.starts_with(c))
         .unwrap_or(folder);
-    if let Some(ws) = workspace {
+    if let Some(ws) = resolved.workspace.as_deref() {
         if folder.starts_with(ws) && top.starts_with(ws) {
             top = ws;
         }
@@ -554,27 +550,20 @@ fn project_settings(
     files
 }
 
-fn workspace_path(cfg: &Config) -> Option<PathBuf> {
-    let cfg = cfg.clone();
-    scope::within(move || scope::canonical_workspace(&cfg), DEADLINE)
-        .ok()
-        .flatten()
-}
-
 fn locate(
     cfg: &Config,
     dirs: &AgentDirs,
     folder: PathBuf,
     walk: Option<Walk>,
 ) -> Result<Place, HookError> {
-    locate_with(cfg, dirs, walk, move |ws, home| {
-        scope::resolve(ws, &folder, home)
+    locate_with(cfg, dirs, walk, move |entries, home| {
+        scope::resolve(entries, &folder, home)
     })
 }
 
 fn locate_roots(cfg: &Config, dirs: &AgentDirs, roots: Vec<PathBuf>) -> Result<Place, HookError> {
-    locate_with(cfg, dirs, None, move |ws, home| {
-        scope::resolve_roots(ws, &roots, home)
+    locate_with(cfg, dirs, None, move |entries, home| {
+        scope::resolve_roots(entries, &roots, home)
     })
 }
 
@@ -582,14 +571,13 @@ fn locate_with(
     cfg: &Config,
     dirs: &AgentDirs,
     walk: Option<Walk>,
-    resolve: impl FnOnce(Option<&Path>, Option<&Path>) -> Resolved + Send + 'static,
+    resolve: impl FnOnce(&[config::Entry], Option<&Path>) -> Resolved + Send + 'static,
 ) -> Result<Place, HookError> {
-    let workspace = workspace_path(cfg);
+    let entries = cfg.workspaces.clone();
     let home = dirs.user_home.clone();
     deadline(DEADLINE, move || {
-        let resolved = resolve(workspace.as_deref(), home.as_deref());
-        let hooked =
-            walk.is_some_and(|w| w.hooked(&resolved, workspace.as_deref(), home.as_deref()));
+        let resolved = resolve(&entries, home.as_deref());
+        let hooked = walk.is_some_and(|w| w.hooked(&resolved, home.as_deref()));
         Place { resolved, hooked }
     })
 }
@@ -601,8 +589,18 @@ fn deadline<T: Send + 'static>(
     scope::within(f, limit).map_err(|_| HookError::Timeout)
 }
 
-fn load_workspace(cfg: &Config) -> Result<Workspace, HookError> {
-    Workspace::load(cfg).map_err(|_| HookError::Config)
+fn load_workspace(cfg: &Config, place: &Place) -> Result<Workspace, HookError> {
+    let serving = place
+        .resolved
+        .workspace
+        .as_deref()
+        .ok_or(HookError::Config)?;
+    let entry = cfg
+        .workspaces
+        .iter()
+        .find(|e| e.path == serving)
+        .ok_or(HookError::Config)?;
+    Workspace::load_entry(cfg, entry).map_err(|_| HookError::Config)
 }
 
 fn claim(cfg: &Config, d: &Draft, of: ClaimOf) -> Result<Option<Ending>, HookError> {
@@ -850,13 +848,22 @@ impl Run<'_> {
                     let text = machine_rules(self.cfg, &guard, d);
                     return Ok(start_output(printer, d, &text, chip.as_ref()));
                 }
-                self.start_record(Tool::ClaudeCode, false, printer, chip.as_ref(), &guard, d)
+                self.start_record(
+                    Tool::ClaudeCode,
+                    false,
+                    printer,
+                    chip.as_ref(),
+                    &guard,
+                    &place,
+                    d,
+                )
             }
             Command::Prompt { .. } => self.prompt(None, folder, Printer::Raw, d),
             Command::SessionEnd { .. } => self.end(None, folder, d),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_record(
         &self,
         tool: Tool,
@@ -864,9 +871,10 @@ impl Run<'_> {
         printer: Printer,
         chip: Option<&ChipOut>,
         guard: &Guarded,
+        place: &Place,
         d: &mut Draft,
     ) -> Result<Ending, HookError> {
-        let ws = load_workspace(self.cfg)?;
+        let ws = load_workspace(self.cfg, place)?;
         let generated = d.run.id_source == IdSource::Generated;
         let pending = if generated {
             None
@@ -943,7 +951,7 @@ impl Run<'_> {
             let text = machine_rules(self.cfg, guard, d);
             return Ok(deliver(d, &text, raw));
         }
-        let ws = load_workspace(self.cfg)?;
+        let ws = load_workspace(self.cfg, &place)?;
         let text = required_block(self.cfg, &ws, guard, true, d)?;
         Ok(deliver(d, &text, raw))
     }
@@ -968,7 +976,7 @@ impl Run<'_> {
             return Ok(end);
         }
         let text = if place.served() {
-            let ws = load_workspace(self.cfg)?;
+            let ws = load_workspace(self.cfg, &place)?;
             let rules = lessons::rules_view(&self.cfg.home, true).rules(Some(&ws));
             let held = guard.held(&self.cfg.home, &rules);
             let refs: Vec<&lessons::Rule> =
@@ -1016,6 +1024,7 @@ impl Run<'_> {
                         printer,
                         chip.as_ref(),
                         &guard,
+                        &place,
                         d,
                     );
                 }
@@ -1174,7 +1183,7 @@ impl Run<'_> {
         if let Some(end) = self.prompt_claim(prompt, d)? {
             return Ok(Notes::Stop(end));
         }
-        let ws = load_workspace(self.cfg)?;
+        let ws = load_workspace(self.cfg, &place)?;
         let id = d.run.session.clone();
         let Some(session) = sessions::get(&ws, &id)? else {
             return Ok(Notes::None);
@@ -1479,7 +1488,7 @@ impl Run<'_> {
         if !place.served() {
             return Ok(Ending::Empty);
         }
-        let ws = load_workspace(self.cfg)?;
+        let ws = load_workspace(self.cfg, &place)?;
         let id = d.run.session.clone();
         let Some(session) = sessions::get(&ws, &id)? else {
             return Ok(Ending::Empty);
@@ -1523,7 +1532,7 @@ impl Run<'_> {
         let place = locate_roots(self.cfg, self.dirs, roots)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
-            let ws = load_workspace(self.cfg)?;
+            let ws = load_workspace(self.cfg, &place)?;
             required_block(self.cfg, &ws, &guard, false, d)?
         } else {
             machine_rules(self.cfg, &guard, d)
@@ -1547,7 +1556,7 @@ impl Run<'_> {
         let place = locate(self.cfg, self.dirs, folder, None)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
-            let ws = load_workspace(self.cfg)?;
+            let ws = load_workspace(self.cfg, &place)?;
             required_block(self.cfg, &ws, &guard, false, d)?
         } else {
             machine_rules(self.cfg, &guard, d)
@@ -1819,21 +1828,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_workspace_path_is_no_workspace_not_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cfg: Config = toml::from_str("").unwrap();
-        cfg.workspace = Some(dir.path().join("gone"));
-        assert_eq!(workspace_path(&cfg), None);
-        cfg.workspace = None;
-        assert_eq!(workspace_path(&cfg), None);
-        cfg.workspace = Some(dir.path().to_path_buf());
-        assert_eq!(
-            workspace_path(&cfg),
-            Some(dir.path().canonicalize().unwrap())
-        );
-    }
-
-    #[test]
     fn every_ending_logs_its_outcome_and_only_a_delivery_prints() {
         let cases = [
             (
@@ -2012,13 +2006,15 @@ mod tests {
 
     #[test]
     fn the_walk_climbs_to_the_checkout_then_the_workspace_and_never_reaches_home() {
-        let resolved = |folder: &str, checkout: Option<&str>| Resolved {
-            at: Where::Person,
-            workspace: None,
-            folder: Some(PathBuf::from(folder)),
-            main_root: None,
-            checkout: checkout.map(PathBuf::from),
-        };
+        let resolved_in =
+            |folder: &str, checkout: Option<&str>, workspace: Option<&str>| Resolved {
+                at: Where::Person,
+                workspace: workspace.map(PathBuf::from),
+                folder: Some(PathBuf::from(folder)),
+                main_root: None,
+                checkout: checkout.map(PathBuf::from),
+            };
+        let resolved = |folder: &str, checkout: Option<&str>| resolved_in(folder, checkout, None);
         let folders = |files: Vec<PathBuf>| {
             let mut f: Vec<PathBuf> = files
                 .into_iter()
@@ -2030,30 +2026,32 @@ mod tests {
         let p = |s: &str| PathBuf::from(s);
         let r = resolved("/w/repo/src/a", Some("/w/repo"));
         assert_eq!(
-            folders(project_settings(&r, None, None)),
+            folders(project_settings(&r, None)),
             [p("/w/repo/src/a"), p("/w/repo/src"), p("/w/repo")]
         );
+        let served = resolved_in("/w/repo/src/a", Some("/w/repo"), Some("/w"));
         assert_eq!(
-            folders(project_settings(&r, Some(Path::new("/w")), None)),
+            folders(project_settings(&served, None)),
             [p("/w/repo/src/a"), p("/w/repo/src"), p("/w/repo"), p("/w")]
         );
-        let t = resolved("/t/wt/x", Some("/t/wt"));
+        let t = resolved_in("/t/wt/x", Some("/t/wt"), Some("/w"));
         assert_eq!(
-            folders(project_settings(&t, Some(Path::new("/w")), None)),
+            folders(project_settings(&t, None)),
             [p("/t/wt/x"), p("/t/wt")]
         );
         let n = resolved("/w/notes/a", None);
-        assert_eq!(folders(project_settings(&n, None, None)), [p("/w/notes/a")]);
+        assert_eq!(folders(project_settings(&n, None)), [p("/w/notes/a")]);
         let h = resolved("/home/me", None);
-        assert!(project_settings(&h, None, Some(Path::new("/home/me"))).is_empty());
-        let under = resolved("/home/me/repo/a", Some("/home/me/repo"));
+        assert!(project_settings(&h, Some(Path::new("/home/me"))).is_empty());
+        let under = resolved_in("/home/me/repo/a", Some("/home/me/repo"), Some("/home"));
         assert_eq!(
-            folders(project_settings(
-                &under,
-                Some(Path::new("/home")),
-                Some(Path::new("/home/me"))
-            )),
+            folders(project_settings(&under, Some(Path::new("/home/me")))),
             [p("/home/me/repo/a"), p("/home/me/repo")]
+        );
+        let inner = resolved_in("/w/inner/repo", Some("/w/inner/repo"), Some("/w/inner"));
+        assert_eq!(
+            folders(project_settings(&inner, None)),
+            [p("/w/inner/repo"), p("/w/inner")]
         );
     }
 

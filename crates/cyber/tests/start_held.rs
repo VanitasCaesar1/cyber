@@ -340,7 +340,7 @@ fn a_rule_a_note_added_with_the_right_suffix_never_holds_a_lesson() {
 
 #[test]
 fn a_stale_compiled_set_holds_a_line_only_when_the_accepted_hash_vouches_for_it() {
-    let path = |s: &Setup| guard::compiled_path(&s.cyber_home());
+    let path = |s: &Setup| guard::compiled_path(&s.cyber_home(), None);
     let rewrite = |s: &Setup, change: &dyn Fn(&mut Value)| {
         let mut compiled: Value = serde_json::from_slice(&fs::read(path(s)).unwrap()).unwrap();
         compiled["cyber_version"] = json!("0.0.0");

@@ -630,6 +630,7 @@ fn a_rules_only_start_in_a_served_folder_is_a_miss_and_elsewhere_it_covers() {
     let workspace = w.base.join("ws");
     fs::create_dir_all(workspace.join("api")).unwrap();
     w.cfg.workspace = Some(workspace.clone());
+    w.cfg.workspaces = crate::scope::single(Some(&workspace));
     w.open_window(days(2));
     let elsewhere = w.base.join("elsewhere");
     for (id, folder) in [("served", workspace.join("api")), ("person", elsewhere)] {
@@ -676,6 +677,7 @@ fn the_plugins_start_covers_and_a_plugin_row_opens_no_gap() {
     let workspace = w.base.join("ws");
     fs::create_dir_all(&workspace).unwrap();
     w.cfg.workspace = Some(workspace.clone());
+    w.cfg.workspaces = crate::scope::single(Some(&workspace));
     w.open_window(days(2));
     w.claude("plug", &dir, ago(5));
     w.folder_scope("plug", &workspace);
@@ -1625,6 +1627,7 @@ fn a_rules_only_row_opens_hook_missing_only_for_a_rules_only_miss() {
     let workspace = w.base.join("ws");
     fs::create_dir_all(workspace.join("api")).unwrap();
     w.cfg.workspace = Some(workspace.clone());
+    w.cfg.workspaces = crate::scope::single(Some(&workspace));
     w.open_window(days(5));
     for i in 0..3 {
         w.claude(&format!("pre{i}"), &dir, ago(days(4) + i));
@@ -1777,6 +1780,7 @@ fn a_session_with_no_stored_scope_counts_as_unserved() {
     let dir = w.claude_row(".claude", RowState::RulesOnly);
     let workspace = w.base.join("ws");
     fs::create_dir_all(&workspace).unwrap();
+    w.cfg.workspaces = crate::scope::single(Some(&workspace));
     w.cfg.workspace = Some(workspace);
     w.open_window(days(2));
     w.claude("noscope", &dir, ago(5));
@@ -1828,6 +1832,7 @@ fn the_reasons_are_taken_in_the_order_of_the_ladder() {
     let workspace = w.base.join("ws");
     fs::create_dir_all(workspace.join("api")).unwrap();
     w.cfg.workspace = Some(workspace.clone());
+    w.cfg.workspaces = crate::scope::single(Some(&workspace));
     w.open_window(days(2));
     let rules_only = |w: &World, id: &str, ts: OffsetDateTime| {
         let mut run = w.start("claude-code", id, ts, Ran::Delivered);

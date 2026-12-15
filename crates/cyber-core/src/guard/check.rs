@@ -1165,9 +1165,9 @@ fn replay(
     let mut calls = 0;
     for session in sessions {
         let whole = also.contains(&session);
-        let resolved = scopes
-            .get(&session)
-            .map(|s| crate::scope::from_stored(compiled.workspace.as_deref(), s));
+        let resolved = scopes.get(&session).map(|s| {
+            crate::scope::from_stored(&crate::scope::single(compiled.workspace.as_deref()), s)
+        });
         let served = resolved.as_ref().is_some_and(|r| r.workspace.is_some());
         let repo = resolved.as_ref().and_then(|r| match (&r.at, &r.main_root) {
             (crate::scope::Where::Repository(key), Some(root)) => Some((root.clone(), key.clone())),
@@ -1456,6 +1456,7 @@ pub fn replay_rule(
         fleet: RuleSet::default(),
         stops: Vec::new(),
         unattended: false,
+        tables: Vec::new(),
     };
     let mut out = Vec::new();
     replay(index, scopes, &compiled, days, also, None, |r| {

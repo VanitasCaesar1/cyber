@@ -502,7 +502,7 @@ pub struct Context {
     pub sessions: Vec<SessionFacts>,
     pub(crate) engine: Option<String>,
     pub(crate) user_home: Option<PathBuf>,
-    workspace: Option<PathBuf>,
+    workspaces: Vec<crate::config::Entry>,
     scopes: HashMap<String, StoredScope>,
     lines: HashMap<String, Vec<HookRun>>,
     indexed: HashSet<String>,
@@ -531,11 +531,9 @@ impl Context {
     }
 
     fn serves(&self, id: &str) -> bool {
-        self.scopes.get(id).is_some_and(|s| {
-            scope::from_stored(self.workspace.as_deref(), s)
-                .workspace
-                .is_some()
-        })
+        self.scopes
+            .get(id)
+            .is_some_and(|s| scope::from_stored(&self.workspaces, s).workspace.is_some())
     }
 
     fn covers(&self, id: &str, line: &HookRun) -> bool {
@@ -754,7 +752,7 @@ pub fn context(
         sessions,
         engine: crate::config::home_format(home).engine,
         user_home: dirs.user_home.clone(),
-        workspace: scope::canonical_workspace(cfg),
+        workspaces: scope::canonical_workspaces(cfg),
         scopes: index.scopes().unwrap_or_default(),
         lines,
         indexed,

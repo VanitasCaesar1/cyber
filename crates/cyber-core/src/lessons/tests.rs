@@ -1730,7 +1730,7 @@ fn the_replay_counts_the_corrected_calls_and_the_noise_outside_the_group() {
         "caught 2 of 2 corrected calls · fires on 0.78% of other calls"
     );
     assert!(!crate::guard::Measured::path(&s.cfg.home).exists());
-    assert!(!crate::guard::compiled_path(&s.cfg.home).exists());
+    assert!(!crate::guard::compiled_path(&s.cfg.home, None).exists());
 }
 
 #[test]

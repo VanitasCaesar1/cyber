@@ -60,7 +60,7 @@ impl Machine {
             dirs: self.dirs(),
             home: self.home.clone(),
             chosen_bin: self.bin.clone(),
-            workspace: Some(self.ws.clone()),
+            workspaces: vec![self.ws.clone()],
             profile_off,
         }
     }
@@ -68,6 +68,7 @@ impl Machine {
     fn cfg(&self) -> Config {
         let mut cfg = Config::defaults_in(&self.home);
         cfg.workspace = Some(self.ws.clone());
+        cfg.workspaces = crate::scope::single(Some(&self.ws));
         cfg
     }
 }

@@ -1011,9 +1011,9 @@ fn install_with(
             }
             Err(err) => failures.push(Failure {
                 file: cfg
-                    .workspace
-                    .as_deref()
-                    .map(super::settings_path)
+                    .workspaces
+                    .first()
+                    .map(|e| super::settings_path(&e.path))
                     .unwrap_or_default(),
                 err,
             }),

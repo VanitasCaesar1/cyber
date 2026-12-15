@@ -50,17 +50,32 @@ impl Scope {
         })
     }
 
-    pub fn belongs(&self, index: &Index, id: &str, cwd: Option<&Path>) -> Result<bool> {
-        let resolver = crate::dream::observed::Resolver::new(
+    fn resolver(&self) -> crate::dream::observed::Resolver<'_> {
+        crate::dream::observed::Resolver::new(
             &self.root,
             &self.notes_dir,
             &self.notes,
             Some(&self.log),
-        );
-        if cwd.is_some_and(|dir| resolver.holds(dir)) {
+        )
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn holds(&self, cwd: &Path) -> bool {
+        self.resolver().holds(cwd)
+    }
+
+    pub fn edited(&self, index: &Index, id: &str) -> Result<bool> {
+        Ok(!crate::dream::inputs::observed_in(index, &self.resolver(), id)?.is_empty())
+    }
+
+    pub fn belongs(&self, index: &Index, id: &str, cwd: Option<&Path>) -> Result<bool> {
+        if cwd.is_some_and(|dir| self.holds(dir)) {
             return Ok(true);
         }
-        Ok(!crate::dream::inputs::observed_in(index, &resolver, id)?.is_empty())
+        self.edited(index, id)
     }
 }
 

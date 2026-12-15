@@ -69,7 +69,7 @@ pub(crate) struct ScanCtx {
     pub dirs: AgentDirs,
     pub home: PathBuf,
     pub chosen_bin: PathBuf,
-    pub workspace: Option<PathBuf>,
+    pub workspaces: Vec<PathBuf>,
     pub profile_off: bool,
 }
 
@@ -92,7 +92,10 @@ pub fn project_copies(
         dirs: dirs.clone(),
         home: home.to_path_buf(),
         chosen_bin: chosen_bin.to_path_buf(),
-        workspace: crate::scope::canonical_workspace(cfg),
+        workspaces: crate::scope::canonical_workspaces(cfg)
+            .into_iter()
+            .map(|e| e.path)
+            .collect(),
         profile_off: rows.iter().any(|r| {
             r.agent == RowAgent::ClaudeCode && matches!(r.state, RowState::Off | RowState::Excluded)
         }),
@@ -208,8 +211,8 @@ pub fn remove_copies(file: &Path, copies: &[ProjectCopy]) -> Result<Vec<ProjectC
 
 fn candidates(cfg: &Config, rollup: Option<&Rollup>, index: Option<&Index>) -> Vec<Candidate> {
     let mut out = Vec::new();
-    if let Some(ws) = &cfg.workspace {
-        out.push(Candidate::Folder(ws.clone()));
+    for entry in &cfg.workspaces {
+        out.push(Candidate::Folder(entry.path.clone()));
     }
     let Some(index) = index else {
         return out;
@@ -301,7 +304,7 @@ fn scan(
         if Some(&folder) == user_home.as_ref() || !seen.insert(folder.clone()) {
             continue;
         }
-        let in_workspace = ctx.workspace.as_ref() == Some(&folder);
+        let in_workspace = ctx.workspaces.contains(&folder);
         for (name, local) in [("settings.local.json", true), ("settings.json", false)] {
             let file = folder.join(".claude").join(name);
             let Some(text) = read(&file) else {

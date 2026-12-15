@@ -50,6 +50,10 @@ fn machine() -> Machine {
     };
     let mut cfg = Config::defaults_in(&home);
     cfg.workspace = Some(ws.clone());
+    cfg.workspaces = vec![config::Entry {
+        path: ws.clone(),
+        from_key: true,
+    }];
     cfg.transcript_roots = config::default_transcript_roots();
     Machine {
         _tmp: tmp,

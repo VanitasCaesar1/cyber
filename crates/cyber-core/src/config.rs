@@ -1044,7 +1044,7 @@ pub struct EntryChange {
     pub writes_format: bool,
 }
 
-fn workspace_id_of(root: &Path) -> Option<String> {
+pub(crate) fn workspace_id_of(root: &Path) -> Option<String> {
     #[derive(Deserialize)]
     struct Id {
         workspace_id: Option<String>,

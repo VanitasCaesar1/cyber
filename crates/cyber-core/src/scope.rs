@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use time::OffsetDateTime;
 
+use crate::config::Entry;
 use crate::org::common::Repo;
 use crate::org::repo::normalise;
 
@@ -33,8 +34,26 @@ pub fn within<T: Send + 'static>(
     rx.recv_timeout(limit).map_err(|_| TimedOut)
 }
 
-pub fn canonical_workspace(cfg: &crate::config::Config) -> Option<PathBuf> {
-    fs::canonicalize(cfg.workspace.as_ref()?).ok()
+pub fn canonical_workspaces(cfg: &crate::config::Config) -> Vec<Entry> {
+    cfg.workspaces
+        .iter()
+        .filter_map(|e| {
+            Some(Entry {
+                path: fs::canonicalize(&e.path).ok()?,
+                from_key: e.from_key,
+            })
+        })
+        .collect()
+}
+
+pub fn single(workspace: Option<&Path>) -> Vec<Entry> {
+    workspace
+        .map(|path| Entry {
+            path: path.to_path_buf(),
+            from_key: true,
+        })
+        .into_iter()
+        .collect()
 }
 
 const SMALL: u64 = 64 * 1024;
@@ -138,15 +157,15 @@ pub(crate) fn origin_url(config: &str) -> Option<String> {
     None
 }
 
-pub fn resolve(workspace: Option<&Path>, cwd: &Path, home: Option<&Path>) -> Resolved {
+pub fn resolve(entries: &[Entry], cwd: &Path, home: Option<&Path>) -> Resolved {
     let (folder, found) = search(cwd, home);
-    answer(workspace, folder, found)
+    answer(entries, folder, found)
 }
 
-pub fn resolve_roots(workspace: Option<&Path>, roots: &[PathBuf], home: Option<&Path>) -> Resolved {
+pub fn resolve_roots(entries: &[Entry], roots: &[PathBuf], home: Option<&Path>) -> Resolved {
     let all: Vec<Resolved> = roots
         .iter()
-        .map(|root| resolve(workspace, root, home))
+        .map(|root| resolve(entries, root, home))
         .collect();
     let first_served = all.iter().position(|r| r.workspace.is_some());
     let first_repository = all
@@ -230,7 +249,7 @@ pub fn stored(dir: &Path, home: Option<&Path>) -> StoredScope {
     }
 }
 
-pub fn from_stored(workspace: Option<&Path>, s: &StoredScope) -> Resolved {
+pub fn from_stored(entries: &[Entry], s: &StoredScope) -> Resolved {
     let key = match (s.kind.as_str(), &s.key) {
         ("repository-remote", Some(key)) => Repo::try_from(key.clone())
             .ok()
@@ -257,15 +276,31 @@ pub fn from_stored(workspace: Option<&Path>, s: &StoredScope) -> Resolved {
             checkout: None,
         };
     };
-    let mut resolved = answer(workspace, folder, found);
+    let mut resolved = answer(entries, folder, found);
     resolved.checkout = None;
     resolved
 }
 
-fn answer(workspace: Option<&Path>, folder: PathBuf, found: Option<Found>) -> Resolved {
-    let serves = workspace.filter(|w| {
-        folder.starts_with(w) || found.as_ref().is_some_and(|f| f.main_root.starts_with(w))
-    });
+fn serving<'a>(entries: &'a [Entry], folder: &Path, main_root: Option<&Path>) -> Option<&'a Path> {
+    let mut best: Option<&Path> = None;
+    for entry in entries {
+        let path = entry.path.as_path();
+        if !(folder.starts_with(path) || main_root.is_some_and(|m| m.starts_with(path))) {
+            continue;
+        }
+        if best.is_none_or(|b| path.components().count() > b.components().count()) {
+            best = Some(path);
+        }
+    }
+    best
+}
+
+fn answer(entries: &[Entry], folder: PathBuf, found: Option<Found>) -> Resolved {
+    let serves = serving(
+        entries,
+        &folder,
+        found.as_ref().map(|f| f.main_root.as_path()),
+    );
     let at = match &found {
         Some(f) => Where::Repository(f.key.clone()),
         None if serves.is_some() => Where::Workspace,
