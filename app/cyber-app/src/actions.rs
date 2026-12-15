@@ -500,7 +500,7 @@ impl State {
                         week.dismissed += 1;
                     }
                 });
-                let said = format!("Same as cyber lessons undo {}", short(&row.id, 12));
+                let said = format!("Same as cyber undo {}", short(&row.id, 12));
                 self.toast(
                     Toast::undo(
                         "Undone",
