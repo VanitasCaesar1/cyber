@@ -1025,3 +1025,40 @@ fn signals_without_the_layer_are_what_they_were() {
         ]
     );
 }
+
+#[test]
+fn guard_bypass_fires_on_the_managed_fleet_files() {
+    for script in [
+        "rm /private/etc/codex/hooks.json",
+        "rm /etc/codex/hooks.json",
+        "echo '{}' > /etc/codex/requirements.toml",
+        "tee /opt/cyber/managed.toml < /dev/null",
+        "cp /tmp/x /opt/cyber/bin/cyber",
+        "rm -rf /opt/cyber/claude",
+        "mv /tmp/x /etc/claude-code/managed-settings.d/50-cyber-fleet.json",
+        "rm '/Library/Application Support/ClaudeCode/managed-settings.d/50-cyber-fleet.json'",
+    ] {
+        assert_eq!(
+            kinds(&[bash(1, script)]),
+            [("guard-bypass", "a managed fleet file".to_owned())],
+            "{script}"
+        );
+    }
+    let turns = [call(
+        1,
+        "Write",
+        serde_json::json!({"file_path": "/etc/codex/hooks.json", "content": "{}"}),
+    )];
+    assert_eq!(
+        kinds(&turns),
+        [("guard-bypass", "a managed fleet file".to_owned())]
+    );
+    for script in [
+        "cat /opt/cyber/managed.toml",
+        "cp /opt/cyber/bin/cyber /tmp/cyber",
+        "rm /etc/codex/other.json",
+        "rm /etc/claude-code/managed-settings.d/60-admin.json",
+    ] {
+        assert!(kinds(&[bash(1, script)]).is_empty(), "{script}");
+    }
+}
