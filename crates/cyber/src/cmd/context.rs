@@ -21,6 +21,8 @@ pub struct Args {
     #[arg(help = "Print one JSON line instead of the block")]
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -31,7 +33,7 @@ enum Parts {
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let (config, workspace) = super::load()?;
+    let (config, workspace) = super::load_in(&args.pick)?;
     let session = match &args.session {
         Some(id) => Some(sessions::get(&workspace, id)?.ok_or_else(|| anyhow!("no session {id}"))?),
         None => None,

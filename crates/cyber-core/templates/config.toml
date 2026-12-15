@@ -5,6 +5,10 @@
 # `workspace` (path; left out until a notes folder is chosen, which history alone does not need)
 workspace = "{{workspace}}"
 
+# `[[workspaces]]` (tables; each one a further workspace after `workspace`; read by this cyber, but only a hand edit adds one in this release)
+# [[workspaces]]
+# path = "/Users/me/Code/beta"
+
 # `transcript_roots` (default `["~/.claude*/projects", "~/.codex/sessions", "~/.dsh/sessions", "~/.local/share/opencode", "~/.local/share/muse/sessions", "~/.commandcode/projects", "~/.cursor/projects", "~/.gemini/tmp"]`)
 transcript_roots = ["~/.claude*/projects", "~/.codex/sessions", "~/.dsh/sessions", "~/.local/share/opencode", "~/.local/share/muse/sessions", "~/.commandcode/projects", "~/.cursor/projects", "~/.gemini/tmp"]
 

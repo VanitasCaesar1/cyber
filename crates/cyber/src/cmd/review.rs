@@ -12,6 +12,8 @@ pub struct Args {
     #[arg(help = "The change looks right (the only mark there is)")]
     #[arg(long)]
     ok: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
@@ -28,7 +30,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             "say what you found: --ok marks the change as right; cyber revert <receipt> undoes it"
         );
     }
-    let (_, workspace) = super::load_for_write()?;
+    let (_, workspace) = super::load_for_write_in(&args.pick)?;
     let now = OffsetDateTime::now_utc();
     for id in ids {
         let path = seen::mark(&workspace, id, now)?;

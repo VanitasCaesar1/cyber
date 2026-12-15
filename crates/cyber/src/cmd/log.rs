@@ -10,10 +10,12 @@ pub struct Args {
     #[arg(help = "Print the log instead of writing it")]
     #[arg(long)]
     stdout: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let (config, workspace) = super::load()?;
+    let (config, workspace) = super::load_in(&args.pick)?;
     let index = match Index::open(&config.home, false) {
         Ok(index) => Some(index),
         Err(Error::MissingIndex) => None,

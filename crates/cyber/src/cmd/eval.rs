@@ -54,6 +54,8 @@ struct RelevantArgs {
     #[arg(help = "Ranking parameters to try, as JSON; unnamed ones keep their default")]
     #[arg(long, hide = true)]
     params: Option<String>,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
@@ -119,7 +121,7 @@ fn run_relevant(args: RelevantArgs) -> Result<ExitCode> {
         Some(json) => serde_json::from_str(json).context("--params")?,
         None => Params::default(),
     };
-    let (config, workspace) = super::load()?;
+    let (config, workspace) = super::load_in(&args.pick)?;
     let index = Index::open(&config.home, false)?;
     let rollup = Rollup::open(&config.home)?
         .ok_or_else(|| anyhow!("no rollup yet: run `cyber ingest` first"))?;

@@ -21,6 +21,8 @@ pub struct Args {
     )]
     #[arg(long)]
     dry_run: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
@@ -31,7 +33,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         }
         return super::add_loadout::run(&args.source);
     }
-    let (config, workspace) = super::load_recovered_for_write()?;
+    let (config, workspace) = super::load_recovered_for_write_in(&args.pick)?;
     print_schedule_warning();
     let cwd = std::env::current_dir()?;
     let source = source::parse(&args.source, &cwd, config::user_home().as_deref())?;

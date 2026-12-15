@@ -53,6 +53,7 @@ fn setup(home: &Path, workspace: &Path) -> (Config, Workspace) {
     let config = Config {
         home: home.to_path_buf(),
         workspace: Some(workspace.to_path_buf()),
+        workspaces: Vec::new(),
         transcript_roots: vec![root.display().to_string()],
         exclude_roots: Vec::new(),
         model_command: Vec::new(),

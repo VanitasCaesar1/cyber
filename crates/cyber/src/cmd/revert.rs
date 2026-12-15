@@ -12,11 +12,13 @@ pub struct Args {
     #[arg(help = "Restore the snapshot even if the note was edited after the change")]
     #[arg(long)]
     force: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
     let id = super::parse_id(&args.receipt, "receipt", super::RECEIPTS_LISTED)?;
-    let (_config, workspace) = super::load_for_write()?;
+    let (_config, workspace) = super::load_for_write_in(&args.pick)?;
     let receipt = match dream::revert(&workspace, id, args.force) {
         Ok(receipt) => receipt,
         Err(err @ Error::NoteChanged { .. }) => {

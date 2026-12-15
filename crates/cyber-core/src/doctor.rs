@@ -1997,6 +1997,7 @@ mod tests {
         let cfg = Config {
             home: home.path().to_path_buf(),
             workspace: Some(canonical.clone()),
+            workspaces: Vec::new(),
             transcript_roots: Vec::new(),
             exclude_roots: Vec::new(),
             model_command: Vec::new(),

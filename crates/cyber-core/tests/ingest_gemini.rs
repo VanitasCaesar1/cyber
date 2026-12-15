@@ -51,6 +51,7 @@ fn ingest_reads_gemini_sessions_without_leaks() {
     let config = Config {
         home: home.path().to_path_buf(),
         workspace: Some(workspace.clone()),
+        workspaces: Vec::new(),
         transcript_roots: vec![root.display().to_string()],
         exclude_roots: Vec::new(),
         model_command: Vec::new(),

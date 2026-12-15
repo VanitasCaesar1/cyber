@@ -3,19 +3,18 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Result};
 use cyber_core::accept;
-use cyber_core::config::{self, Config, Workspace};
 
 #[derive(clap::Args)]
 pub struct Args {
     #[arg(help = "Only list what waits; change nothing (agents may run this)")]
     #[arg(long)]
     list: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let home = config::home();
-    let cfg = Config::load_in(&home)?;
-    let ws = Workspace::load_optional(&cfg)?;
+    let (cfg, ws) = super::load_history_in(&args.pick)?;
     let pending = accept::pending(&cfg, ws.as_ref())?;
     if pending.is_empty() {
         println!("nothing waits: every security setting in force is the one in the file");

@@ -95,6 +95,7 @@ fn ingest_indexes_every_session_of_s_with_no_failure() {
     let config = Config {
         home: home.path().to_path_buf(),
         workspace: None,
+        workspaces: Vec::new(),
         transcript_roots: roots,
         exclude_roots: Vec::new(),
         model_command: Vec::new(),

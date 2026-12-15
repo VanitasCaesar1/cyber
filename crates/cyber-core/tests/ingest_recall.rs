@@ -47,6 +47,7 @@ fn setup(home: &Path, workspace: &Path) -> (Config, Workspace) {
     let config = Config {
         home: home.to_path_buf(),
         workspace: Some(workspace.to_path_buf()),
+        workspaces: Vec::new(),
         transcript_roots: vec![
             copies.join("claude-code").display().to_string(),
             copies.join("codex").display().to_string(),
