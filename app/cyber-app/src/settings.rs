@@ -145,6 +145,7 @@ pub struct SettingsData {
     pub config_exists: bool,
     pub free: Option<u64>,
     pub instincts: crate::instincts::InstinctsData,
+    pub workspaces: Vec<crate::data::WorkspaceRow>,
 }
 
 pub fn agent_rows(cov: &Coverage, user_home: Option<&Path>) -> Vec<AgentRow> {
@@ -282,6 +283,7 @@ pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime)
         config_path,
         free: free_bytes(home),
         instincts: crate::instincts::load(home, cfg, dirs, now),
+        workspaces: Vec::new(),
     }
 }
 

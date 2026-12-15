@@ -9,7 +9,9 @@ use cyber_core::error::Error;
 use cyber_core::hook_log::{self, Event, Outcome};
 use cyber_core::hooks::{AgentDirs, RowAgent, RowState};
 use cyber_core::index::Index;
-use cyber_core::lessons::{self, Keeper, Kind as LessonKind, Lesson, Status as LessonStatus};
+use cyber_core::lessons::{
+    self, Keeper, Kind as LessonKind, Lesson, RuleScope, Status as LessonStatus,
+};
 use cyber_core::records::{DreamState, Verdict};
 use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
@@ -75,6 +77,88 @@ pub struct Repository {
     pub default_chip: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderState {
+    Ready,
+    Missing,
+    Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceRow {
+    pub name: String,
+    pub path: PathBuf,
+    pub id: Option<String>,
+    pub from_key: bool,
+    pub state: FolderState,
+}
+
+impl WorkspaceRow {
+    pub fn state_words(&self) -> Option<&'static str> {
+        match self.state {
+            FolderState::Ready => None,
+            FolderState::Missing => Some("Folder not found"),
+            FolderState::Unreadable => Some("Settings can't be read"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Everywhere,
+    Repository(String),
+    Workspace(String),
+    NoWorkspace,
+    Unknown,
+}
+
+pub fn workspace_labels(paths: &[PathBuf]) -> Vec<String> {
+    let last = |p: &Path| {
+        p.file_name().map_or_else(
+            || p.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
+    let first: Vec<String> = paths.iter().map(|p| last(p)).collect();
+    paths
+        .iter()
+        .zip(&first)
+        .map(|(path, label)| {
+            let clash = first.iter().filter(|l| *l == label).count() > 1;
+            match (clash, path.parent()) {
+                (true, Some(parent)) if parent.file_name().is_some() => {
+                    format!("{}/{label}", last(parent))
+                }
+                _ => label.clone(),
+            }
+        })
+        .collect()
+}
+
+pub fn load_workspaces(cfg: &Config) -> (Vec<WorkspaceRow>, Vec<Workspace>) {
+    let paths: Vec<PathBuf> = cfg.workspaces.iter().map(|e| e.path.clone()).collect();
+    let names = workspace_labels(&paths);
+    let mut rows = Vec::new();
+    let mut loaded = Vec::new();
+    for (entry, name) in cfg.workspaces.iter().zip(names) {
+        let ws = Workspace::load_entry_read_only(cfg, entry).ok();
+        let state = match (&ws, entry.path.is_dir()) {
+            (Some(_), _) => FolderState::Ready,
+            (None, false) => FolderState::Missing,
+            (None, true) => FolderState::Unreadable,
+        };
+        rows.push(WorkspaceRow {
+            name,
+            path: entry.path.clone(),
+            id: ws.as_ref().map(|w| cyber_core::accept::key(Some(w))),
+            from_key: entry.from_key,
+            state,
+        });
+        loaded.extend(ws);
+    }
+    (rows, loaded)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
     pub session: String,
@@ -103,6 +187,8 @@ pub struct RuleRow {
     pub origin: String,
     pub places: Vec<String>,
     pub note: Option<String>,
+    pub note_root: Option<PathBuf>,
+    pub reach: Reach,
     pub why: Option<String>,
     pub created: OffsetDateTime,
     pub kept_at: Option<OffsetDateTime>,
@@ -368,7 +454,8 @@ pub struct Overview {
     pub start_block: Option<StartBlock>,
     pub budget: usize,
     pub rules: Rules,
-    pub notes_root: Option<PathBuf>,
+    pub set_up: bool,
+    pub workspaces: Vec<WorkspaceRow>,
     pub auto_keep: bool,
     pub hooks: Hooks,
     pub not_measured_why: Option<String>,
@@ -622,14 +709,18 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         Measure::Measured(c) => (c, None),
         Measure::NotMeasured { why, coverage } => (coverage, Some(why)),
     };
-    let ws = Workspace::load_optional_read_only(&setup).ok().flatten();
-    let budget = ws
-        .as_ref()
+    let (workspaces, loaded) = load_workspaces(&setup);
+    let budget = loaded
+        .first()
         .map_or(cyber_core::DEFAULT_CONTEXT_BUDGET, |w| w.budget_bytes);
-    let dream_failed = ws
-        .as_ref()
-        .and_then(|w| cyber_core::dream::report::newest(w).ok().flatten())
-        .filter(|r| r.failed)
+    let dream_failed = loaded
+        .iter()
+        .find_map(|w| {
+            cyber_core::dream::report::newest(w)
+                .ok()
+                .flatten()
+                .filter(|r| r.failed)
+        })
         .map(|r| {
             let at = std::fs::metadata(&r.path)
                 .and_then(|m| m.modified())
@@ -639,10 +730,11 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
                 .unwrap_or_else(|| "the last dreaming run failed".to_owned());
             classify_dream(&message, at)
         });
-    let last_success = ws
-        .as_ref()
-        .and_then(|w| DreamState::load(&w.cyber_dir().join("dream-state.json")).ok())
-        .and_then(|s| s.last_success);
+    let last_success = loaded
+        .iter()
+        .filter_map(|w| DreamState::load(&w.cyber_dir().join("dream-state.json")).ok())
+        .filter_map(|s| s.last_success)
+        .max();
     let scheduled = dirs.user_home.as_ref().is_some_and(|h| {
         h.join("Library/LaunchAgents/dev.cyber.dream.plist")
             .is_file()
@@ -665,7 +757,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         .and_then(|i| i.scopes().ok())
         .unwrap_or_default();
     let entries = chips::parse_entries(&setup.remember.chip_defaults, dirs.user_home.as_deref());
-    let settings = crate::settings::load(&cov, &setup, dirs, now);
+    let mut settings = crate::settings::load(&cov, &setup, dirs, now);
+    settings.workspaces = workspaces.clone();
     let first_run = first_run_need(home, &setup);
     let overview = Inputs {
         now,
@@ -686,7 +779,7 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         lessons: &lessons,
         scopes: &scopes,
         chip_entries: &entries,
-        notes_root: ws.as_ref().map(|w| w.root.clone()),
+        workspaces: &workspaces,
         drafting_skipped: first_run.0,
         model_missing: first_run.1,
     }
@@ -723,7 +816,7 @@ pub struct Inputs<'a> {
     pub lessons: &'a [Lesson],
     pub scopes: &'a HashMap<String, StoredScope>,
     pub chip_entries: &'a [chips::Entry],
-    pub notes_root: Option<PathBuf>,
+    pub workspaces: &'a [WorkspaceRow],
     pub drafting_skipped: bool,
     pub model_missing: Option<Vec<String>>,
 }
@@ -749,7 +842,7 @@ impl<'a> Inputs<'a> {
             lessons: &[],
             scopes,
             chip_entries: &[],
-            notes_root: None,
+            workspaces: &[],
             drafting_skipped: false,
             model_missing: None,
         }
@@ -866,7 +959,8 @@ impl Inputs<'_> {
             }),
             budget: self.budget,
             rules,
-            notes_root: self.notes_root.clone(),
+            set_up: self.set_up,
+            workspaces: self.workspaces.to_vec(),
             auto_keep: self.auto_keep,
             hooks,
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
@@ -986,12 +1080,29 @@ impl Inputs<'_> {
                 places.push(key.to_owned());
             }
         }
-        let into_note = l.rule_scope().is_some_and(|scope| scope.is_note());
+        let scope = l.rule_scope();
+        let into_note = scope.as_ref().is_some_and(RuleScope::is_note);
         let note = l
             .target
             .as_ref()
             .filter(|_| into_note)
             .map(|t| t.note.to_string_lossy().into_owned());
+        let serving = match &scope {
+            Some(RuleScope::Note(Some(id))) => self
+                .workspaces
+                .iter()
+                .find(|w| w.id.as_deref() == Some(id.as_str())),
+            Some(RuleScope::Note(None)) => self.workspaces.iter().find(|w| w.from_key),
+            _ => None,
+        };
+        let reach = match &scope {
+            None => Reach::Unknown,
+            Some(RuleScope::Person) => Reach::Everywhere,
+            Some(RuleScope::Repository(key)) => Reach::Repository(key.clone()),
+            Some(RuleScope::Note(_)) => {
+                serving.map_or(Reach::NoWorkspace, |w| Reach::Workspace(w.name.clone()))
+            }
+        };
         RuleRow {
             id: l.id.to_string(),
             title: l.title.clone(),
@@ -999,6 +1110,8 @@ impl Inputs<'_> {
             origin: origin_words(&places, l),
             places,
             note,
+            note_root: serving.map(|w| w.path.clone()),
+            reach,
             why: l.why.clone().filter(|w| !w.trim().is_empty()),
             created: l.created,
             kept_at: l.kept.as_ref().map(|k| k.at),

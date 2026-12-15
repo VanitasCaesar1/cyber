@@ -624,6 +624,41 @@ fn copy_path(t: &Tokens, s: &State, path: &str) -> El {
         .key("settings/home/copy")
 }
 
+fn workspaces(t: &Tokens, d: &SettingsData) -> El {
+    if d.workspaces.is_empty() {
+        return group(
+            t,
+            "settings/advanced/workspaces",
+            "Workspaces",
+            vec![
+                SettingsRow::new("settings/workspaces/none", "No workspace is set up yet")
+                    .secondary("Your rules and each repository's rules work without one."),
+            ],
+            None,
+        );
+    }
+    let rows = d
+        .workspaces
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let row = SettingsRow::new(format!("settings/workspace/{i}"), w.name.clone())
+                .path(w.path.display().to_string());
+            match w.state_words() {
+                Some(words) => row.secondary(words),
+                None => row,
+            }
+        })
+        .collect();
+    group(
+        t,
+        "settings/advanced/workspaces",
+        "Workspaces",
+        rows,
+        Some("To remove one, delete its entry from config.toml by hand. The folder stays."),
+    )
+}
+
 fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let size = match s.size {
         None => "Measuring\u{2026}".to_owned(),
@@ -684,6 +719,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
             ],
             None,
         ))
+        .child(workspaces(t, d))
         .child(group(
             t,
             "settings/advanced/checks",

@@ -2,7 +2,7 @@ use cyber_core::config::{Config, Workspace};
 use cyber_core::doctor::{self, Status as CheckStatus};
 use cyber_core::fleet::marks::FleetAnswer;
 use cyber_core::hooks::{self, AgentDirs, RowState};
-use cyber_core::lessons::{self, Lesson, Status as LessonStatus};
+use cyber_core::lessons::{self, Lesson, RuleScope, Status as LessonStatus};
 use rune::{Curve, Easing, El, Key, KeyEvent, Latest, Transition, col, el, row, text};
 use time::OffsetDateTime;
 
@@ -106,15 +106,25 @@ fn tone_of(status: CheckStatus) -> Option<Tone> {
     }
 }
 
+pub fn workspace_for(cfg: &Config, lesson: &Lesson, first: Option<Workspace>) -> Option<Workspace> {
+    match lesson.rule_scope().filter(RuleScope::is_note) {
+        Some(scope) => lessons::workspace_of(cfg, &scope).or(first),
+        None => first,
+    }
+}
+
 pub fn run_checks(
     home: &std::path::Path,
     user_home: Option<&std::path::Path>,
 ) -> Result<Vec<CheckRow>, String> {
     let cfg =
         Config::load_quiet_in(home).map_err(|e| format!("Cyber's config can't be read: {e}"))?;
-    let ws = Workspace::load_optional_read_only(&cfg)
-        .map_err(|e| format!("The workspace can't be read: {e}"))?
+    let entry = cfg
+        .workspaces
+        .first()
         .ok_or_else(|| "No workspace is set up yet, so there is nothing to check.".to_owned())?;
+    let ws = Workspace::load_entry_read_only(&cfg, entry)
+        .map_err(|e| format!("The workspace can't be read: {e}"))?;
     let bin = run::resolve(home, user_home)
         .ok_or_else(|| "Cyber's command-line tool was not found.".to_owned())?;
     Ok(doctor::run_for(&cfg, &ws, &bin)
@@ -398,6 +408,7 @@ impl State {
         let Some(lesson) = find(&self.home, id) else {
             return;
         };
+        let ws = workspace_for(&cfg, &lesson, ws);
         let now = OffsetDateTime::now_utc();
         match lessons::keep_rule(
             &cfg,
@@ -488,6 +499,7 @@ impl State {
             self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
+        let ws = workspace_for(&cfg, &lesson, ws);
         let now = OffsetDateTime::now_utc();
         match lessons::undo(&cfg, ws.as_ref(), lesson.id, now) {
             Ok(_) => {
@@ -586,6 +598,7 @@ impl State {
             self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
+        let ws = workspace_for(&cfg, &lesson, ws);
         let now = OffsetDateTime::now_utc();
         if let Err(e) = lessons::undo(&cfg, ws.as_ref(), lesson.id, now) {
             self.toast(Toast::failure(

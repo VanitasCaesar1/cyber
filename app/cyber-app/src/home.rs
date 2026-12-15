@@ -44,10 +44,24 @@ pub enum Tab {
     ThisWeek,
     StartBlock,
     Hooks,
+    Workspaces,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::NeedsYou, Tab::ThisWeek, Tab::StartBlock, Tab::Hooks];
+    pub const ALL: [Tab; 5] = [
+        Tab::NeedsYou,
+        Tab::ThisWeek,
+        Tab::StartBlock,
+        Tab::Hooks,
+        Tab::Workspaces,
+    ];
+
+    pub fn shown(d: &Overview) -> Vec<Tab> {
+        Tab::ALL
+            .into_iter()
+            .filter(|t| *t != Tab::Workspaces || (d.set_up && d.workspaces.len() != 1))
+            .collect()
+    }
 
     fn key(self) -> &'static str {
         match self {
@@ -55,11 +69,8 @@ impl Tab {
             Tab::ThisWeek => "home/tab/this-week",
             Tab::StartBlock => "home/tab/start-block",
             Tab::Hooks => "home/tab/hooks",
+            Tab::Workspaces => "home/tab/workspaces",
         }
-    }
-
-    fn index(self) -> usize {
-        Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
     }
 }
 
@@ -1297,7 +1308,7 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
         .gap(space::S)
         .child(label(t, "Learned here"));
     for r in kept.iter().take(SHOWN_HERE) {
-        learned = learned.child(learned_row(t, d, r));
+        learned = learned.child(learned_row(t, r));
     }
     if kept.len() > SHOWN_HERE {
         learned = learned.child(rule_line(
@@ -1455,11 +1466,11 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
 const TITLE_CHARS: usize = 80;
 const RULE_CHARS: usize = 90;
 
-fn learned_row(t: &Tokens, d: &Overview, r: &RuleRow) -> El {
+fn learned_row(t: &Tokens, r: &RuleRow) -> El {
     let note = r.note_name();
     let path = r.note.as_ref().map(|n| {
         let p = std::path::PathBuf::from(n);
-        match (&d.notes_root, p.is_absolute()) {
+        match (&r.note_root, p.is_absolute()) {
             (Some(root), false) => root.join(p),
             _ => p,
         }
@@ -1807,9 +1818,12 @@ const TAB_INSET: f32 = space::CORNER_PANEL - space::CORNER;
 const BAR_W: f32 = 150.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
+    let shown = Tab::shown(d);
     let chosen = s.home_tab();
+    let at = shown.iter().position(|t| *t == chosen).unwrap_or(0);
+    let chosen = shown[at];
     let n = d.needs_count();
-    let items: Vec<Item> = Tab::ALL
+    let items: Vec<Item> = shown
         .iter()
         .map(|tab| match tab {
             Tab::NeedsYou => {
@@ -1827,6 +1841,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Tab::ThisWeek => Item::new(tab.key(), "This week"),
             Tab::StartBlock => Item::new(tab.key(), "Start block"),
             Tab::Hooks => Item::new(tab.key(), "Hooks"),
+            Tab::Workspaces => Item::new(tab.key(), "Workspaces"),
         })
         .collect();
     let tabs = console::tab_list(
@@ -1834,9 +1849,9 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         "home/tabs",
         "Home",
         &items,
-        chosen.index(),
+        at,
         TabStyle::Header { height: TAB_H },
-        |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
+        move |s: &mut State, i: usize| s.home_view.tab = Some(shown[i]),
     );
     let cards = match chosen {
         Tab::NeedsYou => needs_cards(t, d),
@@ -1850,6 +1865,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Some(st) => hooks_cards(t, &st.agents),
             None => Vec::new(),
         },
+        Tab::Workspaces => workspace_cards(t, d),
     };
     let strip = row()
         .key("home/cards")
@@ -1859,6 +1875,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Tab::ThisWeek => "This week",
             Tab::StartBlock => "Start block",
             Tab::Hooks => "Hooks",
+            Tab::Workspaces => "Workspaces",
         })
         .w_full()
         .h(CARD_H)
@@ -2183,6 +2200,63 @@ fn hook_card(t: &Tokens, i: usize, a: &AgentRow) -> El {
         .child(r)
         .child(text(last).font(ty::BODY).color(t.muted).truncate())
 }
+
+fn workspace_cards(t: &Tokens, d: &Overview) -> Vec<El> {
+    if d.workspaces.is_empty() {
+        return vec![strip_block(
+            t,
+            "workspace/none",
+            crate::ui::state::EmptyKind::NotHereYet,
+            "No workspace is set up yet",
+            Some("Your rules and each repository's rules work without one."),
+        )];
+    }
+    d.workspaces
+        .iter()
+        .enumerate()
+        .map(|(i, w)| workspace_card(t, d, i, w))
+        .collect()
+}
+
+fn workspace_card(t: &Tokens, d: &Overview, i: usize, w: &crate::data::WorkspaceRow) -> El {
+    let rules = d
+        .rules
+        .kept
+        .iter()
+        .filter(|r| matches!(&r.reach, crate::data::Reach::Workspace(n) if *n == w.name))
+        .count();
+    let line = match w.state_words() {
+        Some(words) => words.to_owned(),
+        None => match rules {
+            0 => "No note rules yet".to_owned(),
+            1 => "1 note rule in use".to_owned(),
+            n => format!("{n} note rules in use"),
+        },
+    };
+    let path = w.path.display().to_string();
+    card(t, format!("workspace/{i}"), WORKSPACE_W)
+        .role("group")
+        .label(format!("{}: {path}, {line}", w.name))
+        .child(
+            text(w.name.clone())
+                .font(ty::HEADING)
+                .color(t.text)
+                .truncate(),
+        )
+        .child(crate::ui::rows::path_text(t, &path))
+        .child(
+            row()
+                .gap(space::S)
+                .center_y()
+                .children(
+                    w.state_words()
+                        .map(|_| crate::ui::state::dot(t, crate::data::Tone::Warn)),
+                )
+                .child(text(line).font(ty::BODY).color(t.muted).truncate()),
+        )
+}
+
+const WORKSPACE_W: f32 = 300.0;
 
 const SKELETON_DETAIL_H: f32 = 232.0;
 const SKELETON_DETAIL_COLLAPSED_H: f32 = 260.0;
