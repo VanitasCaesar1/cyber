@@ -1009,7 +1009,7 @@ pub fn review_requested(cfg: &Config, ws: Option<&Workspace>, now: OffsetDateTim
         };
         match settle_remembered(cfg, ws, l.id, review, now) {
             Ok(Settled::Kept(kept)) => out.push(format!(
-                "remember kept: {} (from the person's words; cyber lessons undo {} takes it back)",
+                "remember kept: {} (from the person's words; cyber undo {} takes it back)",
                 kept.lesson.title, l.id
             )),
             Ok(Settled::Waiting(reason)) => {
@@ -1180,7 +1180,7 @@ pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<Strin
             None,
         ) {
             Ok(_) => out.push(format!(
-                "auto_keep kept: {} (seen in {} sessions; cyber lessons undo {} takes it back)",
+                "auto_keep kept: {} (seen in {} sessions; cyber undo {} takes it back)",
                 l.title, l.seen.sessions, l.id
             )),
             Err(err) => out.push(format!("auto_keep could not keep {}: {err}", l.id)),

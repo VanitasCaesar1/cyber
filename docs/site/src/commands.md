@@ -43,6 +43,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#cyber-context) | Print the context block |
 | [`dream`](#cyber-dream) | Run the dreaming passes once |
 | [`lessons`](#cyber-lessons) | Corrections and repeated failures proposed as rules |
+| [`keep`, `dismiss`, `undo`](#cyber-keep-dismiss-and-undo) | Decide a lesson by its id, the id the digest prints |
 | [`remember`](#cyber-remember) | Keep a rule you asked an agent to remember, from your own words; an agent runs it |
 | [`digest`](#cyber-digest) | What Cyber changed since you last looked, each change with its undo |
 | [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had; the Scorecard's counts |
@@ -1080,6 +1081,26 @@ Each lesson the pass drafts has a **route**, and the list shows it under the rul
 | `markers` | Adds `<!-- cyber:lesson L-… -->` to bullets kept before 0.6.0. Prints each; writes with `--yes`, each with a receipt that `cyber revert` undoes. |
 | `propose` | Proposes a rule, or with `--note` a new note, from an Ask answer. `--miss` instead proposes a rule saying where a search that found nothing would have found its answer. |
 
+## cyber keep, dismiss and undo
+
+```text
+cyber keep <id> [--text <text>] [--title <title>] [--note]
+cyber dismiss <id>
+cyber undo <id>
+```
+
+Three short verbs for deciding a lesson, with the id the [digest](#cyber-digest), the daily ask and [`cyber lessons`](#cyber-lessons) print. They do what `cyber lessons keep`, `dismiss`, `undo` and `restore` do, which stay as they are, and they need no workspace. `keep` takes the options of `cyber lessons keep`.
+
+| The lesson is | `keep` | `dismiss` | `undo` |
+|---|---|---|---|
+| Waiting | Keeps it. | Dismisses it. | Refused: nothing to undo. |
+| Kept | Refused: already kept. | Refused: use `undo`. | Takes it back. |
+| Dismissed or undone | Puts it back to waiting and keeps it. If the keep fails, it stays dismissed. | Refused: already dismissed. | Puts it back to waiting. |
+| Replaced by a newer rule | Refused while the newer rule is kept; the message names `cyber undo` of it. | Refused: already dismissed. | Refused while the newer rule is kept; the message names it. |
+| Retired, declined or in a state this Cyber doesn't know | Refused, with the reason. | Refused. | Refused. |
+
+An agent may `keep`, `dismiss` or put a lesson back to waiting only when Cyber asked you about it in the last 24 hours, as with `cyber lessons`. It may `undo` a kept rule, except one whose guard rule was added, which needs you at a terminal. An `L-…` id is a teammate's shared lesson and is decided with `cyber lessons keep` or `cyber lessons dismiss`. The id of a proposal or of a receipt is refused with the command that does act on it, `cyber review` or `cyber revert`.
+
 ## cyber remember
 
 ```text
@@ -1094,7 +1115,7 @@ What it does:
 
 1. Finds the session from the `CLAUDE_CODE_SESSION_ID` (Claude Code) or `CODEX_THREAD_ID` (Codex) variable the agent gives its shell commands, and the prompts `cyber hook prompt` recorded for it. It refuses when no agent is running it, when the id holds a character other than letters, digits, `_` and `-`, when no prompts are recorded (and says to run `cyber hooks install` when that agent's hook isn't installed), when the quote isn't in what you typed, and inside Codex's sandbox (`CODEX_SANDBOX` set), which keeps it from writing to your home and from reaching the reviewer: there it tells the agent to run the same command again with escalated permissions, which Codex asks you to approve. Automated runs, subagents and Gemini CLI record no prompts, so it refuses there.
 2. Saves the rule waiting, then asks a reviewer for the `review` role, in a fresh context, to confirm it. The reviewer sees your whole prompt (redacted) with the quote marked, the rule and the scope; it confirms only when the prompt asks for something to be remembered or done from now on and the rule says no more than you did, in the same scope, with every "never", "don't" and condition kept.
-3. Prints `kept: <title> (cyber lessons undo <id>)` when the reviewer confirms within 30 seconds (the keep is recorded as `by: agent`, from your words, and the receipt names the reviewer, not you), the reviewer's reason when it declines (the rule waits for you in `cyber lessons`), or `waiting for its check: <title>` when the model is slow or fails. The nightly `cyber dream` reviews every rule waiting for its check first, with or without a workspace, and keeps it on a confirm; `cyber digest` lists it.
+3. Prints `kept: <title> (cyber undo <id>)` when the reviewer confirms within 30 seconds (the keep is recorded as `by: agent`, from your words, and the receipt names the reviewer, not you), the reviewer's reason when it declines (the rule waits for you in `cyber lessons`), or `waiting for its check: <title>` when the model is slow or fails. The nightly `cyber dream` reviews every rule waiting for its check first, with or without a workspace, and keeps it on a confirm; `cyber digest` lists it.
 
 A rule waits for you, with no review, when it names a command (unless the repository does: `pnpm` with a tracked `pnpm-lock.yaml`, a recipe in its `justfile`, and the like), a path outside the repository, a host or URL, a permission word (`sudo`, `chmod`, `--force`, "allow", "approve", `-y`) or a secret, when `remember_keep` is `off`, and once 3 rules have been kept or 10 saved through `cyber remember` today. The reason is in `cyber lessons` and in the digest.
 
@@ -1110,13 +1131,13 @@ What Cyber changed in your rules, read from the lesson store, with the command t
 
 | Heading | Means | Reversed by |
 |---|---|---|
-| Kept | A rule was kept in the range, by you, by an agent (from your words or from your answer) or automatically. | `cyber lessons undo <id>` |
-| Undone | A kept rule was taken back. | `cyber lessons restore <id>`, then `cyber lessons keep <id>` |
-| Replaced | A newer rule took the place of this one. | `cyber lessons undo` of the newer rule, then restore and keep this one |
-| Dismissed | A waiting rule was turned down. | `cyber lessons restore <id>`, then `cyber lessons keep <id>` |
+| Kept | A rule was kept in the range, by you, by an agent (from your words or from your answer) or automatically. | `cyber undo <id>` |
+| Undone | A kept rule was taken back. | `cyber keep <id>` |
+| Replaced | A newer rule took the place of this one. | `cyber undo <newer id>`, then `cyber keep <id>` |
+| Dismissed | A waiting rule was turned down. | `cyber keep <id>` |
 | Retired | A rule was retired because its source was. | none; it lists the reason |
 | Declined by the reviewer | The reviewer refused a rule. | none; it lists the reviewer's reason |
-| Waiting for you | Every rule still waiting, in the order the daily ask offers them, with its reason when it waits for one. | `cyber lessons keep <id>` or `cyber lessons dismiss <id>` |
+| Waiting for you | Every rule still waiting, in the order the daily ask offers them, with its reason when it waits for one. | `cyber keep <id>` or `cyber dismiss <id>` |
 
 Rules drafted from your instruction files, which the ask never offers, are counted on one line pointing to `cyber lessons retire-sources`. A drafter's "no lesson" is not a rule and is not listed. Last comes one line when Cyber's own health is off: its nightly pass has not run for more than 36 hours, its last pass failed or stopped at the model's usage limit, or its coverage is below 99%. The categories come from each rule's present state, not from a history, so a rule kept, undone and kept again shows only its last change, and a change that happens as the nightly pass settles a rule can show up in a range a little early or late.
 

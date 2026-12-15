@@ -648,7 +648,7 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     lessons::route::apply_add(&cfg, ws.as_ref(), plan.clone(), OffsetDateTime::now_utc())?;
-    println!("written: lesson {id} is kept and its guard rule is in machine.toml (cyber lessons undo {id} takes it out)");
+    println!("written: lesson {id} is kept and its guard rule is in machine.toml (cyber undo {id} takes it out)");
     if !plan.measured() {
         println!(
             "measured on {} calls; the guard needs {} before an ask or block rule acts, so it warns until then",

@@ -186,6 +186,13 @@ static OPENCODE: Svg = Svg::svg(
 
 static TICK: Svg = Svg::svg("cyber-tick", include_str!("../../icons/tick.svg"));
 
+pub fn drawings() -> impl Iterator<Item = &'static Svg> {
+    Icon::ALL
+        .iter()
+        .map(|icon| icon.svg())
+        .chain([&CLAUDE_CODE, &CODEX, &CURSOR, &OPENCODE, &TICK])
+}
+
 pub fn tick_glyph(ink: Color, size: f32) -> El {
     glyph(&TICK, ink, size)
 }
@@ -255,6 +262,15 @@ mod tests {
             assert!(!svg.body.contains("<title"), "{tool}");
         }
         assert!(agent_svg("gemini").is_none());
+    }
+
+    #[test]
+    fn drawings_hold_every_icon_mark_and_the_tick_once() {
+        let mut names: Vec<&str> = drawings().map(|svg| svg.name).collect();
+        assert_eq!(names.len(), Icon::ALL.len() + 5);
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Icon::ALL.len() + 5);
     }
 
     #[test]

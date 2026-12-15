@@ -351,7 +351,7 @@ fn a_rule_is_kept_when_the_review_confirms_it_in_time() {
     let lesson = w.only();
     assert!(
         out.text.starts_with(&format!(
-            "kept: {RULE_TITLE} (cyber lessons undo {})",
+            "kept: {RULE_TITLE} (cyber undo {})",
             lesson["id"].as_str().unwrap()
         )),
         "{}",
@@ -382,7 +382,7 @@ fn the_json_form_names_the_outcome_the_lesson_and_its_undo() {
     assert_eq!(v["outcome"], "kept");
     assert_eq!(v["id"], id);
     assert_eq!(v["title"], RULE_TITLE);
-    assert_eq!(v["undo"], format!("cyber lessons undo {id}"));
+    assert_eq!(v["undo"], format!("cyber undo {id}"));
     assert!(v["reason"].is_null());
     assert_eq!(v.as_object().unwrap().len(), 5);
 

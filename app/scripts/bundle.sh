@@ -6,7 +6,9 @@
 # target is aarch64-apple-darwin (the default) or x86_64-apple-darwin. It
 # writes Cyber-<version>-<target>-unsigned.zip, and a .sha256 beside it, into
 # $CYBER_DIST_DIR, else <repository>/../cyber-dist/<version>. The bundle holds
-# the app's binary, an Info.plist, the icon (app/cyber-app/assets/Cyber.icns,
+# the app's binary, an Info.plist (with the engine contract the app is built for,
+# `CyberOnboardContract`, the minimum macOS, and `CyberSelfCheck`, which `cyber-app
+# --self-check` and check-bundle.sh read), the icon (app/cyber-app/assets/Cyber.icns,
 # made by brand/icons/render.mjs; docs/designs/cyber-mark.md) and the engine,
 # `cyber`, at Contents/Helpers/cyber (docs/designs/welcome-rebuild.md, "The
 # engine in the app"; docs/designs/desktop.md, "The engine the app uses").
@@ -74,6 +76,11 @@ sha256() {
   fi
 }
 
+# The app and the engine both run on macOS 11 or later: the cask says so, and
+# check-bundle.sh reads it back with otool.
+MACOSX_DEPLOYMENT_TARGET=11.0
+export MACOSX_DEPLOYMENT_TARGET
+
 # Same build as the engine's release: symbols stripped, the build machine's
 # paths out of the binary.
 CARGO_PROFILE_RELEASE_STRIP=symbols
@@ -84,6 +91,8 @@ target_dir=${CARGO_TARGET_DIR:-$app_dir/target}
 (cd "$app_dir" && cargo build --release --locked --target "$target")
 bin=$target_dir/$target/release/cyber-app
 [ -x "$bin" ] || die "no binary at $bin"
+contract=$(sed -n 's/^pub const ONBOARD_CONTRACT: u32 = \([0-9][0-9]*\);$/\1/p' "$app_dir/cyber-app/src/onboard.rs")
+[ -n "$contract" ] || die "no ONBOARD_CONTRACT in app/cyber-app/src/onboard.rs"
 
 if [ -z "$engine" ]; then
   engine_target_dir=${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR/engine}
@@ -117,6 +126,9 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>CyberOnboardContract</key><integer>$contract</integer>
+  <key>CyberSelfCheck</key><integer>1</integer>
 </dict>
 </plist>
 PLIST

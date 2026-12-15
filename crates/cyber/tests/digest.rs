@@ -272,10 +272,7 @@ fn kept_lists_machine_and_workspace_rules_with_who_and_the_undo() {
     let found = s.json(&[]);
     both_scopes(&found["kept"]);
     let first = find(&found["kept"], 1);
-    assert_eq!(
-        first["reverse"],
-        json!(format!("cyber lessons undo {}", id(1)))
-    );
+    assert_eq!(first["reverse"], json!(format!("cyber undo {}", id(1))));
     assert_eq!(first["by"], json!("agent"));
     assert_eq!(find(&found["kept"], 2)["by"], json!("auto"));
     for other in ["undone", "replaced", "dismissed", "retired", "declined"] {
@@ -300,10 +297,7 @@ fn undone_lists_a_kept_rule_the_person_took_back() {
     assert_eq!(found["dismissed"], json!([]));
     assert_eq!(
         find(&found["undone"], 1)["reverse"],
-        json!(format!(
-            "cyber lessons restore {0}, then cyber lessons keep {0}",
-            id(1)
-        ))
+        json!(format!("cyber keep {}", id(1)))
     );
 }
 
@@ -328,7 +322,7 @@ fn replaced_lists_a_rule_with_a_newer_one_and_how_to_get_it_back() {
     assert_eq!(found["dismissed"], json!([]));
     let reverse = find(&found["replaced"], 1)["reverse"].as_str().unwrap();
     assert!(
-        reverse.starts_with(&format!("cyber lessons undo {}, then ", id(9))),
+        reverse.starts_with(&format!("cyber undo {}, then ", id(9))),
         "{reverse}"
     );
 }
@@ -346,7 +340,7 @@ fn dismissed_lists_a_waiting_rule_the_person_turned_down() {
     assert!(find(&found["dismissed"], 1)["reverse"]
         .as_str()
         .unwrap()
-        .starts_with("cyber lessons restore "));
+        .starts_with("cyber keep "));
 }
 
 #[test]
@@ -629,7 +623,7 @@ fn the_json_object_is_the_changes_model_field_by_field() {
             "by": "agent",
             "origin": "remember",
             "at": "2026-12-05T09:30:00Z",
-            "reverse": format!("cyber lessons undo {}", id(1)),
+            "reverse": format!("cyber undo {}", id(1)),
             "reason": null,
         }],
         "undone": [],
@@ -671,7 +665,7 @@ fn the_text_form_leaves_out_empty_categories_and_names_each_undo() {
     let words = s.ok(&["digest"]);
     assert!(words.contains("Kept (1)"), "{words}");
     assert!(words.contains("by an agent, from your words"));
-    assert!(words.contains(&format!("to reverse: cyber lessons undo {}", id(1))));
+    assert!(words.contains(&format!("to reverse: cyber undo {}", id(1))));
     for heading in [
         "Undone",
         "Replaced",

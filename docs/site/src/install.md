@@ -94,26 +94,46 @@ OpenCode and dsh have plugins that ask Cyber for the start block at each session
 
 ## The desktop app
 
-Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, a zip holding `Cyber.app` with a `.sha256`, for macOS on Apple silicon only. The zip's name says what it is:
+Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, a zip holding `Cyber.app` with a `.sha256`, one zip for Apple silicon (`aarch64-apple-darwin`) and one for Intel (`x86_64-apple-darwin`), for macOS 11 or later. The zip's name says what it is, and which chip it is for:
 
 | Name | Signed | Notarised | Opens |
 | --- | --- | --- | --- |
-| `Cyber-<version>-aarch64-apple-darwin.zip` | Developer ID | yes, and stapled | Unzip and open. |
-| `Cyber-<version>-aarch64-apple-darwin-not-notarised.zip` | Developer ID | no | macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. |
-| `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` | ad hoc | no | The same Open Anyway step. |
+| `Cyber-<version>-<chip>.zip` | Developer ID | yes, and stapled | Unzip and open. |
+| `Cyber-<version>-<chip>-not-notarised.zip` | Developer ID | no | macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. |
+| `Cyber-<version>-<chip>-unsigned.zip` | ad hoc | no | The same Open Anyway step. |
 
-A release says in its notes which one it holds. Check the zip against its `.sha256` before you open it. `install.sh` does not fetch or update the app.
+`<chip>` is `aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel. A release says in its notes which zips it holds, and if one chip's zip is missing because its build failed, which one. Check the zip against its `.sha256` before you open it. The two ways below install and update the notarised app for you.
 
 ### The app with Homebrew
 
-From the first release that ships a notarised app (a release with the plain-named zip above), the app is also a Homebrew cask, for Apple silicon on macOS 11 or later:
+From the first release that ships a notarised app (a release with the plain-named zip above), the app is also a Homebrew cask, for Apple silicon and Intel on macOS 11 or later:
 
 ```sh
 brew install --cask vanitascaesar1/tap/cyber
 brew upgrade --cask cyber
 ```
 
-The cask downloads the release's notarised zip, checks its SHA-256 and moves `Cyber.app` into `/Applications`. A release whose zip is not notarised has no cask. Because the tap has a formula called `cyber` too, `brew install cyber` installs the command-line tool; the app needs `--cask`.
+The cask downloads the release's notarised zip for your Mac's chip, checks its SHA-256 and moves `Cyber.app` into `/Applications`. A release that does not have a notarised zip for both chips has no cask. Because the tap has a formula called `cyber` too, `brew install cyber` installs the command-line tool; the app needs `--cask`.
+
+### The app with the CLI
+
+Without Homebrew, the CLI installs and updates the app, from an administrator account:
+
+```sh
+cyber app install      # the latest notarised release, into /Applications
+cyber app update       # a newer release, when there is one
+cyber app rollback     # back to the app the last install or update replaced
+cyber app status       # version, who installed it, signature, the engine on PATH
+cyber app uninstall
+```
+
+Or install the CLI and the app in one go:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh -s -- --app
+```
+
+Before it replaces anything, `cyber app` checks the download's SHA-256, that the app is signed with the Cyber project's Developer ID and notarised, that the engine inside it runs and is new enough for the app, and that the app passes its own self-check. Anything else is refused, and the installed app stays as it was. The app it replaces is kept for one `cyber app rollback`. It asks before it replaces an app it didn't install, before it quits an open Cyber, and before it goes back to an older version; it never touches an app Homebrew installed. Only releases from the first one with the app's self-check onward can be installed this way; an older release says so. `cyber app` downloads with `curl` from `github.com` only when you run `install` or `update` ([Is it safe?](https://github.com/VanitasCaesar1/cyber/blob/main/docs/is-it-safe.md)). The design is [app-install.md](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/app-install.md).
 
 ## macOS notes
 

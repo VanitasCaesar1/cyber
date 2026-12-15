@@ -39,6 +39,18 @@ pub fn bundled_engine(exe: &Path) -> Option<PathBuf> {
     executable(&helper).then_some(helper)
 }
 
+#[allow(clippy::disallowed_methods)]
+pub fn plist_value(plist: &Path, key: &str) -> Option<String> {
+    let out = Command::new("/usr/bin/plutil")
+        .args(["-extract", key, "raw", "-o", "-"])
+        .arg(plist)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 pub fn translocated(exe: &Path) -> bool {
     exe.to_string_lossy().contains(TRANSLOCATED)
 }

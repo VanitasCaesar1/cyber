@@ -191,7 +191,7 @@ impl RulesView {
                 ));
             }
         }
-        text.push_str("\n  Keep? y / n / edit\nRecord each answer: `cyber lessons keep <id>`, `cyber lessons dismiss <id>`, or `cyber lessons keep <id> --text \"…\"`.\nids:");
+        text.push_str("\n  Keep? y / n / edit\nRecord each answer: `cyber keep <id>`, `cyber dismiss <id>`, or `cyber keep <id> --text \"…\"`.\nids:");
         for (k, c) in offer.iter().enumerate() {
             text.push_str(&format!(" {} = {}", k + 1, c.id));
             if k + 1 < n {
