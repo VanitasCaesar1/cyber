@@ -3,13 +3,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use crate::error::{Error, Result};
 use crate::hooks::RowAgent;
 
 pub const FILE_NAME: &str = "onboard-state.json";
 
-pub const CONTRACT: u32 = 8;
+pub const CONTRACT: u32 = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +75,14 @@ impl Status {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Hooked {
+    pub agent: RowAgent,
+    pub profile: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Record {
     step: Step,
@@ -85,6 +94,8 @@ struct Record {
     declined: Vec<RowAgent>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     drafting_skipped: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hooked: Vec<Hooked>,
 }
 
 pub fn path(home: &Path) -> PathBuf {
@@ -121,6 +132,14 @@ pub fn status(home: &Path) -> Result<Status> {
 
 fn declined_in(home: &Path) -> Result<Vec<RowAgent>> {
     Ok(load(home)?.map(|r| r.declined).unwrap_or_default())
+}
+
+fn hooked_in(home: &Path) -> Result<Vec<Hooked>> {
+    Ok(load(home)?.map(|r| r.hooked).unwrap_or_default())
+}
+
+pub(crate) fn hooked(home: &Path) -> Vec<Hooked> {
+    hooked_in(home).unwrap_or_default()
 }
 
 pub fn declined(home: &Path) -> Vec<RowAgent> {
@@ -162,6 +181,7 @@ pub fn reach(home: &Path, step: Step) -> Result<()> {
             done: false,
             declined: declined_in(home)?,
             drafting_skipped: step != Step::Draft && skipped_in(home)?,
+            hooked: hooked_in(home)?,
         },
     )
 }
@@ -175,11 +195,17 @@ pub(crate) fn reach_skipping_drafting(home: &Path, step: Step) -> Result<()> {
             done: false,
             declined: declined_in(home)?,
             drafting_skipped: true,
+            hooked: hooked_in(home)?,
         },
     )
 }
 
-pub(crate) fn reach_declining(home: &Path, step: Step, declined: &[RowAgent]) -> Result<()> {
+pub(crate) fn reach_hooking(
+    home: &Path,
+    step: Step,
+    declined: &[RowAgent],
+    hooked: Vec<Hooked>,
+) -> Result<()> {
     moved(
         home,
         Record {
@@ -188,6 +214,7 @@ pub(crate) fn reach_declining(home: &Path, step: Step, declined: &[RowAgent]) ->
             done: false,
             declined: declined.to_vec(),
             drafting_skipped: skipped_in(home)?,
+            hooked,
         },
     )
 }
@@ -201,6 +228,7 @@ pub fn finish(home: &Path) -> Result<()> {
             done: true,
             declined: declined_in(home)?,
             drafting_skipped: skipped_in(home)?,
+            hooked: hooked_in(home)?,
         },
     )
 }
@@ -227,6 +255,7 @@ pub fn skip(home: &Path, reached: Step) -> Result<()> {
                 done: false,
                 declined: declined_in(home)?,
                 drafting_skipped: skipped_in(home)?,
+                hooked: hooked_in(home)?,
             },
         )?;
     }

@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use time::OffsetDateTime;
 
 use super::listing::{Agent, Listing};
-use super::state::{self, Step};
+use super::state::{self, Hooked, Step};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::hooks::{self, AgentDirs, AllOptions, AllReport, RowAgent};
@@ -163,6 +164,55 @@ pub fn deliver(
     listing: &Listing,
     chosen: &[RowAgent],
 ) -> Result<Delivered> {
+    deliver_at(cfg, dirs, listing, chosen, OffsetDateTime::now_utc())
+}
+
+fn floored(at: OffsetDateTime) -> OffsetDateTime {
+    at.replace_nanosecond(at.nanosecond() / 1_000_000 * 1_000_000)
+        .unwrap_or(at)
+}
+
+fn hooked_by(
+    plan: &HookPlan,
+    picked: &[RowAgent],
+    before: &[Hooked],
+    now: OffsetDateTime,
+) -> Vec<Hooked> {
+    let mut out: Vec<Hooked> = Vec::new();
+    for agent in plan.agents.iter().filter(|a| picked.contains(&a.agent)) {
+        for file in &agent.files {
+            let profile = file
+                .profile
+                .clone()
+                .unwrap_or_else(|| agent.agent.as_str().to_owned());
+            let earlier = before
+                .iter()
+                .find(|h| h.agent == agent.agent && h.profile == profile)
+                .filter(|_| file.change == Change::Unchanged)
+                .map(|h| h.at);
+            if out
+                .iter()
+                .any(|h| h.agent == agent.agent && h.profile == profile)
+            {
+                continue;
+            }
+            out.push(Hooked {
+                agent: agent.agent,
+                profile,
+                at: earlier.unwrap_or(now),
+            });
+        }
+    }
+    out
+}
+
+pub(super) fn deliver_at(
+    cfg: &Config,
+    dirs: &AgentDirs,
+    listing: &Listing,
+    chosen: &[RowAgent],
+    now: OffsetDateTime,
+) -> Result<Delivered> {
     if let Some(agent) = chosen.iter().find(|a| a.file_agents().is_empty()) {
         return Err(Error::Refused(format!(
             "onboard does not install hooks for {}; it delivers to {}",
@@ -209,6 +259,7 @@ pub fn deliver(
         delivered.unchanged = report.unchanged;
         delivered.removed = report.removed;
     }
-    state::reach_declining(&cfg.home, Step::Schedule, &declined)?;
+    let hooked = hooked_by(&plan, &picked, &state::hooked(&cfg.home), floored(now));
+    state::reach_hooking(&cfg.home, Step::Schedule, &declined, hooked)?;
     Ok(delivered)
 }
