@@ -736,7 +736,12 @@ fn under_all_each_day_is_one_collapsed_row_with_its_tally() {
         assert!(!has_key(&rt, &format!("activity/day/{}/rows", day.date)));
     }
     let tally: Vec<String> = by_day.iter().map(|d| d.summary()).collect();
-    assert!(tally.iter().any(|t| t.contains("kept 2")), "{tally:?}");
+    let kept: usize = tally
+        .iter()
+        .filter_map(|t| t.split(" · ").find_map(|part| part.strip_prefix("kept ")))
+        .map(|n| n.parse::<usize>().unwrap())
+        .sum();
+    assert_eq!(kept, model.kept.len(), "{tally:?}");
     assert!(tally.iter().all(|t| !t.contains(" 0")), "{tally:?}");
     assert!(
         has_key(&rt, "activity/waiting/01JACT00000000000000000009"),
