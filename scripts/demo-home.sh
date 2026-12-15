@@ -347,10 +347,10 @@ lesson_session() {
   # file id minutes-ago tool-command person-text
   file=$1; id=$2; m=$3; cmd=$4; said=$5
   {
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Check the gallery page and send me screenshots."}}\n' "$id" "$(ago $((m + 3)))" "$cwd"
-    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"l1","name":"Bash","input":{"command":"%s"}}]}}\n' "$id" "$(ago $((m + 2)))" "$cwd" "$cmd"
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"l1","content":"saved gallery.png"}]}}\n' "$id" "$(ago $((m + 1)))" "$cwd"
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"%s"}}\n' "$id" "$(ago "$m")" "$cwd" "$said"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Check the gallery page and send me screenshots."}}\n' "$id" "$(ago $((m + 3)))" "$ws"
+    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"l1","name":"Bash","input":{"command":"%s"}}]}}\n' "$id" "$(ago $((m + 2)))" "$ws" "$cmd"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"l1","content":"saved gallery.png"}]}}\n' "$id" "$(ago $((m + 1)))" "$ws"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"%s"}}\n' "$id" "$(ago "$m")" "$ws" "$said"
   } >"$file"
 }
 lesson_session "$dir/profiles/.claude/projects/-tern-web/demo-l1.jsonl" demo-l1 300 \
@@ -363,9 +363,9 @@ for k in 1 2 3; do
   id=demo-f$k
   file=$dir/profiles/.claude/projects/-tern-web/$id.jsonl
   {
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Find where the upload hook is used."}}\n' "$id" "$(ago $((200 - k * 30 + 2)))" "$cwd"
-    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"grep -rn useUpload --include=*.ts src"}}]}}\n' "$id" "$(ago $((200 - k * 30 + 1)))" "$cwd"
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"g1","content":"Exit code 1\\n(eval):1: no matches found: --include=*.ts"}]}}\n' "$id" "$(ago $((200 - k * 30)))" "$cwd"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Find where the upload hook is used."}}\n' "$id" "$(ago $((200 - k * 30 + 2)))" "$ws"
+    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"grep -rn useUpload --include=*.ts src"}}]}}\n' "$id" "$(ago $((200 - k * 30 + 1)))" "$ws"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"g1","content":"Exit code 1\\n(eval):1: no matches found: --include=*.ts"}]}}\n' "$id" "$(ago $((200 - k * 30)))" "$ws"
   } >"$file"
 done
 
@@ -376,9 +376,9 @@ for k in 1 2 3; do
   id=demo-s$k
   file=$dir/profiles/.claude/projects/-tern-web/$id.jsonl
   {
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Rename the footer class to panel."}}\n' "$id" "$(ago $((150 - k * 20 + 2)))" "$cwd"
-    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"sed -i s/footer/panel/ src/layout.css"}}]}}\n' "$id" "$(ago $((150 - k * 20 + 1)))" "$cwd"
-    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s1","content":"Exit code 1\\nsed: 1: \\"src/layout.css\\": invalid command code s"}]}}\n' "$id" "$(ago $((150 - k * 20)))" "$cwd"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Rename the footer class to panel."}}\n' "$id" "$(ago $((150 - k * 20 + 2)))" "$ws"
+    printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"sed -i s/footer/panel/ src/layout.css"}}]}}\n' "$id" "$(ago $((150 - k * 20 + 1)))" "$ws"
+    printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s1","content":"Exit code 1\\nsed: 1: \\"src/layout.css\\": invalid command code s"}]}}\n' "$id" "$(ago $((150 - k * 20)))" "$ws"
   } >"$file"
 done
 

@@ -929,8 +929,8 @@ fn schedule_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<ExitCode> {
                 "  Indexing every {} minutes, and the night pass at {time}.",
                 cfg.ingest_interval_minutes
             ));
-            if cfg.workspace.is_none() {
-                io.say("  The night pass needs a notes folder (cyber init); until then only the indexing runs.");
+            if cfg.workspace_entries().is_empty() {
+                io.say("  With no notes folder the night pass drafts person and repository rules only; cyber init adds one whose notes it also dreams.");
             }
         }
     }

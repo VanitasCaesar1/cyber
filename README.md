@@ -72,7 +72,7 @@ brew install vanitascaesar1/tap/cyber
 ## What it does
 
 - **Reads every agent's sessions.** One local, searchable index of what your agents did, with secrets redacted by pattern before anything is indexed. Ask it whether an agent already solved something: `cyber ask --sources-only "flaky upload test"`.
-- **Learns rules from your corrections.** Each night a model drafts note fixes and rules from the day's sessions. A second model with a fresh context must confirm each one against the turns it cites. Rules wait in an Inbox (`cyber lessons`) until you keep or dismiss them.
+- **Learns rules from your corrections.** Each night a model drafts note fixes and rules from the day's sessions. A second model with a fresh context must confirm each one against the turns it cites. Rules wait in an Inbox (`cyber lessons`) until you keep or dismiss them. On `main`, not yet released, the night pass also drafts for repositories no notes folder serves, as person or repository rules, and runs over every notes folder you list.
 - **Starts each session ready.** A new session gets the entry note, the required notes, the notes its task needs and your kept rules, under a hard size limit (25,600 bytes by default). `cyber brief --task "album export"` shows one.
 - **Flags risky commands.** Without a model, it flags an agent piping an installer from the internet, reading a credential file or running a fresh clone's code. `cyber incidents` lists these after the fact; `cyber guard install --yes` also checks calls before they run.
 - **Undoes what it changed.** Every applied change has a receipt and a snapshot. `cyber revert <receipt>` puts the note back.
@@ -99,6 +99,8 @@ Cyber installs hooks in your agents and runs a model at night, so [Is it safe?](
 This is version 1.0.0. It is one person's project, used daily on macOS on Apple silicon. The test suite passes on Linux in CI, but Linux is not used day to day.
 
 **Whether Cyber makes agents better is not measured.** On the repository's eval set, the night pass fixed 3 of 7 planted errors and damaged 0 of 8 correct notes; that set is small and invented. Chips, the Scorecard, the routes for learned rules and the night pass on real work are reports after the 1.0 tag, each published whatever it says. Chips are off until you turn them on (`cyber chip on`, or Turn on chips in the app). `cyber stats repeats` counts how often you correct an agent about something you already corrected, so you can check your own history.
+
+One memory per person is being built on `main`: a home can list several workspaces, `cyber init` adds one, and the nightly pass runs over all of them and with none. Merging today's separate homes into one is still being built, and none of this is in a release.
 
 Loadouts, which start an agent with only the skills one kind of work needs, are new and not yet in a release: `cyber claude --loadout <name>` works with Claude Code only, and the five first-party loadouts (web, ios, backend, data and writing) are written from other people's open-licensed skills and reviewed, but nobody has measured that they make an agent better. Cyber.app is new and narrow: every release so far ships it signed ad hoc and not notarised; the release notarises it once its signing secrets are set, and `cyber app install` installs only a notarised one. Scheduling is launchd on macOS; elsewhere `cyber schedule install` prints cron and systemd lines. No pack by another author exists yet. The full list is in [Limits and known gaps](docs/site/src/limits.md); what comes next is in the [roadmap](ROADMAP.md).
 

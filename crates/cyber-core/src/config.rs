@@ -217,6 +217,20 @@ impl Config {
         self.workspaces.iter().find(|e| e.path == path)
     }
 
+    pub fn workspace_entries(&self) -> Vec<Entry> {
+        if self.workspaces.is_empty() {
+            return crate::scope::single(self.workspace.as_deref());
+        }
+        self.workspaces.clone()
+    }
+
+    pub fn is_key_workspace(&self, root: &Path) -> bool {
+        if self.workspaces.is_empty() {
+            return self.workspace.as_deref() == Some(root);
+        }
+        self.workspaces.iter().any(|e| e.from_key && e.path == root)
+    }
+
     pub fn defaults_in(home: &Path) -> Config {
         let mut cfg: Config = toml::from_str("").expect("an empty configuration loads");
         cfg.home = home.to_path_buf();
@@ -546,6 +560,17 @@ impl Workspace {
         }
     }
 
+    pub fn load_all(config: &Config) -> Vec<(Entry, Result<Workspace>)> {
+        config
+            .workspace_entries()
+            .into_iter()
+            .map(|entry| {
+                let loaded = Self::load_entry(config, &entry);
+                (entry, loaded)
+            })
+            .collect()
+    }
+
     pub fn load_optional(config: &Config) -> Result<Option<Workspace>> {
         match config.workspace {
             None => Ok(None),
@@ -741,18 +766,16 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     };
 
     let config_path = home.join("config.toml");
-    let existing = if config_path.exists() && !options.force {
+    let existing = if config_path.exists() {
         let text = read(&config_path)?;
-        let config: Config = toml::from_str(&text)?;
+        let config = Config::load_quiet_in(home)?;
+        let listed = |root: &Path| listed_at(&config, root);
         if let Some(root) = workspace.as_ref().filter(|root| {
             names.is_none()
                 && options.add_roots.is_empty()
+                && !options.force
                 && root.join(".cyber").join("cyber.toml").is_file()
-                && config
-                    .workspace
-                    .as_ref()
-                    .and_then(|w| fs::canonicalize(w).ok())
-                    .is_some_and(|w| &w == *root)
+                && listed(root)
         }) {
             let mut report = InitReport {
                 workspace: Some(root.clone()),
@@ -763,11 +786,15 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
             git_rules(root, &mut report)?;
             return Ok(report);
         }
-        let adds_workspace = workspace.is_some() && config.workspace.is_none();
-        if (config.workspace.is_some() && workspace.is_some())
-            || (!adds_workspace && options.add_roots.is_empty())
+        let adds_workspace = workspace.as_ref().is_some_and(|root| !listed(root));
+        if !adds_workspace
+            && options.add_roots.is_empty()
+            && !(options.force && workspace.is_some())
         {
             return Err(exists(&config_path));
+        }
+        if let Some(root) = workspace.as_ref().filter(|root| !listed(root)) {
+            add_workspace_entry(home, root, false)?;
         }
         Some(text)
     } else {
@@ -797,10 +824,13 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
         match create {
             Some((notes_dir, entry_note)) => {
                 fs::create_dir_all(cyber_dir).map_err(|e| Error::io_at(cyber_dir, e))?;
+                let id = workspace_id_of(root)
+                    .filter(|_| options.force)
+                    .unwrap_or_else(|| ulid::Ulid::generate().to_string());
                 let settings = WORKSPACE_TEMPLATE
                     .replace("{{notes_dir}}", &toml_escape(notes_dir))
                     .replace("{{entry_note}}", &toml_escape(entry_note))
-                    .replace("{{workspace_id}}", &ulid::Ulid::generate().to_string());
+                    .replace("{{workspace_id}}", &id);
                 let settings_path = cyber_dir.join("cyber.toml");
                 write_file(&settings_path, &settings, options.force)?;
                 let gitignore = cyber_dir.join(".gitignore");
@@ -814,15 +844,17 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     }
     let workspace_text = workspace.as_deref().and_then(Path::to_str);
     match existing {
-        Some(text) => {
-            let mut text = text;
-            if let Some(path) = workspace_text {
-                text = with_workspace(&text, path);
+        Some(_) => {
+            if let Some(root) = workspace
+                .as_ref()
+                .filter(|root| Config::load_quiet_in(home).is_ok_and(|c| !listed_at(&c, root)))
+            {
+                add_workspace_entry(home, root, true)?;
             }
             if !options.add_roots.is_empty() {
-                text = with_roots(&text, &options.add_roots, &config_path)?;
+                let text = with_roots(&read(&config_path)?, &options.add_roots, &config_path)?;
+                crate::util::write_atomic(&config_path, text.as_bytes())?;
             }
-            crate::util::write_atomic(&config_path, text.as_bytes())?;
         }
         None => {
             let config = new_config_text(workspace_text, &options.add_roots, &config_path)?;
@@ -832,6 +864,13 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     }
     report.written.push(config_path);
     Ok(report)
+}
+
+fn listed_at(config: &Config, root: &Path) -> bool {
+    config
+        .workspaces
+        .iter()
+        .any(|e| fs::canonicalize(&e.path).is_ok_and(|p| p == root))
 }
 
 fn new_config_text(

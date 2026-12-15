@@ -324,7 +324,7 @@ pub fn run(
     crate::rollup::refresh(&cfg.home, Some(&ws), &index)?;
     let scanned = lessons::scan_with(
         &cfg,
-        &ws,
+        std::slice::from_ref(&ws),
         &lessons::ScanOptions {
             days: 30,
             dry_run: false,

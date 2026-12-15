@@ -287,22 +287,23 @@ pub(crate) fn workspace_to_write(
     cfg: &cyber_core::config::Config,
     lesson: &lessons::Lesson,
 ) -> Result<Option<cyber_core::config::Workspace>> {
-    if cfg.workspace.is_none() && cfg.workspaces.is_empty() {
+    if cfg.workspace_entries().is_empty() {
         return Ok(None);
     }
     if let Some(scope) = lesson.rule_scope().filter(|scope| scope.is_note()) {
-        return match lessons::workspace_of(cfg, &scope) {
-            Some(ws) => {
-                ws.check_can_write()?;
-                Ok(Some(ws))
-            }
-            None => Ok(Some(load_for_write()?.1)),
-        };
+        if let Some(ws) = lessons::workspace_of(cfg, &scope) {
+            ws.check_can_write()?;
+            return Ok(Some(ws));
+        }
+        anyhow::bail!(
+            "lesson {} is a note rule of a workspace that is not in this home's config.toml; add it back with cyber init --workspace <path>",
+            lesson.id
+        );
     }
     if lesson.links.supersedes.is_empty() && lesson.applied.is_none() {
-        return Ok(load_for_write().ok().map(|(_, ws)| ws));
+        return Ok(None);
     }
-    Ok(Some(load_for_write()?.1))
+    Ok(super::home_workspace(cfg))
 }
 
 pub(crate) fn undo_kept(
@@ -451,7 +452,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                     "--reason and --of apply only to a shared lesson (L-…); a lesson of yours is dismissed without them"
                 );
             }
-            let (cfg, _) = load_for_write()?;
+            let cfg = cyber_core::config::Config::load()?;
             agent_may_decide(&cfg, &id)?;
             let id = parse_id(&id)?;
             lessons::dismiss(&cfg, id, OffsetDateTime::now_utc())?;
@@ -459,7 +460,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Restore { id }) => {
-            let (cfg, _) = load_for_write()?;
+            let cfg = cyber_core::config::Config::load()?;
             agent_may_decide(&cfg, &id)?;
             let id = parse_id(&id)?;
             lessons::restore(&cfg, id, OffsetDateTime::now_utc())?;
@@ -668,7 +669,7 @@ fn lesson_json(l: &Lesson) -> serde_json::Value {
 }
 
 fn retire_sources(yes: bool) -> Result<ExitCode> {
-    let (cfg, _) = if yes { load_for_write()? } else { load()? };
+    let cfg = cyber_core::config::Config::load()?;
     if yes {
         if let Some(why) = cyber_core::accept::person_refusal("cyber lessons retire-sources") {
             anyhow::bail!(why);
@@ -1051,8 +1052,17 @@ fn sources(on: Option<String>, off: Option<String>, as_json: bool) -> Result<Exi
     Ok(ExitCode::SUCCESS)
 }
 
+fn home_workspaces(cfg: &cyber_core::config::Config) -> Vec<cyber_core::config::Workspace> {
+    let (workspaces, skipped) = super::loaded_workspaces(cfg);
+    for line in skipped {
+        eprintln!("{line}");
+    }
+    workspaces
+}
+
 fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
-    let (cfg, ws) = load_for_write()?;
+    let cfg = cyber_core::config::Config::load()?;
+    let workspaces = home_workspaces(&cfg);
     let estimate = lessons::backfill_estimate(&cfg)?;
     if !yes {
         if as_json {
@@ -1079,7 +1089,7 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
     }
     let scanned = lessons::scan_with(
         &cfg,
-        &ws,
+        &workspaces,
         &lessons::ScanOptions {
             days: 7,
             dry_run: false,
@@ -1121,8 +1131,9 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
 }
 
 fn scan(days: u32, dry_run: bool, as_json: bool) -> Result<ExitCode> {
-    let (cfg, ws) = load_for_write()?;
-    let result = lessons::scan(&cfg, &ws, days, dry_run);
+    let cfg = cyber_core::config::Config::load()?;
+    let workspaces = home_workspaces(&cfg);
+    let result = lessons::scan(&cfg, &workspaces, days, dry_run);
     let scanned = match result {
         Ok(s) => s,
         Err(err) => {

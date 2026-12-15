@@ -470,3 +470,120 @@ fn an_entry_whose_folder_is_missing_does_not_stop_the_others_from_serving() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(!gone.exists());
 }
+
+fn workspace_id(root: &Path) -> String {
+    fs::read_to_string(root.join(".cyber/cyber.toml"))
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("workspace_id = \""))
+        .unwrap()
+        .trim_end_matches('"')
+        .to_owned()
+}
+
+#[test]
+fn init_adds_a_second_workspace_after_writing_the_format() {
+    let w = world(false);
+    assert!(!w.home.join("format.json").exists());
+    let before = fs::read_to_string(w.home.join("config.toml")).unwrap();
+    let out = w.run(
+        &w.elsewhere,
+        &["init", "--workspace", w.beta.to_str().unwrap()],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let said = text(&out.stdout);
+    assert!(said.contains("format.json"), "{said}");
+    assert!(said.contains("2 workspaces"), "{said}");
+    assert!(said.contains(w.alpha.to_str().unwrap()), "{said}");
+    assert!(said.contains(w.beta.to_str().unwrap()), "{said}");
+    let format = fs::read_to_string(w.home.join("format.json")).unwrap();
+    assert!(format.contains("\"format\":2"), "{format}");
+    let after = fs::read_to_string(w.home.join("config.toml")).unwrap();
+    assert!(after.starts_with(&before), "{after}");
+    assert!(
+        after.contains(&format!("[[workspaces]]\npath = \"{}\"", w.beta.display())),
+        "{after}"
+    );
+    let in_alpha = w.run(&w.alpha, &["brief", "--task", "x"]);
+    assert!(text(&in_alpha.stdout).contains("ALPHA"));
+    let in_beta = w.run(&w.beta, &["brief", "--task", "x"]);
+    assert!(text(&in_beta.stdout).contains("BETA"));
+    let why = w.refusal(&w.elsewhere, &["brief", "--task", "x"]);
+    w.assert_lists_both_and_names_the_flag(&why);
+
+    let again = w.run(
+        &w.elsewhere,
+        &["init", "--workspace", w.beta.to_str().unwrap()],
+    );
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert_eq!(
+        fs::read_to_string(w.home.join("config.toml")).unwrap(),
+        after
+    );
+}
+
+#[test]
+fn init_refuses_a_second_clone_of_a_notes_folder_with_the_same_id() {
+    let w = world(false);
+    let clone = w.alpha.parent().unwrap().join("alpha-clone");
+    fs::create_dir_all(clone.join(".cyber")).unwrap();
+    fs::copy(
+        w.alpha.join(".cyber/cyber.toml"),
+        clone.join(".cyber/cyber.toml"),
+    )
+    .unwrap();
+    let why = w.refusal(
+        &w.elsewhere,
+        &["init", "--workspace", clone.to_str().unwrap()],
+    );
+    assert!(why.contains("share workspace_id"), "{why}");
+    assert!(!fs::read_to_string(w.home.join("config.toml"))
+        .unwrap()
+        .contains("[[workspaces]]"));
+}
+
+#[test]
+fn init_force_re_initialises_one_workspace_and_leaves_the_rest_in_place() {
+    let w = world(true);
+    let config = format!(
+        "# my notes\nworkspace = \"{}\"\ningest_interval_minutes = 17\n\n[[workspaces]]\npath = \"{}\"\n",
+        w.alpha.display(),
+        w.beta.display()
+    );
+    fs::write(w.home.join("config.toml"), &config).unwrap();
+    let alpha_toml = fs::read(w.alpha.join(".cyber/cyber.toml")).unwrap();
+    let beta_id = workspace_id(&w.beta);
+    let original = fs::read_to_string(w.beta.join(".cyber/cyber.toml")).unwrap();
+    fs::write(
+        w.beta.join(".cyber/cyber.toml"),
+        original.replace("START HERE", "OLD ENTRY"),
+    )
+    .unwrap();
+    let out = w.run(
+        &w.elsewhere,
+        &[
+            "init",
+            "--workspace",
+            w.beta.to_str().unwrap(),
+            "--notes-dir",
+            "brain",
+            "--entry-note",
+            "brain/START HERE.md",
+            "--force",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        fs::read_to_string(w.home.join("config.toml")).unwrap(),
+        config
+    );
+    assert_eq!(
+        fs::read(w.alpha.join(".cyber/cyber.toml")).unwrap(),
+        alpha_toml
+    );
+    assert_eq!(
+        fs::read_to_string(w.beta.join(".cyber/cyber.toml")).unwrap(),
+        original
+    );
+    assert_eq!(workspace_id(&w.beta), beta_id);
+}

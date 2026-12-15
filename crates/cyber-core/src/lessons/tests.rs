@@ -261,6 +261,24 @@ fn add_turns(s: &Setup, id: &str, turns: &[(Role, Option<&str>, &str)], start: O
         .unwrap();
 }
 
+fn served(s: &Setup, ids: &[&str]) {
+    let mut index = s.index();
+    for id in ids {
+        index
+            .put_scope(
+                id,
+                &crate::scope::StoredScope {
+                    kind: "folder".to_owned(),
+                    key: Some(s.ws.root.to_string_lossy().into_owned()),
+                    folder: Some(s.ws.root.clone()),
+                    root: None,
+                    resolved_at: OffsetDateTime::now_utc(),
+                },
+            )
+            .unwrap();
+    }
+}
+
 fn says(s: &Setup, who: &str, text: &str) {
     let reply = json!({"result": text}).to_string();
     fs::write(s.stubs.path().join(format!("{who}.json")), reply).unwrap();
@@ -327,6 +345,7 @@ fn scene() -> Setup {
             now + Duration::minutes(60 + k),
         );
     }
+    served(&s, &["c1", "c2", "f0", "f1", "f2"]);
     let index = s.index();
     crate::rollup::refresh(&s.cfg.home, Some(&s.ws), &index).unwrap();
     s
@@ -466,7 +485,7 @@ fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
             codex_home: None,
         },
     };
-    let out = scan_with(&s.cfg, &s.ws, &opts).unwrap();
+    let out = scan_with(&s.cfg, std::slice::from_ref(&s.ws), &opts).unwrap();
     let scans = crate::index::USER_TURN_SCANS.with(std::cell::Cell::get) - before;
     assert_eq!(scans, 1, "scan_with scans user turns once");
     assert_eq!(out.state.sessions, found.sessions);
@@ -487,7 +506,7 @@ fn scan_keep_revert_and_dismiss() {
         "reviewer",
         &json!({"verdict": "confirm", "notes": "repeated twice"}).to_string(),
     );
-    let scanned = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let scanned = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(scanned.state.candidates, 2);
     assert_eq!(scanned.state.confirmed, 2, "{:?}", scanned.notes);
     assert_eq!(scanned.state.model_calls, 4);
@@ -544,7 +563,7 @@ fn scan_keep_revert_and_dismiss() {
     assert_eq!(fs::read_to_string(&note_path).unwrap(), before);
 
     dismiss(&s.cfg, failure.id, now).unwrap();
-    let again = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let again = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(again.state.model_calls, 0);
     assert!(pending(&s.cfg.home).unwrap().is_empty());
 
@@ -568,7 +587,7 @@ fn a_rejected_draft_never_reaches_the_inbox() {
         "reviewer",
         &json!({"verdict": "reject", "notes": "one-off"}).to_string(),
     );
-    let scanned = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let scanned = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(scanned.state.confirmed, 0);
     assert!(pending(&s.cfg.home).unwrap().is_empty());
     assert!(list(&s.cfg.home)
@@ -590,11 +609,11 @@ fn a_declined_cluster_is_recorded_and_a_dry_run_writes_nothing() {
         "reviewer",
         &json!({"verdict": "confirm", "notes": ""}).to_string(),
     );
-    let dry = scan(&s.cfg, &s.ws, 7, true).unwrap();
+    let dry = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, true).unwrap();
     assert_eq!(dry.state.model_calls, 2);
     assert!(list(&s.cfg.home).unwrap().is_empty());
     assert!(State::load(&s.cfg.home).is_none());
-    scan(&s.cfg, &s.ws, 7, false).unwrap();
+    scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let all = list(&s.cfg.home).unwrap();
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|l| l.status == Status::Declined));
@@ -614,7 +633,7 @@ fn keeping_a_new_note_creates_it_and_revert_removes_it() {
         "reviewer",
         &json!({"verdict": "confirm", "notes": "ok"}).to_string(),
     );
-    scan(&s.cfg, &s.ws, 7, false).unwrap();
+    scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let lesson = pending(&s.cfg.home)
         .unwrap()
         .into_iter()
@@ -767,7 +786,7 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
         ],
         &root,
     );
-    let scanned = scan(&s.cfg, &ws, 7, false).unwrap();
+    let scanned = scan(&s.cfg, std::slice::from_ref(&ws), 7, false).unwrap();
     assert_eq!(
         scanned.state.confirmed, 1,
         "{:?} {:?}",
@@ -799,7 +818,7 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
         &root,
     );
     let calls_before = fs::read_to_string(s.stubs.path().join("dreamer.stdin")).unwrap();
-    let scanned = scan(&bob, &ws, 7, false).unwrap();
+    let scanned = scan(&bob, std::slice::from_ref(&ws), 7, false).unwrap();
     assert_eq!(scanned.state.model_calls, 0, "{:?}", scanned.notes);
     assert_eq!(scanned.state.shared_matched, 1, "{:?}", scanned.state);
     assert_eq!(
@@ -833,7 +852,7 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("already kept"), "{err}");
-    let again = scan(&s.cfg, &ws, 7, false).unwrap();
+    let again = scan(&s.cfg, std::slice::from_ref(&ws), 7, false).unwrap();
     assert_eq!(again.state.model_calls, 0);
 
     dismiss_shared(
@@ -941,7 +960,7 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
         elsewhere.path(),
     );
     refresh(&s.cfg.home);
-    let scanned = scan(&s.cfg, &ws, 7, false).unwrap();
+    let scanned = scan(&s.cfg, std::slice::from_ref(&ws), 7, false).unwrap();
     assert_eq!(scanned.state.confirmed, 1);
     assert!(
         !team::inbox_dir(&ws).exists(),
@@ -959,7 +978,7 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
         ],
         &ws.root,
     );
-    let scanned = scan(&carol, &ws, 7, false).unwrap();
+    let scanned = scan(&carol, std::slice::from_ref(&ws), 7, false).unwrap();
     assert_eq!(scanned.state.confirmed, 1);
     assert!(!team::inbox_dir(&ws).exists());
     assert!(
@@ -1013,7 +1032,7 @@ fn markers_are_added_to_bullets_kept_before_and_revert_removes_them() {
         "reviewer",
         &json!({"verdict": "confirm", "notes": "ok"}).to_string(),
     );
-    scan(&s.cfg, &s.ws, 7, false).unwrap();
+    scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let lesson = pending(&s.cfg.home)
         .unwrap()
         .into_iter()
@@ -1078,6 +1097,7 @@ fn corrected(s: &Setup, id: &str, command: &str, said: &str, at: OffsetDateTime)
         ],
         at,
     );
+    served(s, &[id]);
 }
 
 fn draft_reply(title: &str, rule: &str) -> String {
@@ -1124,7 +1144,7 @@ fn one_rule_in_other_words_weeks_apart_is_one_group_and_drafted_at_once() {
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated"}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(out.state.match_calls, 1, "{:?}", out.notes);
     assert_eq!(out.state.confirmed, 1, "{:?}", out.notes);
     let store = groups::Store::load(&s.cfg.home).unwrap();
@@ -1141,7 +1161,7 @@ fn one_rule_in_other_words_weeks_apart_is_one_group_and_drafted_at_once() {
     assert_eq!(lesson.links.drafts, Some(1));
     let asked = fs::read_to_string(s.stubs.path().join("match.json.stdin")).unwrap();
     assert!(asked.contains("no, this repo uses pnpm"), "{asked}");
-    let again = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let again = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!((again.state.match_calls, again.state.drafted), (0, 0));
 }
 
@@ -1177,7 +1197,7 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
     says(&s, "reviewer", r#"{"verdict": "confirm", "notes": "ok"}"#);
     let first = scan_with(
         &s.cfg,
-        &s.ws,
+        std::slice::from_ref(&s.ws),
         &ScanOptions {
             days: 7,
             dry_run: false,
@@ -1225,7 +1245,7 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
             "Run migrations yourself; do not ask first.",
         ),
     );
-    let second = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let second = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(second.state.confirmed, 1, "{:?}", second.notes);
     let new = &second.confirmed[0];
     assert_eq!(new.links.supersedes, [old.id]);
@@ -1283,7 +1303,7 @@ fn a_line_only_in_an_agent_memory_makes_no_lesson() {
             codex_home: None,
         },
     };
-    let out = scan_with(&s.cfg, &s.ws, &opts).unwrap();
+    let out = scan_with(&s.cfg, std::slice::from_ref(&s.ws), &opts).unwrap();
     assert!(out.confirmed.is_empty(), "{:?}", out.confirmed);
     assert!(list(&s.cfg.home).unwrap().is_empty());
     assert!(!s.stubs.path().join("reviewer.stdin").exists());
@@ -1358,7 +1378,7 @@ fn auto_keep_keeps_a_rule_seen_in_three_sessions_with_who_kept_it() {
         ),
     );
     says(&s, "reviewer", r#"{"verdict": "confirm", "notes": "ok"}"#);
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert!(
         out.notes
             .iter()
@@ -1486,7 +1506,7 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
         "reviewer",
         &json!({"verdict": "confirm", "notes": "repeated twice"}).to_string(),
     );
-    scan(&s.cfg, &s.ws, 7, false).unwrap();
+    scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let mut lesson = pending(&s.cfg.home)
         .unwrap()
         .into_iter()
@@ -1502,7 +1522,10 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
     assert_eq!(on_disk["status"], "shelved");
     assert_eq!(on_disk["scope"], "team");
 
-    let calls = scan(&s.cfg, &s.ws, 7, false).unwrap().state.model_calls;
+    let calls = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false)
+        .unwrap()
+        .state
+        .model_calls;
     let after: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(after["status"], "shelved");
     assert_eq!(after["scope"], "team");
@@ -2149,7 +2172,7 @@ fn the_pass_stores_a_guard_proposal_with_its_replay() {
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated", "route_ok": true}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     assert_eq!(out.state.confirmed, 1, "{:?}", out.notes);
     let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(lesson.route, Some(Route::Guard));
@@ -2181,7 +2204,7 @@ fn the_pass_keeps_a_line_when_the_route_is_missing_or_the_reviewer_refuses_it() 
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated"}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(
         (lesson.route.clone(), lesson.proposal.clone()),
@@ -2206,7 +2229,7 @@ fn the_pass_keeps_a_line_when_the_route_is_missing_or_the_reviewer_refuses_it() 
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated", "route_ok": false}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(lesson.route, Some(Route::Prose));
     assert!(lesson.why.unwrap().contains("reviewer"));
@@ -2229,7 +2252,7 @@ fn a_check_route_is_stored_with_typed_parameters_only() {
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated"}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(lesson.route, Some(Route::Check));
     let check = lesson.proposal.unwrap().check.unwrap();
@@ -2253,7 +2276,7 @@ fn scan_routes_drafts_a_route_for_kept_lessons_and_changes_nothing_else() {
         "reviewer",
         r#"{"verdict": "confirm", "notes": "repeated"}"#,
     );
-    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let out = scan(&s.cfg, std::slice::from_ref(&s.ws), 7, false).unwrap();
     let id = out.confirmed[0].id;
     let mut lesson = get(&s.cfg.home, id).unwrap();
     lesson.route = None;
@@ -2814,6 +2837,249 @@ fn adding_a_guard_rule_from_a_lesson_on_a_primary_records_an_undecided_mark_for_
         .all(|m| m.answer == crate::fleet::marks::Answer::Undecided));
     let found = crate::fleet::marks::find(&s.cfg.home, &rule_key).unwrap();
     assert!(matches!(found, crate::fleet::marks::Target::Rule(_)));
+}
+
+fn repo_at(parent: &Path, name: &str, remote: &str) -> std::path::PathBuf {
+    let dir = parent.join(name);
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    fs::write(
+        dir.join(".git/config"),
+        format!("[remote \"origin\"]\n\turl = {remote}\n"),
+    )
+    .unwrap();
+    fs::canonicalize(&dir).unwrap()
+}
+
+const SHOP: &str = "https://github.com/acme/shop.git";
+const API: &str = "https://github.com/acme/api.git";
+
+fn npm_corrections(s: &Setup, sessions: &[(&str, &Path)]) {
+    let now = OffsetDateTime::now_utc();
+    for (k, (id, cwd)) in sessions.iter().enumerate() {
+        put_in(
+            &s.cfg.home,
+            id,
+            &[
+                (Role::User, None, "format the page source"),
+                (
+                    Role::Tool,
+                    Some("Bash"),
+                    r#"Bash {"command":"npm install"}"#,
+                ),
+                (
+                    Role::User,
+                    None,
+                    "no, never run npm install here, pnpm only",
+                ),
+            ],
+            now - Duration::hours(10 - k as i64),
+            cwd,
+        );
+    }
+    crate::rollup::refresh(&s.cfg.home, None, &s.index()).unwrap();
+}
+
+fn person_rule_pass(s: &mut Setup) -> Scanned {
+    s.cfg.remember.auto_keep = true;
+    says(s, "match", "[]");
+    says(
+        s,
+        "dreamer",
+        &json!([{"n": 1, "lesson": true, "title": "Use pnpm, never npm", "rule": "Use pnpm, never run npm.", "scope": "machine", "note": null, "section": null}]).to_string(),
+    );
+    says(s, "reviewer", r#"{"verdict": "confirm", "notes": "ok"}"#);
+    scan(&s.cfg, &[], 7, false).unwrap()
+}
+
+#[test]
+fn a_session_repository_comes_from_its_stored_row_its_transcript_or_nothing() {
+    let s = Setup::new();
+    let parent = tempfile::Builder::new()
+        .prefix("cyber-repos-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let shop = repo_at(parent.path(), "shop", SHOP);
+    let at = OffsetDateTime::now_utc() - Duration::hours(1);
+    let turns = [(Role::User, None, "hello")];
+    put_in(&s.cfg.home, "row", &turns, at, &shop);
+    put_in(&s.cfg.home, "head", &turns, at, &shop);
+    put_in(
+        &s.cfg.home,
+        "gone",
+        &turns,
+        at,
+        &parent.path().join("deleted"),
+    );
+    put_in(&s.cfg.home, "plain", &turns, at, parent.path());
+    scoped(&s, "row", "repository-remote", "github.com/acme/stored");
+    let index = s.index();
+    let scopes = index.scopes().unwrap();
+    assert_eq!(
+        route::session_repo(&index, &scopes, "row").as_deref(),
+        Some("github.com/acme/stored")
+    );
+    assert_eq!(
+        route::session_repo(&index, &scopes, "head").as_deref(),
+        Some("github.com/acme/shop")
+    );
+    assert_eq!(route::session_repo(&index, &scopes, "gone"), None);
+    assert_eq!(route::session_repo(&index, &scopes, "plain"), None);
+    assert_eq!(route::session_repo(&index, &scopes, "unknown"), None);
+}
+
+#[test]
+fn a_workspace_with_lessons_off_leaves_its_sessions_out_of_the_pass() {
+    let s = scene();
+    says(
+        &s,
+        "dreamer",
+        &json!([{"n": 1, "lesson": true, "title": "Use tabs for indentation", "rule": "Indent with tabs, never spaces.", "note": "notes/Agent rules.md", "section": "Indentation and tools"}]).to_string(),
+    );
+    says(
+        &s,
+        "reviewer",
+        &json!({"verdict": "confirm", "notes": "repeated"}).to_string(),
+    );
+    let mut off = s.ws.clone();
+    off.lessons = false;
+    let scanned = scan(&s.cfg, std::slice::from_ref(&off), 7, false).unwrap();
+    assert_eq!(scanned.state.candidates, 0, "{:?}", scanned.notes);
+    assert_eq!(scanned.state.model_calls, 0);
+    assert!(list(&s.cfg.home).unwrap().is_empty());
+}
+
+#[test]
+fn a_workspace_that_refuses_writes_gets_no_note_rule() {
+    let s = scene();
+    says(
+        &s,
+        "dreamer",
+        &json!([{"n": 1, "lesson": true, "title": "Use tabs for indentation", "rule": "Indent with tabs, never spaces.", "scope": "machine", "note": "notes/Agent rules.md", "section": "Indentation and tools"}]).to_string(),
+    );
+    says(
+        &s,
+        "reviewer",
+        &json!({"verdict": "confirm", "notes": "repeated"}).to_string(),
+    );
+    let mut refusing = s.ws.clone();
+    refusing.min_cyber_version = Some("999.0.0".to_owned());
+    assert!(refusing.check_can_write().is_err());
+    scan(&s.cfg, std::slice::from_ref(&refusing), 7, false).unwrap();
+    let all = list(&s.cfg.home).unwrap();
+    assert!(
+        all.iter()
+            .all(|l| !l.rule_scope().is_some_and(|r| r.is_note())),
+        "{:?}",
+        all.iter().map(Lesson::rule_scope).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_team_folder_is_written_only_for_the_workspace_that_serves_the_evidence() {
+    let (mut s, _bob_home, _bob, ws) = team_scene();
+    s.cfg.member = Some("alice".into());
+    s.cfg.share_lessons = Some("rules".into());
+    let other_dir = tempfile::Builder::new()
+        .prefix("cyber-team-other-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let other_root = fs::canonicalize(other_dir.path()).unwrap();
+    crate::packs::write_core_pack(&other_root).unwrap();
+    let mut other = crate::dream::tests::workspace_at(&other_root);
+    other.team.inbox = Some(crate::accept::Inbox::Shared);
+    fs::create_dir_all(other_root.join("notes")).unwrap();
+    corrections(
+        &s.cfg.home,
+        "a",
+        [
+            "no spaces for indentation. tabs only",
+            "dont use spaces for indentation again, tabs only",
+        ],
+        &ws.root,
+    );
+    let scanned = scan(&s.cfg, &[ws.clone(), other.clone()], 7, false).unwrap();
+    assert_eq!(scanned.state.confirmed, 1, "{:?}", scanned.notes);
+    assert!(
+        team::inbox_dir(&ws).is_dir(),
+        "the serving workspace shares"
+    );
+    assert!(
+        !team::inbox_dir(&other).exists(),
+        "another workspace's folder is never written from this evidence"
+    );
+}
+
+fn two_repo_parent() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let parent = tempfile::Builder::new()
+        .prefix("cyber-repos-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let shop = repo_at(parent.path(), "shop", SHOP);
+    let api = repo_at(parent.path(), "api", API);
+    (parent, shop, api)
+}
+
+#[test]
+fn a_person_rule_seen_in_one_repository_is_not_kept_by_itself() {
+    let (_parent, shop, _api) = two_repo_parent();
+    let mut s = grouped();
+    npm_corrections(&s, &[("a1", &shop), ("a2", &shop), ("a3", &shop)]);
+    let scanned = person_rule_pass(&mut s);
+    assert_eq!(
+        scanned.state.confirmed, 1,
+        "{:?} {:?}",
+        scanned.notes, scanned.state
+    );
+    let waiting = pending(&s.cfg.home).unwrap();
+    assert_eq!(
+        waiting.len(),
+        1,
+        "one repository is not enough: {:?}",
+        scanned.notes
+    );
+    assert!(waiting[0].rule_scope().unwrap().is_person());
+}
+
+#[test]
+fn a_person_rule_seen_in_two_repositories_is_kept_by_itself() {
+    let (_parent, shop, api) = two_repo_parent();
+    let mut s = grouped();
+    npm_corrections(&s, &[("b1", &shop), ("b2", &shop), ("b3", &api)]);
+    let scanned = person_rule_pass(&mut s);
+    assert!(
+        scanned
+            .notes
+            .iter()
+            .any(|n| n.starts_with("auto_keep kept: Use pnpm, never npm")),
+        "{:?}",
+        scanned.notes
+    );
+    assert!(pending(&s.cfg.home).unwrap().is_empty());
+}
+
+#[test]
+fn the_evidence_repository_is_found_from_the_transcript_when_no_row_is_stored() {
+    let s = Setup::new();
+    let parent = tempfile::Builder::new()
+        .prefix("cyber-repos-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let shop = repo_at(parent.path(), "shop", SHOP);
+    let api = repo_at(parent.path(), "api", API);
+    let at = OffsetDateTime::now_utc() - Duration::hours(1);
+    let turns = [(Role::User, None, "hello")];
+    for (id, cwd) in [("e1", &shop), ("e2", &shop), ("o1", &api)] {
+        put_in(&s.cfg.home, id, &turns, at, cwd);
+    }
+    let index = s.index();
+    assert_eq!(
+        route::evidence_repo(&index, &group_of(&[("e1", 0), ("e2", 0)])).as_deref(),
+        Some("github.com/acme/shop")
+    );
+    assert_eq!(
+        route::evidence_repo(&index, &group_of(&[("e1", 0), ("o1", 0)])),
+        None
+    );
 }
 
 mod remember_unit {

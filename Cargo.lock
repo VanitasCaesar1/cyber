@@ -196,6 +196,7 @@ dependencies = [
  "cyber-view",
  "ra-ap-rustc_lexer",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

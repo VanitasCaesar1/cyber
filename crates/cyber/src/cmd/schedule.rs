@@ -70,8 +70,8 @@ fn job_binary() -> Result<PathBuf> {
 }
 
 fn install(only: Option<JobName>) -> Result<ExitCode> {
-    if only.is_none() && Config::load()?.workspace.is_none() {
-        println!("no notes folder yet: installing the ingest job only; run cyber schedule install again after choosing one");
+    if only.is_none() && Config::load()?.workspace_entries().is_empty() {
+        println!("no notes folder yet: the night pass will draft person and repository rules only; cyber init adds a workspace whose notes it also dreams");
     }
     for path in install_jobs(only)? {
         println!("installed {}", path.display());
@@ -92,15 +92,8 @@ pub fn install_jobs(only: Option<JobName>) -> Result<Vec<PathBuf>> {
     }
     let uid = uid()?;
     let [ingest, dream] = jobs(&config, &exe, &environment(&config.home)?)?;
-    let chosen = match (only, config.workspace.is_some()) {
-        (Some(JobName::Ingest), _) => vec![ingest],
-        (Some(JobName::Dream), true) => vec![dream],
-        (Some(JobName::Dream), false) => bail!("no notes folder yet: dreaming needs one"),
-        (None, true) => vec![ingest, dream],
-        (None, false) => vec![ingest],
-    };
     let mut written = Vec::new();
-    for job in chosen {
+    for job in chosen(only, [ingest, dream]) {
         let path = agents.join(format!("{}.plist", job.label));
         fs::write(&path, job.plist())
             .with_context(|| format!("cannot write {}", path.display()))?;
@@ -112,6 +105,14 @@ pub fn install_jobs(only: Option<JobName>) -> Result<Vec<PathBuf>> {
         written.push(path);
     }
     Ok(written)
+}
+
+fn chosen(only: Option<JobName>, [ingest, dream]: [Job; 2]) -> Vec<Job> {
+    match only {
+        Some(JobName::Ingest) => vec![ingest],
+        Some(JobName::Dream) => vec![dream],
+        None => vec![ingest, dream],
+    }
 }
 
 fn uninstall(only: Option<JobName>) -> Result<ExitCode> {
@@ -193,11 +194,13 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
                 .iter()
                 .filter(|j| match job {
                     Some(only) => j.label == only.label(),
-                    None => j.label == INGEST || config.workspace.is_some(),
+                    None => true,
                 })
                 .collect();
-            if job.is_none() && config.workspace.is_none() {
-                println!("no notes folder yet: only the ingest job; dreaming needs one\n");
+            if job.is_none() && config.workspace_entries().is_empty() {
+                println!(
+                    "no notes folder yet: the night pass drafts person and repository rules only\n"
+                );
             }
             println!(
                 "cyber does not install jobs on this system; it prints them. Use one of the two.\n"
@@ -519,6 +522,35 @@ mod tests {
             &environment,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_dream_job_is_installed_without_a_workspace() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join("config.toml"), "dream_at = \"04:05\"\n").unwrap();
+        let mut config = Config::load_in(home.path()).unwrap();
+        assert!(config.workspace_entries().is_empty());
+        config.home = PathBuf::from("/Users/me/.cyber");
+        let environment = vec![("PATH".to_owned(), "/bin".to_owned())];
+        let built = jobs(
+            &config,
+            Path::new("/Users/me/.cargo/bin/cyber"),
+            &environment,
+        )
+        .unwrap();
+        let labels: Vec<_> = chosen(None, built).iter().map(|j| j.label).collect();
+        assert_eq!(labels, [INGEST, DREAM]);
+        let built = jobs(
+            &config,
+            Path::new("/Users/me/.cargo/bin/cyber"),
+            &environment,
+        )
+        .unwrap();
+        let only: Vec<_> = chosen(Some(JobName::Dream), built)
+            .iter()
+            .map(|j| j.label)
+            .collect();
+        assert_eq!(only, [DREAM]);
     }
 
     #[test]

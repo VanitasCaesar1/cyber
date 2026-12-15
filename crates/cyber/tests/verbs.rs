@@ -573,8 +573,8 @@ fn the_verbs_work_in_a_home_with_no_workspace() {
 
     let long = w.run(&["lessons", "restore", &id(3)], None);
     assert!(
-        !long.ok && long.stderr.contains("workspace"),
-        "the long form of restore still needs a workspace: {}",
+        long.ok,
+        "the long form of restore works in a home with no workspace: {}",
         long.stderr
     );
 }
