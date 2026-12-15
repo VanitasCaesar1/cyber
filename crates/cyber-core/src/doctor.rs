@@ -27,7 +27,9 @@ use crate::dream::report;
 use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::notes::{LintFinding, Notes};
-use crate::packs::install::schedule_warning;
+use crate::packs::install::{
+    old_engine_warning, other_scheduled_program, schedule_warning, ENGINE_PROBE_LIMIT,
+};
 use crate::records::{
     list_receipts, list_sessions, DreamState, IngestState, Listed, Proposal, ProposalKind, Receipt,
     Session,
@@ -106,6 +108,9 @@ pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
         Ok((cfg, None)) => run_history(&cfg, &env),
         Err(err) => {
             let mut checks = vec![row("config", Status::Problem, err.to_string())];
+            if let Ok(cfg) = Config::load_quiet_in(home) {
+                checks.extend(workspace_checks(&cfg));
+            }
             checks.extend(home_checks(home, &env));
             Report { checks }
         }
@@ -122,6 +127,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
         ),
     )];
     checks.extend(installed_loadout_checks(&cfg.home));
+    checks.extend(workspace_checks(cfg));
     checks.extend(home_checks(&cfg.home, env));
     let (index_row, index) = index_check(cfg, env);
     checks.push(index_row);
@@ -145,6 +151,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.cyber.ingest"], cfg, env));
     }
+    checks.extend(dream_engine_check(&cfg.home, env, ENGINE_PROBE_LIMIT));
     checks.extend(app::rows(env.app.as_ref(), &cfg.home));
     checks.extend(security_checks(cfg, None, env));
     Report { checks }
@@ -335,23 +342,165 @@ fn home_checks(home: &Path, env: &Env) -> Vec<Check> {
         }
         _ => format!("{}; given, not found by the home rule", show(home)),
     };
-    vec![row("home", Status::Ok, detail)]
+    vec![row("home", Status::Ok, detail), format_check(home)]
 }
 
-fn workspace_path_check(workspace: &Path) -> Option<Check> {
-    let canonical = fs::canonicalize(workspace).ok()?;
-    (canonical != workspace).then(|| {
-        row(
-            "workspace path",
+fn format_check(home: &Path) -> Check {
+    let found = crate::config::home_format(home);
+    let by = found
+        .engine
+        .as_deref()
+        .map(|engine| format!(", written by cyber {engine}"))
+        .unwrap_or_default();
+    if found.format > crate::config::HOME_FORMAT {
+        return row(
+            "home format",
+            Status::Problem,
+            format!(
+                "format.json says format {}{by}; this cyber ({}) knows format {}, so its hooks and app stop on this home. Update cyber",
+                found.format,
+                crate::config::CYBER_VERSION,
+                crate::config::HOME_FORMAT
+            ),
+        );
+    }
+    if found.format < crate::config::HOME_FORMAT {
+        return row(
+            "home format",
+            Status::Ok,
+            format!("format {}, as a 1.0 home is", found.format),
+        );
+    }
+    row(
+        "home format",
+        Status::Ok,
+        format!(
+            "format {}{by}; a 1.0 cyber cannot read it, and the downgrade steps in Troubleshooting undo it",
+            found.format
+        ),
+    )
+}
+
+fn workspace_checks(cfg: &Config) -> Vec<Check> {
+    let mut out = Vec::new();
+    if cfg.workspaces.is_empty() {
+        return out;
+    }
+    if cfg.workspaces.len() > 1 || cfg.workspaces.iter().any(|e| !e.from_key) {
+        let list: Vec<String> = cfg
+            .workspaces
+            .iter()
+            .map(|e| {
+                let from = if e.from_key {
+                    "the `workspace` key"
+                } else {
+                    "[[workspaces]]"
+                };
+                format!("{} ({from})", e.path.display())
+            })
+            .collect();
+        out.push(row(
+            "workspaces",
+            Status::Ok,
+            format!(
+                "{}: {}; to remove one, delete its line or table in config.toml by hand: nothing in the workspace is deleted, and its rules stay in your home but reach no session until it is listed again",
+                list.len(),
+                list.join(", ")
+            ),
+        ));
+    }
+    let mut folders: Vec<(PathBuf, &Path)> = Vec::new();
+    for entry in &cfg.workspaces {
+        let path = entry.path.as_path();
+        if !path.is_dir() {
+            out.push(row(
+                "workspace folder",
+                Status::Warn,
+                format!(
+                    "config.toml lists {}, which is not a folder here (a drive that is not mounted?), so no session is served from it until it is back; to drop it, delete its line or table in config.toml",
+                    path.display()
+                ),
+            ));
+            continue;
+        }
+        let Ok(canonical) = fs::canonicalize(path) else {
+            continue;
+        };
+        if canonical != path {
+            out.push(row(
+                "workspace path",
+                Status::Warn,
+                format!(
+                    "config.toml names {}, which resolves to {}; the hook compares paths as written, so this entry serves no session; write {} there",
+                    path.display(),
+                    canonical.display(),
+                    canonical.display()
+                ),
+            ));
+        }
+        folders.push((canonical, path));
+    }
+    let mut seen: Vec<&PathBuf> = Vec::new();
+    for (n, (canonical, _)) in folders.iter().enumerate() {
+        if seen.contains(&canonical) {
+            continue;
+        }
+        let same: Vec<String> = folders[n..]
+            .iter()
+            .filter(|(other, _)| other == canonical)
+            .map(|(_, p)| p.display().to_string())
+            .collect();
+        if same.len() > 1 {
+            seen.push(canonical);
+            out.push(row(
+                "workspace overlap",
+                Status::Warn,
+                format!(
+                    "{} are one folder ({}); keep one and delete the other's line or table in config.toml",
+                    same.join(" and "),
+                    canonical.display()
+                ),
+            ));
+        }
+    }
+    let mut ids: Vec<(String, Vec<&Path>)> = Vec::new();
+    let mut counted: Vec<&PathBuf> = Vec::new();
+    for (canonical, path) in &folders {
+        if counted.contains(&canonical) {
+            continue;
+        }
+        counted.push(canonical);
+        let Some(id) = crate::config::workspace_id_of(path) else {
+            continue;
+        };
+        match ids.iter_mut().find(|(known, _)| *known == id) {
+            Some((_, paths)) => paths.push(path),
+            None => ids.push((id, vec![path])),
+        }
+    }
+    for (id, paths) in ids.into_iter().filter(|(_, paths)| paths.len() > 1) {
+        let shown: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+        out.push(row(
+            "workspace id",
             Status::Warn,
             format!(
-                "config.toml names {}, which resolves to {}; write {} there",
-                workspace.display(),
-                canonical.display(),
-                canonical.display()
+                "{} share workspace_id {id}, so a note rule's workspace is ambiguous; give one of them a new workspace_id in its .cyber/cyber.toml",
+                shown.join(" and ")
             ),
-        )
-    })
+        ));
+    }
+    out
+}
+
+fn dream_engine_check(home: &Path, env: &Env, limit: std::time::Duration) -> Option<Check> {
+    let (dir, exe) = (env.launch_agents.as_deref()?, env.exe.as_deref()?);
+    let program = other_scheduled_program(dir, exe)?;
+    let old = old_engine_warning(home, &program, limit)?;
+    Some(row(
+        "dream job engine",
+        Status::Warn,
+        format!("the dream job runs it: {old}; cyber schedule install with the newer cyber points the job at it"),
+    ))
 }
 
 fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
@@ -365,7 +514,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
         ),
     )];
     checks.extend(installed_loadout_checks(&cfg.home));
-    checks.extend(cfg.workspace.as_deref().and_then(workspace_path_check));
+    checks.extend(workspace_checks(cfg));
     checks.extend(home_checks(&cfg.home, env));
     checks.push(notes_dir_check(ws));
     checks.push(linter_check(ws));
@@ -409,6 +558,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
             }
         }
     }
+    checks.extend(dream_engine_check(&cfg.home, env, ENGINE_PROBE_LIMIT));
     let (records, unreadable) = load_records(ws);
     checks.push(sessions_check(ws, &records, index.as_ref(), env));
     checks.push(records_check(&records, &unreadable, index.as_ref()));
@@ -1997,7 +2147,10 @@ mod tests {
         let cfg = Config {
             home: home.path().to_path_buf(),
             workspace: Some(canonical.clone()),
-            workspaces: Vec::new(),
+            workspaces: vec![crate::config::Entry {
+                path: canonical.clone(),
+                from_key: true,
+            }],
             transcript_roots: Vec::new(),
             exclude_roots: Vec::new(),
             model_command: Vec::new(),
@@ -2287,6 +2440,26 @@ mod tests {
         record.save(&path).unwrap();
     }
 
+    fn entry(path: &Path, from_key: bool) -> crate::config::Entry {
+        crate::config::Entry {
+            path: path.to_path_buf(),
+            from_key,
+        }
+    }
+
+    fn set_key(s: &mut Setup, path: &Path) {
+        s.cfg.workspace = Some(path.to_path_buf());
+        s.cfg.workspaces = vec![entry(path, true)];
+    }
+
+    const NEW_ROWS: [&str; 5] = [
+        "workspaces",
+        "workspace path",
+        "workspace overlap",
+        "workspace id",
+        "workspace folder",
+    ];
+
     #[cfg(unix)]
     #[test]
     fn a_workspace_path_that_is_not_canonical_is_a_warning() {
@@ -2296,22 +2469,217 @@ mod tests {
 
         let link = s._home.path().join("link-to-workspace");
         std::os::unix::fs::symlink(&s.ws.root, &link).unwrap();
-        s.cfg.workspace = Some(link.clone());
+        set_key(&mut s, &link);
         let r = report(&s);
         assert_eq!(status(&r, "workspace path"), Status::Warn, "{r}");
         let canonical = s.ws.root.display().to_string();
         assert_eq!(
             detail(&r, "workspace path"),
             format!(
-                "config.toml names {}, which resolves to {canonical}; write {canonical} there",
+                "config.toml names {}, which resolves to {canonical}; the hook compares paths as written, so this entry serves no session; write {canonical} there",
                 link.display()
             )
         );
         let names: Vec<&str> = r.checks.iter().map(|c| c.name).collect();
         assert_eq!(names[..2], ["config", "workspace path"], "{r}");
+        for quiet in ["workspaces", "workspace overlap", "workspace id"] {
+            assert!(r.check(quiet).is_none(), "{quiet} in\n{r}");
+        }
+    }
 
-        s.cfg.workspace = Some(s._home.path().join("asleep"));
-        assert!(report(&s).check("workspace path").is_none());
+    #[test]
+    fn a_workspace_folder_that_is_missing_is_a_warning_that_says_what_to_do() {
+        let mut s = setup();
+        let asleep = s._home.path().join("asleep");
+        s.cfg.workspaces.push(entry(&asleep, false));
+        let r = report(&s);
+        assert_eq!(status(&r, "workspace folder"), Status::Warn, "{r}");
+        let text = detail(&r, "workspace folder");
+        assert!(text.contains(&asleep.display().to_string()), "{text}");
+        assert!(
+            text.contains("no session is served from it until it is back"),
+            "{text}"
+        );
+        assert!(text.contains("delete its line or table"), "{text}");
+        assert!(r.check("workspace path").is_none(), "{r}");
+        assert!(r.check("workspace id").is_none(), "{r}");
+    }
+
+    #[test]
+    fn the_workspace_list_says_how_to_remove_an_entry() {
+        let mut s = setup();
+        let beta = tempfile::tempdir().unwrap();
+        let beta = beta.path().canonicalize().unwrap();
+        s.cfg.workspaces.push(entry(&beta, false));
+        let r = report(&s);
+        assert_eq!(status(&r, "workspaces"), Status::Ok, "{r}");
+        let text = detail(&r, "workspaces");
+        assert!(text.starts_with("2: "), "{text}");
+        assert!(
+            text.contains(&format!("{} (the `workspace` key)", s.ws.root.display())),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("{} ([[workspaces]])", beta.display())),
+            "{text}"
+        );
+        for part in [
+            "delete its line or table in config.toml by hand",
+            "nothing in the workspace is deleted",
+            "its rules stay in your home but reach no session until it is listed again",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_entries_reaching_one_folder_are_one_warning() {
+        let mut s = setup();
+        let link = s._home.path().join("second-way-in");
+        std::os::unix::fs::symlink(&s.ws.root, &link).unwrap();
+        s.cfg.workspaces.push(entry(&link, false));
+        let r = report(&s);
+        assert_eq!(status(&r, "workspace overlap"), Status::Warn, "{r}");
+        assert_eq!(
+            detail(&r, "workspace overlap"),
+            format!(
+                "{} and {} are one folder ({}); keep one and delete the other's line or table in config.toml",
+                s.ws.root.display(),
+                link.display(),
+                s.ws.root.display()
+            )
+        );
+        assert_eq!(status(&r, "workspace path"), Status::Warn, "{r}");
+        assert!(
+            r.check("workspace id").is_none(),
+            "one folder has one id\n{r}"
+        );
+        assert_eq!(
+            r.checks
+                .iter()
+                .filter(|c| c.name == "workspace overlap")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn two_workspaces_with_one_id_are_a_warning() {
+        let mut s = setup();
+        let other = tempfile::tempdir().unwrap();
+        let other = other.path().canonicalize().unwrap();
+        write(
+            &s.ws.root.join(".cyber/cyber.toml"),
+            "workspace_id = \"01TESTWORKSPACEID0000000000\"\n",
+        );
+        write(
+            &other.join(".cyber/cyber.toml"),
+            "workspace_id = \"01TESTWORKSPACEID0000000000\"\n",
+        );
+        s.cfg.workspaces.push(entry(&other, false));
+        let r = report(&s);
+        assert_eq!(status(&r, "workspace id"), Status::Warn, "{r}");
+        assert_eq!(
+            detail(&r, "workspace id"),
+            format!(
+                "{} and {} share workspace_id 01TESTWORKSPACEID0000000000, so a note rule's workspace is ambiguous; give one of them a new workspace_id in its .cyber/cyber.toml",
+                s.ws.root.display(),
+                other.display()
+            )
+        );
+        write(
+            &other.join(".cyber/cyber.toml"),
+            "workspace_id = \"01OTHERWORKSPACEID000000000\"\n",
+        );
+        assert!(report(&s).check("workspace id").is_none());
+    }
+
+    #[test]
+    fn the_home_format_row_says_what_this_cyber_can_read() {
+        let s = setup();
+        let home = &s.cfg.home;
+        let r = report(&s);
+        assert_eq!(status(&r, "home format"), Status::Ok, "{r}");
+        assert_eq!(detail(&r, "home format"), "format 1, as a 1.0 home is");
+        write(
+            &home.join("format.json"),
+            r#"{"format": 2, "engine": "1.1.0"}"#,
+        );
+        let r = report(&s);
+        assert_eq!(status(&r, "home format"), Status::Ok, "{r}");
+        assert!(
+            detail(&r, "home format")
+                .starts_with("format 2, written by cyber 1.1.0; a 1.0 cyber cannot read it"),
+            "{r}"
+        );
+        write(
+            &home.join("format.json"),
+            r#"{"format": 3, "engine": "2.0.0"}"#,
+        );
+        let r = report(&s);
+        assert_eq!(status(&r, "home format"), Status::Problem, "{r}");
+        assert!(
+            detail(&r, "home format")
+                .starts_with("format.json says format 3, written by cyber 2.0.0; this cyber ("),
+            "{r}"
+        );
+        assert!(detail(&r, "home format").ends_with("Update cyber"), "{r}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_one_dot_zero_home_gets_none_of_the_new_warnings() {
+        let _guard = crate::util::serial();
+        let s = setup();
+        assert!(!s.cfg.home.join("format.json").exists());
+        let bin = s._home.path().join("bin/cyber");
+        crate::util::fake_engine(&bin, "echo 'cyber 1.0.0'");
+        crate::hooks::write_bin_path(&s.cfg.home, &bin).unwrap();
+        let r = report(&s);
+        for name in NEW_ROWS {
+            assert!(r.check(name).is_none(), "{name} in\n{r}");
+        }
+        assert_eq!(status(&r, "bin-path"), Status::Ok, "{r}");
+        assert!(r.check("dream job engine").is_none(), "{r}");
+        assert_eq!(status(&r, "home format"), Status::Ok, "{r}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_dream_job_engine_row_needs_a_home_format_that_the_binary_cannot_read() {
+        let _guard = crate::util::serial();
+        let s = setup();
+        let agents = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let exe = bin.path().join("cyber");
+        crate::util::fake_engine(&exe, "echo 'cyber 1.1.0'");
+        let old = bin.path().join("old-cyber");
+        crate::util::fake_engine(&old, "echo 'cyber 1.0.4'");
+        let check = |program: &Path| {
+            dream_plist(agents.path(), program);
+            let env = Env {
+                launch_agents: Some(agents.path().to_path_buf()),
+                exe: Some(exe.clone()),
+                ..env()
+            };
+            dream_engine_check(&s.cfg.home, &env, std::time::Duration::from_millis(300))
+        };
+        assert!(check(&old).is_none(), "a 1.0 home needs nothing");
+        write(&s.cfg.home.join("format.json"), r#"{"format": 2}"#);
+        let row = check(&old).unwrap();
+        assert_eq!((row.name, row.status), ("dream job engine", Status::Warn));
+        assert!(
+            row.detail.contains("is cyber 1.0.4, older than 1.1.0"),
+            "{}",
+            row.detail
+        );
+        assert!(
+            row.detail.contains("cyber schedule install"),
+            "{}",
+            row.detail
+        );
+        assert!(check(&exe).is_none(), "this binary is never probed");
     }
 
     #[test]
@@ -3144,7 +3512,9 @@ mod tests {
         let r = run_with_options(home.path(), &ModelOptions::default());
         assert_eq!(r.checks[0].name, "config");
         assert_eq!(status(&r, "config"), Status::Problem);
-        assert!(r.checks[1..].iter().all(|c| c.name == "home"));
+        assert!(r.checks[1..]
+            .iter()
+            .all(|c| c.name == "home" || c.name == "home format"));
         assert_eq!(
             r.checks
                 .iter()

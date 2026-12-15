@@ -514,6 +514,10 @@ pub fn hooks_check(
 }
 
 pub fn bin_path_check(home: &Path) -> Check {
+    bin_path_check_within(home, crate::packs::install::ENGINE_PROBE_LIMIT)
+}
+
+pub fn bin_path_check_within(home: &Path, limit: std::time::Duration) -> Check {
     let file = hooks::bin_path_file(home);
     match hooks::read_bin_path(home) {
         None => row(
@@ -533,7 +537,17 @@ pub fn bin_path_check(home: &Path) -> Check {
                 path.display()
             ),
         ),
-        Some(path) => row("bin-path", Status::Ok, path.display().to_string()),
+        Some(path) => match crate::packs::install::old_engine_warning(home, &path, limit) {
+            Some(old) => row(
+                "bin-path",
+                Status::Warn,
+                format!(
+                    "{old}, and the plugins run it; install a newer cyber, then cyber start points {} at it",
+                    file.display()
+                ),
+            ),
+            None => row("bin-path", Status::Ok, path.display().to_string()),
+        },
     }
 }
 
@@ -878,6 +892,39 @@ mod tests {
         fs::write(&bin, "x").unwrap();
         hooks::write_bin_path(&home, &bin).unwrap();
         assert_eq!(bin_path_check(&home).status, Status::Ok);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bin_path_warns_about_a_binary_older_than_the_home_format() {
+        use crate::util::{fake_engine, serial};
+        let _guard = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        fs::create_dir_all(&home).unwrap();
+        let limit = std::time::Duration::from_millis(300);
+        let bin = dir.path().join("cyber");
+        fake_engine(&bin, "echo 'cyber 1.0.0'");
+        hooks::write_bin_path(&home, &bin).unwrap();
+        assert_eq!(bin_path_check_within(&home, limit).status, Status::Ok);
+
+        fs::write(home.join("format.json"), r#"{"format": 2}"#).unwrap();
+        let check = bin_path_check_within(&home, limit);
+        assert_eq!(check.status, Status::Warn, "{}", check.detail);
+        assert!(
+            check.detail.contains("is cyber 1.0.0, older than 1.1.0"),
+            "{}",
+            check.detail
+        );
+        assert!(check.detail.contains("cyber start"), "{}", check.detail);
+
+        fake_engine(&bin, "sleep 30");
+        let check = bin_path_check_within(&home, limit);
+        assert_eq!(check.status, Status::Warn, "{}", check.detail);
+        assert!(check.detail.contains("did not answer"), "{}", check.detail);
+
+        fake_engine(&bin, "echo 'cyber 1.1.0'");
+        assert_eq!(bin_path_check_within(&home, limit).status, Status::Ok);
     }
 
     #[test]
