@@ -1548,7 +1548,7 @@ fn a_compaction_or_resume_restores_the_chip_or_the_note_with_the_arm() {
         (&json!("no-such-chip"), &json!("chip"))
     );
     let out = w.start(&h, "clear");
-    assert!(!out.contains("cyber"), "{out}");
+    assert!(!out.contains("cyber chip") && !out.contains(NOTE), "{out}");
     assert_eq!(w.last().get("arm"), None);
 }
 
@@ -1604,7 +1604,7 @@ fn codex_gets_the_note_or_the_chip_as_additional_context_and_restores_on_resume(
         "session-start",
         json!({"session_id": held, "hook_event_name": "SessionStart", "source": "compact"}),
     );
-    assert!(!out.contains("cyber"), "{out}");
+    assert!(!out.contains("cyber chip") && !out.contains(NOTE), "{out}");
 }
 
 #[test]

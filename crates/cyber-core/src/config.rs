@@ -53,10 +53,12 @@ pub struct Config {
     pub remember: Remember,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Remember {
     #[serde(default)]
     pub auto_keep: bool,
+    #[serde(default = "default_true")]
+    pub remember_keep: bool,
     #[serde(default)]
     pub memory_sources: Vec<String>,
     #[serde(default)]
@@ -71,6 +73,22 @@ pub struct Remember {
     pub loadout_defaults: Vec<String>,
     #[serde(default)]
     pub scorecard_holdout: bool,
+}
+
+impl Default for Remember {
+    fn default() -> Remember {
+        Remember {
+            auto_keep: false,
+            remember_keep: true,
+            memory_sources: Vec::new(),
+            memory_sources_off: Vec::new(),
+            rules_budget_bytes: None,
+            reinject_every: None,
+            chip_defaults: Vec::new(),
+            loadout_defaults: Vec::new(),
+            scorecard_holdout: false,
+        }
+    }
 }
 
 pub const RULES_BUDGET_BYTES: usize = 2000;
@@ -965,6 +983,15 @@ fn require_user_home() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remember_keep_defaults_on_and_reads_off() {
+        assert!(Remember::default().remember_keep);
+        let cfg: Config = toml::from_str("").unwrap();
+        assert!(cfg.remember.remember_keep);
+        let cfg: Config = toml::from_str("remember_keep = false").unwrap();
+        assert!(!cfg.remember.remember_keep);
+    }
+
     use super::*;
 
     #[test]

@@ -21,7 +21,24 @@ pub struct Args {
     no_lessons: bool,
 }
 
+fn remember_reviews() {
+    let Ok(config) = Config::load() else {
+        return;
+    };
+    let workspace = cyber_core::config::Workspace::load_optional(&config)
+        .ok()
+        .flatten()
+        .filter(|w| w.check_can_write().is_ok());
+    let now = OffsetDateTime::now_utc();
+    for line in cyber_core::lessons::review_requested(&config, workspace.as_ref(), now) {
+        println!("{line}");
+    }
+}
+
 pub fn run(args: Args) -> ExitCode {
+    if !(args.dry_run || args.pass.is_some() || args.no_lessons) {
+        remember_reviews();
+    }
     let mut stamp: Option<(Config, Option<String>)> = None;
     let code = match super::load_for_write() {
         Err(err) => {

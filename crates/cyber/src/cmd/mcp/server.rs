@@ -272,7 +272,7 @@ pub fn tools(allow_write: bool, chips_on: bool) -> Vec<Value> {
         list.push(json!({
             "name": "cyber_note_correction",
             "title": "Propose a rule from a correction",
-            "description": "When the person corrects you in a way future sessions should remember, propose it as a rule. cyber's lesson reviewer checks it in a fresh context; if it holds, it waits in cyber's Inbox until the person keeps it. Nothing is written to a note by this call.",
+            "description": "When the person corrects you in a way future sessions should remember, propose it as a rule. cyber's lesson reviewer checks it in a fresh context; if it holds, it waits in cyber's Inbox until the person keeps it. Nothing is written to a note by this call; it only proposes. When the person asked you to remember something in their own words, run `cyber remember --rule \"<the rule>\" --quote \"<their exact words>\"` instead: that keeps it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -394,8 +394,9 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
                 title: text_arg(args, "title")?,
                 note: text_arg(args, "note")?,
                 section: text_arg(args, "section")?,
+                ..Default::default()
             };
-            let lesson = draft::propose_reported(&config, &workspace, &reported)?;
+            let lesson = draft::propose_reported(&config, Some(&workspace), &reported)?;
             let reason = lesson
                 .review
                 .as_ref()
@@ -487,6 +488,18 @@ mod tests {
             "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}]",
         );
         assert_eq!(r, json!([{ "jsonrpc": "2.0", "id": 1, "result": {} }]));
+    }
+
+    #[test]
+    fn the_correction_tool_says_it_proposes_and_remember_keeps() {
+        let tool = tools(true, false)
+            .into_iter()
+            .find(|t| t["name"] == "cyber_note_correction")
+            .unwrap();
+        let text = tool["description"].as_str().unwrap();
+        assert!(text.contains("it only proposes"), "{text}");
+        assert!(text.contains("cyber remember --rule"), "{text}");
+        assert!(text.contains("keeps it"), "{text}");
     }
 
     #[test]

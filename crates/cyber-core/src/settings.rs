@@ -27,7 +27,7 @@ enum Shape {
     Default(crate::chips::Names),
 }
 
-const KEYS: [(&str, File, Shape); 25] = [
+const KEYS: [(&str, File, Shape); 26] = [
     ("transcript_roots", File::Config, Shape::List),
     ("exclude_roots", File::Config, Shape::List),
     ("ingest_interval_minutes", File::Config, Shape::Count),
@@ -58,6 +58,7 @@ const KEYS: [(&str, File, Shape); 25] = [
         Shape::Choice(&["off", "rules"]),
     ),
     ("auto_keep", File::Config, Shape::Switch),
+    ("remember_keep", File::Config, Shape::Switch),
     ("memory_sources", File::Config, Shape::List),
     ("memory_sources_off", File::Config, Shape::List),
     ("rules_budget_bytes", File::Config, Shape::Count),
@@ -75,10 +76,11 @@ const KEYS: [(&str, File, Shape); 25] = [
     ("scorecard_holdout", File::Config, Shape::Switch),
 ];
 
-pub const PERSON_KEYS: [&str; 6] = [
+pub const PERSON_KEYS: [&str; 7] = [
     "share_lessons",
     "memory_sources",
     "auto_keep",
+    "remember_keep",
     "chip_defaults",
     "loadout_defaults",
     "scorecard_holdout",
@@ -684,6 +686,7 @@ fn value_of(key: &str, cfg: &Config, ws: Option<&Workspace>) -> Option<String> {
             .clone()
             .unwrap_or_else(|| "off".to_owned()),
         "auto_keep" => on_off(r.auto_keep),
+        "remember_keep" => on_off(r.remember_keep),
         "memory_sources" => list(&r.memory_sources),
         "memory_sources_off" => list(&r.memory_sources_off),
         "rules_budget_bytes" => r.rules_budget().to_string(),
@@ -1042,6 +1045,17 @@ mod tests {
     fn chip_defaults_is_a_person_key() {
         assert!(PERSON_KEYS.contains(&"chip_defaults"));
         assert!(keys().any(|k| k == "chip_defaults"));
+    }
+
+    #[test]
+    fn remember_keep_is_a_person_only_switch_that_defaults_on() {
+        assert!(PERSON_KEYS.contains(&"remember_keep"));
+        assert!(keys().any(|k| k == "remember_keep"));
+        let off = p(CFG, "remember_keep", Op::Set("off".into())).unwrap();
+        assert_eq!(off.after.as_deref(), Some("remember_keep = false"));
+        let cfg: Config = toml::from_str(&off.text).unwrap();
+        assert!(!cfg.remember.remember_keep);
+        assert!(p(CFG, "remember_keep", Op::Set("half".into())).is_err());
     }
 
     #[test]

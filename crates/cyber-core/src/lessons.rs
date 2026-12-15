@@ -4,6 +4,7 @@ pub mod detect;
 pub mod draft;
 pub mod groups;
 pub mod memory;
+pub mod remember;
 pub mod repeats;
 pub mod route;
 mod rules_cache;
@@ -379,6 +380,30 @@ impl Lesson {
         self.origin() == Some(ORIGIN_REMEMBER)
     }
 
+    pub fn awaits_review(&self) -> bool {
+        self.other
+            .get("review_requested")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn wait_reason(&self) -> Option<&str> {
+        self.other
+            .get("wait_reason")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn clear_review_request(&mut self) {
+        self.other.remove("review_requested");
+    }
+
+    pub fn clear_wait(&mut self) {
+        self.other.remove("review_requested");
+        self.other.remove("wait_reason");
+    }
+
     pub fn save(&self, home: &Path) -> Result<()> {
         let dir = dir(home);
         fs::create_dir_all(&dir).map_err(|e| Error::io_at(&dir, e))?;
@@ -526,9 +551,10 @@ pub fn keep_lesson(
     text: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<Kept> {
-    keep_lesson_by(cfg, ws, lesson, title, text, now, keeper())
+    keep_lesson_by(cfg, ws, lesson, title, text, now, keeper(), None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn keep_lesson_by(
     cfg: &Config,
     ws: &Workspace,
@@ -537,6 +563,7 @@ fn keep_lesson_by(
     text: Option<&str>,
     now: OffsetDateTime,
     by: Keeper,
+    reviewed: Option<&LessonReview>,
 ) -> Result<Kept> {
     let id = lesson.id;
     let dir = team::dir_name(id);
@@ -614,7 +641,14 @@ fn keep_lesson_by(
                 ordinal: e.ordinal,
             })
             .collect(),
-        reason: format!("lesson {id} ({}), kept by the person", lesson.kind.as_str()),
+        reason: if reviewed.is_some() {
+            format!(
+                "lesson {id} ({}), kept through cyber remember",
+                lesson.kind.as_str()
+            )
+        } else {
+            format!("lesson {id} ({}), kept by the person", lesson.kind.as_str())
+        },
     };
     validate::write(ws, &proposal)?;
     let model = lesson.review.as_ref().map_or_else(
@@ -632,20 +666,30 @@ fn keep_lesson_by(
             )
         },
     );
-    let review = Review {
-        verdict: Verdict::Confirm,
-        notes: format!(
-            "kept from lesson {id}; {model}{}",
-            if edited {
-                "; the person edited the text"
-            } else {
-                ""
-            }
-        ),
-        reviewer: "human".to_owned(),
-        invocation: format!("cyber lessons keep {id}"),
-        at: now,
-        runner: None,
+    let review = match reviewed {
+        Some(r) => Review {
+            verdict: Verdict::Confirm,
+            notes: REMEMBER_KEPT_REASON.to_owned(),
+            reviewer: r.reviewer.clone(),
+            invocation: r.invocation.clone(),
+            at: r.at,
+            runner: r.runner.clone(),
+        },
+        None => Review {
+            verdict: Verdict::Confirm,
+            notes: format!(
+                "kept from lesson {id}; {model}{}",
+                if edited {
+                    "; the person edited the text"
+                } else {
+                    ""
+                }
+            ),
+            reviewer: "human".to_owned(),
+            invocation: format!("cyber lessons keep {id}"),
+            at: now,
+            runner: None,
+        },
     };
     let receipt = match apply::confirm(ws, &proposal, &review)? {
         apply::Applied::Written(r) => r,
@@ -660,6 +704,7 @@ fn keep_lesson_by(
     lesson.rule = rule;
     lesson.status = Status::Kept;
     lesson.updated = now;
+    lesson.clear_wait();
     lesson.kept = Some(KeptBy {
         receipt: receipt.id,
         at: now,
@@ -764,7 +809,7 @@ pub fn keep_rule(
     into_note: bool,
     now: OffsetDateTime,
 ) -> Result<KeptRule> {
-    keep_rule_by(cfg, ws, id, title, text, into_note, now, keeper())
+    keep_rule_by(cfg, ws, id, title, text, into_note, now, keeper(), None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -777,6 +822,7 @@ fn keep_rule_by(
     into_note: bool,
     now: OffsetDateTime,
     by: Keeper,
+    reviewed: Option<&LessonReview>,
 ) -> Result<KeptRule> {
     let mut lesson = get(&cfg.home, id)?;
     let machine =
@@ -786,7 +832,7 @@ fn keep_rule_by(
         if into_note {
             lesson.links.scope = Some(Scope::Workspace);
         }
-        let kept = keep_lesson_by(cfg, ws, lesson, title, text, now, by)?;
+        let kept = keep_lesson_by(cfg, ws, lesson, title, text, now, by, reviewed)?;
         return Ok(KeptRule {
             note: Some(kept.proposal.note.clone()),
             receipt: kept.receipt.id,
@@ -812,6 +858,7 @@ fn keep_rule_by(
     lesson.status = Status::Kept;
     lesson.links.scope = Some(Scope::Machine);
     lesson.updated = now;
+    lesson.clear_wait();
     lesson.kept = Some(KeptBy {
         receipt,
         at: now,
@@ -840,6 +887,138 @@ fn keep_rule_by(
         receipt,
         replaced,
     })
+}
+
+pub const REMEMBER_KEPT_REASON: &str = "kept from the person's words through cyber remember";
+
+pub fn keep_reviewed(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    id: Ulid,
+    review: &LessonReview,
+    now: OffsetDateTime,
+) -> Result<KeptRule> {
+    if review.verdict != Verdict::Confirm {
+        return Err(Error::Record(
+            "only a confirming review keeps a rule through cyber remember".to_owned(),
+        ));
+    }
+    let mut lesson = get(&cfg.home, id)?;
+    if !lesson.from_remember() {
+        return Err(Error::Record(format!(
+            "lesson {id} did not come from cyber remember"
+        )));
+    }
+    lesson.review = Some(review.clone());
+    lesson.save(&cfg.home)?;
+    keep_rule_by(
+        cfg,
+        ws,
+        id,
+        None,
+        None,
+        false,
+        now,
+        Keeper::Agent,
+        Some(review),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Settled {
+    Kept(Box<KeptRule>),
+    Waiting(String),
+}
+
+pub fn settle_remembered(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    id: Ulid,
+    review: LessonReview,
+    now: OffsetDateTime,
+) -> Result<Settled> {
+    if review.verdict == Verdict::Confirm {
+        match keep_reviewed(cfg, ws, id, &review, now) {
+            Ok(kept) => return Ok(Settled::Kept(Box::new(kept))),
+            Err(err) => {
+                let reason = format!("its check passed but it could not be kept: {err}");
+                let mut lesson = get(&cfg.home, id)?;
+                lesson.clear_review_request();
+                lesson.other.insert(
+                    "wait_reason".to_owned(),
+                    serde_json::Value::String(reason.clone()),
+                );
+                lesson.updated = now;
+                lesson.save(&cfg.home)?;
+                return Ok(Settled::Waiting(reason));
+            }
+        }
+    }
+    let reason = if review.notes.trim().is_empty() {
+        "its check declined it".to_owned()
+    } else {
+        detect::one_line(&crate::redact::cap_note(&review.notes), 300)
+    };
+    wait(cfg, id, &reason, now)?;
+    Ok(Settled::Waiting(reason))
+}
+
+pub fn wait(cfg: &Config, id: Ulid, reason: &str, now: OffsetDateTime) -> Result<()> {
+    let mut lesson = get(&cfg.home, id)?;
+    lesson.clear_review_request();
+    lesson.other.insert(
+        "wait_reason".to_owned(),
+        serde_json::Value::String(reason.to_owned()),
+    );
+    lesson.updated = now;
+    lesson.save(&cfg.home)
+}
+
+pub fn review_requested(cfg: &Config, ws: Option<&Workspace>, now: OffsetDateTime) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(all) = list(&cfg.home) else {
+        return out;
+    };
+    let mut waiting: Vec<Lesson> = all
+        .into_iter()
+        .filter(|l| l.status == Status::Pending && l.from_remember() && l.awaits_review())
+        .collect();
+    waiting.sort_by_key(|l| l.created);
+    for l in waiting {
+        let held = if cfg.remember.remember_keep {
+            remember::cap_reason(&cfg.home, now)
+        } else {
+            Some(remember::KEEP_OFF.to_owned())
+        };
+        if let Some(reason) = held {
+            match wait(cfg, l.id, &reason, now) {
+                Ok(()) => out.push(format!("remember waits: {} ({reason})", l.title)),
+                Err(err) => out.push(format!("remember could not settle {}: {err}", l.id)),
+            }
+            continue;
+        }
+        let review = match draft::review_remembered(cfg, &l, None) {
+            Ok(review) => review,
+            Err(err) => {
+                out.push(format!(
+                    "remember: the check of {} failed, so it keeps waiting: {err}",
+                    l.id
+                ));
+                break;
+            }
+        };
+        match settle_remembered(cfg, ws, l.id, review, now) {
+            Ok(Settled::Kept(kept)) => out.push(format!(
+                "remember kept: {} (from the person's words; cyber lessons undo {} takes it back)",
+                kept.lesson.title, l.id
+            )),
+            Ok(Settled::Waiting(reason)) => {
+                out.push(format!("remember waits: {} ({reason})", l.title));
+            }
+            Err(err) => out.push(format!("remember could not settle {}: {err}", l.id)),
+        }
+    }
+    out
 }
 
 pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime) -> Result<String> {
@@ -989,7 +1168,17 @@ pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<Strin
         {
             continue;
         }
-        match keep_rule_by(cfg, Some(ws), l.id, None, None, false, now, Keeper::Auto) {
+        match keep_rule_by(
+            cfg,
+            Some(ws),
+            l.id,
+            None,
+            None,
+            false,
+            now,
+            Keeper::Auto,
+            None,
+        ) {
             Ok(_) => out.push(format!(
                 "auto_keep kept: {} (seen in {} sessions; cyber lessons undo {} takes it back)",
                 l.title, l.seen.sessions, l.id
@@ -1010,7 +1199,7 @@ fn log_kept(
     use std::io::Write as _;
     let path = kept_log(home);
     fs::create_dir_all(dir(home)).map_err(|e| Error::io_at(&dir(home), e))?;
-    let line = serde_json::json!({
+    let mut line = serde_json::json!({
         "receipt": receipt.to_string(),
         "lesson": lesson.id.to_string(),
         "action": action,
@@ -1019,6 +1208,9 @@ fn log_kept(
         "title": lesson.title,
         "rule": lesson.rule,
     });
+    if let Some(origin) = lesson.origin() {
+        line["origin"] = serde_json::json!(origin);
+    }
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1193,6 +1385,7 @@ pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     lesson.status = Status::Dismissed;
     lesson.closed_sessions = Some(lesson.seen.sessions);
     lesson.updated = now;
+    lesson.clear_review_request();
     lesson.save(&cfg.home)?;
     Ok(lesson)
 }
@@ -1206,6 +1399,7 @@ pub fn restore(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     lesson.closed_sessions = None;
     lesson.kept = None;
     lesson.updated = now;
+    lesson.clear_review_request();
     lesson.save(&cfg.home)?;
     Ok(lesson)
 }

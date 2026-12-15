@@ -51,7 +51,14 @@ pub fn preview_of(cfg: &Config, ws: Option<&Workspace>, rules: &[Rule]) -> Resul
         ws.budget_bytes,
         PartSelection::Required,
     )?;
-    let given = compiled.add_rules_with(rules, &fleet, true, cap, ws.budget_bytes);
+    let given = compiled.add_rules_with(
+        rules,
+        &fleet,
+        true,
+        context::rules_cap_with_remember(cap),
+        ws.budget_bytes,
+    );
+    compiled.add_remember(ws.budget_bytes);
     Ok(StartBlock {
         text: compiled.text(),
         rules: given,

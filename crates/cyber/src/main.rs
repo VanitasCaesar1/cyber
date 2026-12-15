@@ -49,7 +49,8 @@ const GROUPS: [(&str, &[&str]); 6] = [
     (
         "Notes and dreaming",
         &[
-            "context", "dream", "lessons", "digest", "stats", "review", "revert", "eval",
+            "context", "dream", "lessons", "remember", "digest", "stats", "review", "revert",
+            "eval",
         ],
     ),
     ("Packs", &["add", "packs"]),
@@ -221,6 +222,10 @@ enum Command {
     )]
     Lessons(cmd::lessons::Args),
     #[command(
+        about = "Keep a rule the person asked you to remember, from their own words; run by an agent, never by hand"
+    )]
+    Remember(cmd::remember::Args),
+    #[command(
         about = "What cyber changed since you last looked: rules kept, undone, replaced, dismissed, and what waits for you, each with its undo"
     )]
     Digest(cmd::digest::Args),
@@ -315,6 +320,7 @@ fn main() -> ExitCode {
         Command::Dream(args) => return cmd::dream::run(args),
         Command::Lessons(args) => cmd::lessons::run(args),
         Command::Digest(args) => cmd::digest::run(args),
+        Command::Remember(args) => cmd::remember::run(args),
         Command::Stats(command) => cmd::stats::run(command),
         Command::Review(args) => cmd::review::run(args),
         Command::Revert(args) => cmd::revert::run(args),

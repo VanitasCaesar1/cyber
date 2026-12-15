@@ -953,6 +953,7 @@ mod tests {
                 "chips.rs",
                 "context/topic.rs",
                 "lessons.rs",
+                "lessons/remember.rs",
                 "lessons/rules_cache.rs",
                 "prompts.rs",
                 "records.rs",
