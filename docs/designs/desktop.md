@@ -485,6 +485,7 @@ The digest, day by day, from the same model `cyber digest --since <date> --until
 ```
 
 *   **A day opens its changes:** each rule or item kept, reverted, marked stale or retired, each note dreaming changed, and what the reviewer rejected and why. Each change has its undo; an undo that rewrites a note asks first (`CONTRIBUTING.md`'s revert rule).
+*   **Folded and open.** Under All, a day is one row, closed, with its tally in lower case by category and a chevron at the end; pressing it, or Return or Space on it, opens the day and turns the chevron down, and several days can be open. Under any other filter the days with matching changes are open, since the person came for those rows, and can be closed the same way. Changing the filter forgets which days were opened or closed; a reload keeps them.
 *   **The filter** capsules are the This week counters. Home's counters open Activity with one chosen and the 7 days shown.
 *   **A failed or skipped night** is a row of its own with its reason. A run started from Settings › Schedule appears on its day.
 *   It replaces today's morning screen and `cyber view morning`.

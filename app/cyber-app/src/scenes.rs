@@ -1417,6 +1417,18 @@ pub fn activity(s: &mut State, filter: Filter, who: Who) {
     s.activity_view.who = who;
 }
 
+pub fn activity_open(s: &mut State) {
+    show_activity(s, &sample_changes(), None);
+    let first = s.activity().and_then(|a| {
+        crate::activity::days(&a.shown(s.activity_view.days), Filter::All, Who::Anyone)
+            .first()
+            .map(|d| d.date)
+    });
+    if let Some(day) = first {
+        s.toggle_day(day);
+    }
+}
+
 pub fn activity_health(s: &mut State) {
     show_activity(s, &sample_changes(), Some(sample_health()));
 }

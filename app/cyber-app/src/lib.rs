@@ -1150,6 +1150,7 @@ pub fn spec() -> AppSpec<State> {
             ("activity-waiting", |s| {
                 scenes::activity(s, activity::Filter::Waiting, activity::Who::Anyone)
             }),
+            ("activity-open", scenes::activity_open),
             ("activity-health", scenes::activity_health),
             ("activity-quiet", scenes::activity_quiet),
             ("activity-no-match", |s| {

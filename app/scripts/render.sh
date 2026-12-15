@@ -154,11 +154,11 @@ for theme in dark light; do
   for scene in memory-current memory-waiting memory-narrow memory-narrow-sheet; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
   done
-  # Activity over made-up changes (they read nothing from the home): the day-by-day list, Kept and
-  # its keeper, Waiting, the health line, the three empty states, the skeleton and the error, then
-  # the window's least size with the sidebar open.
-  for scene in activity activity-kept activity-kept-by-agent activity-waiting activity-health \
-    activity-quiet activity-no-match activity-empty activity-loading activity-error; do
+  # Activity over made-up changes (they read nothing from the home): the day-by-day list folded and
+  # with a day open, Kept and its keeper, Waiting, the health line, the three empty states, the
+  # skeleton and the error, then the window's least size with the sidebar open.
+  for scene in activity activity-open activity-kept activity-kept-by-agent activity-waiting \
+    activity-health activity-quiet activity-no-match activity-empty activity-loading activity-error; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
   for scene in activity activity-narrow; do
@@ -299,12 +299,12 @@ done
 # menu-bar panel's four scenes, 4 a theme, 8, and Welcome's four scenes for the prototype's content
 # (Hello's rule tab, Draft's what's-sent tab while calls run, Keep on its second draft and the
 # You're set screen), at the full size, 8, and Install while the engine's version is still being
-# read, at the full size, 2, Activity's ten scenes at the full size and two at the least size,
-# 12 a theme, 24, and Read with its repositories tile, at the full size in both appearances, 2,
+# read, at the full size, 2, Activity's eleven scenes at the full size and two at the least size,
+# 13 a theme, 26, and Read with its repositories tile, at the full size in both appearances, 2,
 # and Hooks once a session has started with its hooks, at the full size in both appearances, 2
 # (Hooks' done scene already shows the row waiting).
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 24 + 2 + 2))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 26 + 2 + 2))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"
