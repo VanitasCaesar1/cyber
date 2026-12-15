@@ -803,6 +803,14 @@ pub fn welcome_counting(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_counting_repositories(s: &mut State) {
+    welcome_counting(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        let line = serde_json::json!({"event": "count", "files_done": 420, "files_total": 864, "sessions": 402, "corrections": 187, "by_agent": {"claude-code": 98, "codex": 61, "cursor": 28}, "repositories": 11, "reached": "2026-11-02T09:00:00Z"});
+        w.reading.apply(&line.to_string());
+    }
+}
+
 pub fn welcome_ranked(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Index);
     let detected = welcome_detected();

@@ -1279,6 +1279,10 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-detect-none", scenes::welcome_detect_none),
             ("welcome-detect-done", scenes::welcome_detect_done),
             ("welcome-counting", scenes::welcome_counting),
+            (
+                "welcome-counting-repositories",
+                scenes::welcome_counting_repositories,
+            ),
             ("welcome-ranked", scenes::welcome_ranked),
             ("welcome-ranked-removed", scenes::welcome_ranked_removed),
             ("welcome-draft-start", scenes::welcome_draft_start),

@@ -14,7 +14,7 @@ pub enum Phase {
     Done,
 }
 
-pub const ONBOARD_CONTRACT: u32 = 7;
+pub const ONBOARD_CONTRACT: u32 = 8;
 
 pub const INSTALL_LINE: &str =
     "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
@@ -479,6 +479,7 @@ pub struct Reading {
     pub corrections: u64,
     pub by_agent: BTreeMap<String, u64>,
     pub removed: BTreeMap<String, u64>,
+    pub repositories: Option<u64>,
     pub quotes: Vec<Quote>,
     pub thirty: Option<Thirty>,
     pub confirmed: bool,
@@ -508,6 +509,7 @@ impl Reading {
                 self.corrections = num("corrections").unwrap_or(self.corrections);
                 self.by_agent = by_agent(&v["by_agent"]);
                 self.removed = by_agent(&v["removed"]);
+                self.repositories = num("repositories").or(self.repositories);
                 Change::Counted
             }
             Some("repeated") => {
@@ -1137,11 +1139,12 @@ mod tests {
         assert!(of("2").too_old());
         assert!(of("5").too_old());
         assert!(of("6").too_old());
-        assert!(!of("7").too_old());
+        assert!(of("7").too_old());
         assert!(!of("8").too_old());
-        assert_eq!(of("7").contract(), 7);
+        assert!(!of("9").too_old());
+        assert_eq!(of("8").contract(), 8);
         assert_eq!(of("99999999999").contract(), u32::MAX);
-        assert_eq!(ONBOARD_CONTRACT, 7);
+        assert_eq!(ONBOARD_CONTRACT, 8);
     }
 
     #[test]
@@ -1207,7 +1210,7 @@ mod tests {
             Answer::Ready(_)
         ));
         let newer = Status::parse(&status_with(
-            r#","engine":{"version":"2.0.0","contract":9}"#,
+            r#","engine":{"version":"2.0.0","contract":99}"#,
         ));
         assert!(matches!(judge(newer, None, Some(0), ""), Answer::Ready(_)));
     }
@@ -1504,6 +1507,18 @@ mod tests {
         );
         r.apply(r#"{"event":"count","files_done":2,"files_total":2,"sessions":2,"corrections":0}"#);
         assert_eq!(r.removed_line(), None);
+    }
+
+    #[test]
+    fn a_count_carries_the_repositories_when_the_engine_sends_them() {
+        let mut r = Reading::default();
+        assert_eq!(r.repositories, None);
+        r.apply(r#"{"event":"count","files_done":1,"files_total":2,"sessions":1,"corrections":0}"#);
+        assert_eq!(r.repositories, None);
+        r.apply(r#"{"event":"count","files_done":1,"files_total":2,"sessions":1,"corrections":0,"repositories":4}"#);
+        assert_eq!(r.repositories, Some(4));
+        r.apply(r#"{"event":"count","files_done":2,"files_total":2,"sessions":2,"corrections":0,"repositories":0}"#);
+        assert_eq!(r.repositories, Some(0));
     }
 
     #[test]

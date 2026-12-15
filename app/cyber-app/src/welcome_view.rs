@@ -2342,9 +2342,12 @@ fn tile(t: &Tokens, s: &State, key: &str, n: u64, caption: &str, last: bool) -> 
         )
 }
 
-fn third_tile(r: &Reading) -> Option<(u64, &'static str, &'static str)> {
+fn third_tile(r: &Reading) -> Option<(&'static str, u64, &'static str, &'static str)> {
+    if let Some(n) = r.repositories {
+        return Some(("repositories", n, "repository", "repositories"));
+    }
     let n = r.agent_corrections().len() as u64;
-    (n > 0).then_some((n, "agent", "agents"))
+    (n > 0).then_some(("agents", n, "agent", "agents"))
 }
 
 fn tiles(t: &Tokens, s: &State, r: &Reading) -> El {
@@ -2368,8 +2371,8 @@ fn tiles(t: &Tokens, s: &State, r: &Reading) -> El {
             third.is_none(),
         ))
         .children(
-            third.map(|(n, one, many)| {
-                tile(t, s, "agents", n, if n == 1 { one } else { many }, true)
+            third.map(|(key, n, one, many)| {
+                tile(t, s, key, n, if n == 1 { one } else { many }, true)
             }),
         )
 }
