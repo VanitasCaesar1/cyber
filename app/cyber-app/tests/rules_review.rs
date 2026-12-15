@@ -175,6 +175,35 @@ fn the_sheet_shows_one_rule_with_its_whole_text_and_its_place() {
 }
 
 #[test]
+fn keeping_a_repository_lesson_makes_a_repository_rule_never_a_note_or_a_person_rule() {
+    let (_tmp, home) = scratch(0);
+    let mut repo = serde_json::to_value(lesson(
+        NEWEST,
+        12,
+        "Run the checks",
+        "Run just check before every push.",
+    ))
+    .unwrap();
+    repo["scope"] = "repository".into();
+    repo["repository"] = "github.com/acme/api".into();
+    serde_json::from_value::<Lesson>(repo)
+        .unwrap()
+        .save(&home)
+        .unwrap();
+    let mut rt = runtime(&home, Person::present());
+    assert_eq!(rule_cards(&rt), [format!("rule/{NEWEST}")]);
+    press(&mut rt, Key::Enter);
+    assert_eq!(status(&home, NEWEST), LessonStatus::Kept);
+    let kept = lessons::list(&home).unwrap().remove(0);
+    assert_eq!(
+        kept.rule_scope(),
+        Some(lessons::RuleScope::Repository("github.com/acme/api".into()))
+    );
+    assert!(kept.target.is_none());
+    assert!(lessons::kept_person_rules(&home).is_empty());
+}
+
+#[test]
 fn a_long_rule_is_shown_whole_and_wrapped() {
     let (_tmp, home) = scratch(3);
     let mut rt = runtime(&home, Person::present());

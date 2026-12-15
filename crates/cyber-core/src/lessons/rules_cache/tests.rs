@@ -65,7 +65,7 @@ fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_on
     reset();
     let first = view_with(home, "b1", true);
     assert_eq!(reads().0, 400, "a miss reads every record");
-    assert_eq!(first.rules(None).len(), 40);
+    assert_eq!(first.rules(None, &SessionScope::person()).len(), 40);
     reset();
     let served = view_with(home, "b1", true);
     assert_eq!(reads().0, 0, "a warm cache decodes none");
@@ -77,7 +77,12 @@ fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_on
     assert!(!cache_path(home).exists());
     age(home);
     reset();
-    assert_eq!(view_with(home, "b1", true).rules(None).len(), 41);
+    assert_eq!(
+        view_with(home, "b1", true)
+            .rules(None, &SessionScope::person())
+            .len(),
+        41
+    );
     assert_eq!(reads().0, 401);
     reset();
     view_with(home, "b1", true);
@@ -161,23 +166,40 @@ fn the_racy_rule_goes_by_when_the_stamp_was_taken_not_when_the_file_was_written(
 fn a_prompt_miss_a_missing_folder_and_an_unwritable_cache_write_nothing_and_still_answer() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    assert!(view_with(home, "b", true).rules(None).is_empty());
+    assert!(view_with(home, "b", true)
+        .rules(None, &SessionScope::person())
+        .is_empty());
     assert!(!home.join("cache").exists(), "no lessons folder, no cache");
 
     lesson("kept", "t", "A rule.", json!({}))
         .save(home)
         .unwrap();
     age(home);
-    assert_eq!(view_with(home, "b", false).rules(None).len(), 1);
+    assert_eq!(
+        view_with(home, "b", false)
+            .rules(None, &SessionScope::person())
+            .len(),
+        1
+    );
     assert!(!cache_path(home).exists(), "a prompt does not write");
 
     fs::write(home.join("cache"), "a file where the folder goes").unwrap();
-    assert_eq!(view_with(home, "b", true).rules(None).len(), 1);
+    assert_eq!(
+        view_with(home, "b", true)
+            .rules(None, &SessionScope::person())
+            .len(),
+        1
+    );
 
     fs::remove_file(home.join("cache")).unwrap();
     fs::create_dir(home.join("cache")).unwrap();
     fs::write(cache_path(home), "{not json").unwrap();
-    assert_eq!(view_with(home, "b", true).rules(None).len(), 1);
+    assert_eq!(
+        view_with(home, "b", true)
+            .rules(None, &SessionScope::person())
+            .len(),
+        1
+    );
     assert!(serde_json::from_slice::<Value>(&fs::read(cache_path(home)).unwrap()).is_ok());
 }
 
@@ -244,22 +266,32 @@ fn the_ask_and_the_rules_from_the_cache_equal_those_from_the_lessons() {
     assert!(cache_path(home).exists());
     let cached = view_with(home, "b", true);
     assert_eq!(cached, direct);
-    for ws in [Some(&s.ws), None] {
-        assert_eq!(cached.rules(ws), kept_rules(home, ws));
-        assert_eq!(cold.rules(ws), kept_rules(home, ws));
+    let served = SessionScope::new(&s.cfg, Some(&s.ws), None);
+    for (ws, reach) in [(Some(&s.ws), &served), (None, &SessionScope::person())] {
+        assert_eq!(cached.rules(ws, reach), kept_rules(home, ws, reach));
+        assert_eq!(cold.rules(ws, reach), kept_rules(home, ws, reach));
     }
-    let ids: Vec<Ulid> = kept_rules(home, Some(&s.ws)).iter().map(|r| r.id).collect();
+    let ids: Vec<Ulid> = kept_rules(home, Some(&s.ws), &served)
+        .iter()
+        .map(|r| r.id)
+        .collect();
     assert!(
         ids.contains(&standing.id) && !ids.contains(&removed.id),
         "{ids:?}"
     );
     assert_eq!(
-        kept_rules(home, None).iter().filter(|r| !r.machine).count(),
+        kept_person_rules(home)
+            .iter()
+            .filter(|r| !r.scope.is_person())
+            .count(),
         0
     );
 
-    let (text, offered) = cached.ask(home, now).unwrap();
-    assert_eq!((text.clone(), offered.clone()), ask(home, now).unwrap());
+    let (text, offered) = cached.ask(home, now, &served).unwrap();
+    assert_eq!(
+        (text.clone(), offered.clone()),
+        ask(home, now, &served).unwrap()
+    );
     assert!(
         !offered.contains(&over_shared.id),
         "never replaces a shared rule"
@@ -291,7 +323,15 @@ fn kept_rules_read_each_target_note_once() {
     }
     fs::write(notes.join("Shared.md"), body).unwrap();
     reset();
-    assert_eq!(kept_rules(home, Some(&s.ws)).len(), 4);
+    assert_eq!(
+        kept_rules(
+            home,
+            Some(&s.ws),
+            &SessionScope::new(&s.cfg, Some(&s.ws), None)
+        )
+        .len(),
+        4
+    );
     assert_eq!(reads().1, 1, "four rules, one note, one read");
 }
 
@@ -319,7 +359,7 @@ fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_route_and_applied_rule()
         .unwrap();
     age(home);
     let built = view_with(home, "b", true);
-    let rules = built.rules(None);
+    let rules = built.rules(None, &SessionScope::person());
     assert_eq!(rules.len(), 2);
     let routed = rules
         .iter()
@@ -371,7 +411,7 @@ fn the_ask_names_a_guard_route_and_how_the_person_adds_it() {
     }
     age(home);
     let (text, _) = view_with(home, "b", true)
-        .ask(home, OffsetDateTime::now_utc())
+        .ask(home, OffsetDateTime::now_utc(), &SessionScope::person())
         .unwrap();
     let want = format!(
         "route: guard; the person can add it with `cyber guard add --lesson {}`",
@@ -413,7 +453,7 @@ fn the_ask_ranks_a_remember_rule_first_and_kept_since_reports_keeper_and_origin(
     age(home);
     let view = view_with(home, "b", true);
     assert_eq!(view, RulesView::build(&list(home).unwrap()));
-    let (text, offered) = view.ask(home, now).unwrap();
+    let (text, offered) = view.ask(home, now, &SessionScope::person()).unwrap();
     assert_eq!(offered, vec![few.id, many.id, blank.id], "{text}");
     let mut since = view.kept_since(now - time::Duration::hours(24));
     since.sort_by_key(|(keeper, _)| *keeper as u8);

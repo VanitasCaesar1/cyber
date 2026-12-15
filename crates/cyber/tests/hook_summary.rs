@@ -447,15 +447,26 @@ fn nothing_to_say_takes_no_claim_and_a_later_prompt_says_it() {
 #[test]
 fn delivered_outside_the_workspace_and_with_no_workspace() {
     let w = World::new();
+    let person = |n: u32| {
+        let mut s = seed(n, "pending").sessions(4);
+        s.extra["scope"] = json!("machine");
+        s.extra["target"] = Value::Null;
+        s
+    };
     w.pending(1, 4);
     let elsewhere = w.user.join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
+    let out = w.prompt_with("e0", Some(&elsewhere), &[]);
+    assert_eq!(out, "", "a note lesson is not asked outside its workspace");
+    assert!(!w.claim().exists());
+    w.seed(person(2));
     let out = w.prompt_with("e1", Some(&elsewhere), &[]);
     assert!(drafted(&out), "{out}");
+    assert!(out.contains(&rule(2)) && !out.contains(&rule(1)), "{out}");
     assert!(w.claim().exists());
 
     let none = World::bare();
-    none.seed(seed(1, "pending").sessions(4));
+    none.seed(person(1));
     let out = none.prompt_with("n1", Some(&none.user), &[]);
     assert!(drafted(&out), "{out}");
     assert!(none.claim().exists());

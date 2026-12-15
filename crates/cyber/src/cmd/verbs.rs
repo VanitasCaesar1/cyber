@@ -7,8 +7,10 @@ use cyber_core::lessons::{self, Lesson, Status};
 use time::OffsetDateTime;
 use ulid::Ulid;
 
-use super::lessons::{agent_may_decide, print_dismissed, print_kept, print_restored, undo_kept};
-use super::{load_for_write, visible};
+use super::lessons::{
+    agent_may_decide, print_dismissed, print_kept, print_restored, undo_kept, workspace_to_write,
+};
+use super::visible;
 
 #[derive(clap::Args)]
 pub struct KeepArgs {
@@ -117,13 +119,6 @@ fn locate(cfg: &Config, lesson: &Lesson) -> Where {
     }
 }
 
-fn workspace_to_write(cfg: &Config) -> Result<Option<Workspace>> {
-    Ok(match cfg.workspace {
-        Some(_) => Some(load_for_write()?.1),
-        None => None,
-    })
-}
-
 pub fn keep(args: KeepArgs) -> Result<ExitCode> {
     let cfg = Config::load()?;
     let lesson = lesson_for(&cfg, &args.id)?;
@@ -139,7 +134,7 @@ pub fn keep(args: KeepArgs) -> Result<ExitCode> {
         Where::Waiting | Where::Dismissed => {}
     }
     agent_may_decide(&cfg, &shown)?;
-    let ws = workspace_to_write(&cfg)?;
+    let ws = workspace_to_write(&cfg, &lesson)?;
     let now = OffsetDateTime::now_utc();
     let restored = matches!(state, Where::Dismissed);
     if restored {

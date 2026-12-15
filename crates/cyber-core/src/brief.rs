@@ -72,6 +72,7 @@ pub struct Inputs<'a> {
     pub rollup: Option<&'a Rollup>,
     pub notes: Option<(&'a Notes, &'a Path)>,
     pub repo: Option<&'a str>,
+    pub reach: &'a lessons::SessionScope,
 }
 
 fn part(id: String, group: Group, title: String, reason: String, text: String) -> Part {
@@ -279,7 +280,7 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
         let mut kept: Vec<lessons::Lesson> = lessons::list(&inp.cfg.home)
             .unwrap_or_default()
             .into_iter()
-            .filter(in_force)
+            .filter(|l| in_force(l, inp.reach))
             .filter(|l| {
                 l.terms.iter().any(|t| task_terms.contains(t))
                     || ask::terms(&format!("{} {}", l.title, l.rule))
@@ -315,9 +316,14 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
 pub fn run(cfg: &Config, ws: &Workspace, task: &str) -> Result<Brief> {
     let index = Index::open(&cfg.home, false).ok();
     let rollup = Rollup::open(&cfg.home).ok().flatten();
-    let repo = std::env::current_dir()
-        .ok()
-        .and_then(|dir| context::rank::repo_name(&dir, &ws.root));
+    let dir = std::env::current_dir().ok();
+    let repo = dir
+        .as_deref()
+        .and_then(|dir| context::rank::repo_name(dir, &ws.root));
+    let reach = match dir.as_deref() {
+        Some(dir) => lessons::SessionScope::in_folder(cfg, Some(ws), dir),
+        None => lessons::SessionScope::new(cfg, Some(ws), None),
+    };
     build(
         &Inputs {
             cfg,
@@ -326,6 +332,7 @@ pub fn run(cfg: &Config, ws: &Workspace, task: &str) -> Result<Brief> {
             rollup: rollup.as_ref(),
             notes: None,
             repo: repo.as_deref(),
+            reach: &reach,
         },
         task,
     )
@@ -374,8 +381,8 @@ pub fn assemble_without(brief: &Brief, off: &[String]) -> String {
     assemble(brief, |p| !off.contains(&p.id))
 }
 
-fn in_force(l: &lessons::Lesson) -> bool {
-    l.status == Status::Kept && !matches!(l.links.scope, Some(lessons::Scope::Unknown(_)))
+fn in_force(l: &lessons::Lesson, reach: &lessons::SessionScope) -> bool {
+    l.status == Status::Kept && l.rule_scope().is_some_and(|scope| reach.reaches(&scope))
 }
 
 #[cfg(test)]
@@ -481,10 +488,11 @@ mod tests {
             }
             serde_json::from_value(v).expect("a lesson")
         };
-        assert!(in_force(&lesson("kept", None)));
-        assert!(in_force(&lesson("kept", Some("machine"))));
-        assert!(!in_force(&lesson("kept", Some("team"))));
-        assert!(!in_force(&lesson("shelved", None)));
-        assert!(!in_force(&lesson("pending", None)));
+        let reach = lessons::SessionScope::person();
+        assert!(in_force(&lesson("kept", None), &reach));
+        assert!(in_force(&lesson("kept", Some("machine")), &reach));
+        assert!(!in_force(&lesson("kept", Some("team")), &reach));
+        assert!(!in_force(&lesson("shelved", None), &reach));
+        assert!(!in_force(&lesson("pending", None), &reach));
     }
 }

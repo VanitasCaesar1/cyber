@@ -75,23 +75,20 @@ impl Compiled {
     pub fn add_rules(
         &mut self,
         rules: &[crate::lessons::Rule],
-        in_workspace: bool,
         cap: usize,
         budget: usize,
     ) -> Vec<ulid::Ulid> {
-        self.add_rules_with(rules, &[], in_workspace, cap, budget)
+        self.add_rules_with(rules, &[], cap, budget)
     }
 
     pub fn add_rules_with(
         &mut self,
         rules: &[crate::lessons::Rule],
         fleet: &[String],
-        in_workspace: bool,
         cap: usize,
         budget: usize,
     ) -> Vec<ulid::Ulid> {
-        let wanted: Vec<&crate::lessons::Rule> =
-            rules.iter().filter(|r| in_workspace || r.machine).collect();
+        let wanted: Vec<&crate::lessons::Rule> = rules.iter().collect();
         if wanted.is_empty() && fleet.is_empty() {
             return Vec::new();
         }
@@ -928,7 +925,7 @@ mod tests {
         crate::lessons::Rule {
             id: ulid::Ulid(n),
             text: text.to_owned(),
-            machine: true,
+            scope: crate::lessons::RuleScope::Person,
             sessions: 2,
             terms: Vec::new(),
             route: None,

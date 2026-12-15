@@ -140,7 +140,7 @@ pub fn check(rule: &str, scope: &Scope, repo_root: Option<&Path>) -> Option<Deni
     }
     let tokens = tokenize(rule);
     let root = match scope {
-        Scope::Workspace => repo_root,
+        Scope::Workspace | Scope::Repository => repo_root,
         _ => None,
     };
     let repo: OnceCell<Option<Repo>> = OnceCell::new();

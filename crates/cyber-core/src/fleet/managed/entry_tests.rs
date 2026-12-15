@@ -245,7 +245,7 @@ fn lesson_for(key: &str) -> lessons::Rule {
     lessons::Rule {
         id: ulid::Ulid::generate(),
         text: "A rule.".into(),
-        machine: true,
+        scope: crate::lessons::RuleScope::Person,
         sessions: 2,
         terms: Vec::new(),
         route: Some(Route::Guard),

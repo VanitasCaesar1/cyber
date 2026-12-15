@@ -35,6 +35,8 @@ pub struct Waiting {
     pub sessions: usize,
     pub origin: Option<String>,
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +193,7 @@ pub struct Summary {
 pub fn summary(
     home: &Path,
     view: &lessons::RulesView,
+    session: &lessons::SessionScope,
     health: Option<&Health>,
     last: Option<OffsetDateTime>,
     now: OffsetDateTime,
@@ -201,7 +204,7 @@ pub fn summary(
         lines.push(line);
     }
     let mut asked = Vec::new();
-    if let Some((text, ids)) = view.ask(home, now) {
+    if let Some((text, ids)) = view.ask(home, now, session) {
         lines.push(text);
         asked = ids;
     }
@@ -387,6 +390,7 @@ fn scope_of(l: &Lesson) -> String {
     match &l.links.scope {
         Some(Scope::Unknown(raw)) => raw.clone(),
         Some(Scope::Machine) => "machine".to_owned(),
+        Some(Scope::Repository) => "repository".to_owned(),
         _ if l.target.is_none() => "machine".to_owned(),
         _ => "workspace".to_owned(),
     }
@@ -424,5 +428,8 @@ fn waiting_of(l: &Lesson) -> Waiting {
         sessions: l.seen.sessions,
         origin: l.origin().map(str::to_owned),
         reason: text_field(l, "wait_reason"),
+        repository: l
+            .rule_scope()
+            .and_then(|s| s.repository().map(str::to_owned)),
     }
 }

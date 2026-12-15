@@ -9,9 +9,7 @@ use cyber_core::error::Error;
 use cyber_core::hook_log::{self, Event, Outcome};
 use cyber_core::hooks::{AgentDirs, RowAgent, RowState};
 use cyber_core::index::Index;
-use cyber_core::lessons::{
-    self, Keeper, Kind as LessonKind, Lesson, Scope, Status as LessonStatus,
-};
+use cyber_core::lessons::{self, Keeper, Kind as LessonKind, Lesson, Status as LessonStatus};
 use cyber_core::records::{DreamState, Verdict};
 use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
@@ -988,7 +986,7 @@ impl Inputs<'_> {
                 places.push(key.to_owned());
             }
         }
-        let into_note = l.links.scope != Some(Scope::Machine);
+        let into_note = l.rule_scope().is_some_and(|scope| scope.is_note());
         let note = l
             .target
             .as_ref()

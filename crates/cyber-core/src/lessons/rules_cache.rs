@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 const RACY: Duration = Duration::from_secs(3);
 
@@ -41,6 +41,7 @@ struct Candidate {
     guard: bool,
     #[serde(default)]
     origin: Option<String>,
+    scope: Option<RuleScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,12 +60,11 @@ impl RulesView {
             {
                 continue;
             }
-            if matches!(l.links.scope, Some(Scope::Unknown(_))) {
+            let Some(scope) = l.rule_scope() else {
                 continue;
-            }
-            let machine = l.links.scope == Some(Scope::Machine) || l.target.is_none();
-            let in_note = match (&l.target, machine) {
-                (Some(target), false) => Some(InNote {
+            };
+            let in_note = match (&l.target, &scope) {
+                (Some(target), RuleScope::Note(_)) => Some(InNote {
                     note: target.note.clone(),
                     marker: team::marker(&team::dir_name(l.id)),
                     line: l.rule.split_whitespace().collect::<Vec<_>>().join(" "),
@@ -72,7 +72,7 @@ impl RulesView {
                 _ => None,
             };
             let at = l.kept.as_ref().map_or(l.updated, |k| k.at);
-            let rule = rule_of(l, machine);
+            let rule = rule_of(l, scope);
             let cached = CachedRule {
                 rule,
                 in_note,
@@ -109,6 +109,7 @@ impl RulesView {
                 guard: l.route == Some(Route::Guard)
                     && l.proposal.as_ref().is_some_and(|p| p.guard.is_some()),
                 origin: l.origin().map(str::to_owned),
+                scope: l.rule_scope(),
             })
             .collect();
         RulesView {
@@ -117,10 +118,13 @@ impl RulesView {
         }
     }
 
-    pub fn rules(&self, ws: Option<&Workspace>) -> Vec<Rule> {
+    pub fn rules(&self, ws: Option<&Workspace>, session: &SessionScope) -> Vec<Rule> {
         let mut notes: HashMap<&Path, String> = HashMap::new();
-        self.kept
+        let (mut repository, mut rest) = (Vec::new(), Vec::new());
+        for k in self
+            .kept
             .iter()
+            .filter(|k| session.reaches(&k.rule.scope))
             .filter(|k| {
                 let Some(n) = &k.in_note else {
                     return true;
@@ -135,8 +139,19 @@ impl RulesView {
                 });
                 text.contains(&n.marker) || text.contains(&n.line)
             })
-            .map(|k| k.rule.clone())
-            .collect()
+        {
+            if k.rule.scope.is_repository() {
+                repository.push(k.rule.clone());
+            } else {
+                rest.push(k.rule.clone());
+            }
+        }
+        repository.extend(rest);
+        repository
+    }
+
+    pub fn has_waiting(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     pub fn kept_since(&self, t: OffsetDateTime) -> Vec<(Keeper, Option<String>)> {
@@ -147,11 +162,17 @@ impl RulesView {
             .collect()
     }
 
-    pub fn ask(&self, home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
+    pub fn ask(
+        &self,
+        home: &Path,
+        now: OffsetDateTime,
+        session: &SessionScope,
+    ) -> Option<(String, Vec<Ulid>)> {
         let asked = load_asked(home);
         let mut offer: Vec<&Candidate> = self
             .pending
             .iter()
+            .filter(|c| c.scope.as_ref().is_some_and(|s| session.reaches(s)))
             .filter(|c| !c.replaces_shared)
             .filter(|c| {
                 asked_at(&asked, c.id)
@@ -178,8 +199,12 @@ impl RulesView {
                 .iter()
                 .map(|title| format!("; replaces: \"{title}\""))
                 .collect::<String>();
+            let reach = match c.scope.as_ref().and_then(RuleScope::repository) {
+                Some(key) => format!("; reaches only sessions in {key}"),
+                None => String::new(),
+            };
             text.push_str(&format!(
-                "\n  {}. {}   (seen in {} sessions{replaces})",
+                "\n  {}. {}   (seen in {} sessions{replaces}{reach})",
                 k + 1,
                 c.rule,
                 c.sessions

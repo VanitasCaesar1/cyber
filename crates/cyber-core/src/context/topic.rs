@@ -127,6 +127,7 @@ pub struct Topical {
 pub fn next(
     cfg: &crate::config::Config,
     ws: &crate::config::Workspace,
+    reach: &crate::lessons::SessionScope,
     session: &str,
     prompt: &str,
     budget: usize,
@@ -151,7 +152,7 @@ pub fn next(
     )?;
     let notes = super::new_relevant_lines(&compiled, &state.notes);
     let matching: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
-        .rules(Some(ws))
+        .rules(Some(ws), reach)
         .into_iter()
         .filter(|r| !state.rules.contains(&r.id))
         .filter(|r| r.terms.iter().any(|t| terms.contains(t)))

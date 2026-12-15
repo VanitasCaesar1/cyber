@@ -128,8 +128,13 @@ fn waiting(out: &mut String, list: &[Waiting]) {
             Some("remember") => ", from your words",
             _ => "",
         };
+        let only = w
+            .repository
+            .as_deref()
+            .map(|key| format!(", reaches only sessions in {}", super::one_line(key)))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "  {}  (seen in {}{from})\n    {}\n",
+            "  {}  (seen in {}{from}{only})\n    {}\n",
             super::one_line(&w.title),
             count(w.sessions, "session", "sessions"),
             super::one_line(&w.rule)

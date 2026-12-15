@@ -16,7 +16,7 @@ use crate::records::Verdict;
 use super::detect::{one_line, Cluster};
 use super::{
     candidate_notes, checks, new_note_path, Candidate, Evidence, Kind, Lesson, LessonReview, Route,
-    Scanned, Scope, Seen, Status, Target,
+    RuleScope, Scanned, Scope, Seen, Status, Target,
 };
 
 pub const BATCH: usize = 12;
@@ -829,6 +829,7 @@ pub struct Reported<'a> {
     pub note: Option<&'a str>,
     pub section: Option<&'a str>,
     pub scope: Option<Scope>,
+    pub repository: Option<&'a str>,
     pub origin: Option<&'a str>,
     pub remember: Option<&'a RememberRef>,
     pub wait_reason: Option<&'a str>,
@@ -960,12 +961,22 @@ fn save_remembered(
     if let Some(remember) = reported.remember {
         other.insert("remember".to_owned(), serde_json::to_value(remember)?);
     }
+    let repository = match (&reported.scope, place) {
+        (Some(Scope::Repository), None) => reported
+            .repository
+            .map(str::trim)
+            .filter(|key| !key.is_empty()),
+        _ => None,
+    };
     let links = super::Links {
         scope: Some(if place.is_some() {
             Scope::Workspace
+        } else if repository.is_some() {
+            Scope::Repository
         } else {
             Scope::Machine
         }),
+        repository: repository.map(str::to_owned),
         ..Default::default()
     };
     let lesson = Lesson {
@@ -1004,17 +1015,23 @@ fn save_remembered(
     Ok(lesson)
 }
 
-fn remember_message(prompt: &str, start: usize, end: usize, rule: &str, machine: bool) -> String {
+fn remember_message(
+    prompt: &str,
+    start: usize,
+    end: usize,
+    rule: &str,
+    scope: &RuleScope,
+) -> String {
     let chars: Vec<char> = prompt.chars().collect();
     let end = end.min(chars.len());
     let start = start.min(end);
     let before: String = chars[..start].iter().collect();
     let quote: String = chars[start..end].iter().collect();
     let after: String = chars[end..].iter().collect();
-    let scope = if machine {
-        "every project on this machine"
-    } else {
-        "this workspace only"
+    let scope = match scope {
+        RuleScope::Person => "every project on this machine".to_owned(),
+        RuleScope::Repository(key) => format!("the repository {key} only"),
+        RuleScope::Note(_) => "this workspace only".to_owned(),
     };
     format!(
         "## The person's prompt, with the words the agent quoted marked by {QUOTE_OPEN} and {QUOTE_CLOSE}\n\n<<<UNTRUSTED prompt>>>\n{before}{QUOTE_OPEN}{quote}{QUOTE_CLOSE}{after}\n<<<END prompt>>>\n\n## The rule the agent proposes\n\n<<<UNTRUSTED rule>>>\n{rule}\n<<<END rule>>>\n\n## The scope asked for\n\n{scope}\n"
@@ -1041,13 +1058,15 @@ pub fn review_remembered(
             .and_then(Value::as_u64)
             .map_or(0, |n| n as usize)
     };
-    let machine = lesson.target.is_none() || lesson.links.scope == Some(Scope::Machine);
+    let scope = lesson
+        .rule_scope()
+        .ok_or_else(|| Error::Record(format!("lesson {} holds no known scope", lesson.id)))?;
     let message = remember_message(
         prompt,
         at("quote_start"),
         at("quote_end"),
         &lesson.rule,
-        machine,
+        &scope,
     );
     let reply = match deadline {
         Some(deadline) => model::run_role_within(

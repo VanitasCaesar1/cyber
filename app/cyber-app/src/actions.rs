@@ -416,7 +416,11 @@ impl State {
                     .kept
                     .as_ref()
                     .map_or((None, false), |k| (k.by, k.edited));
-                let machine_rule = kept.note.is_none();
+                let machine_rule = kept.note.is_none()
+                    && kept
+                        .lesson
+                        .rule_scope()
+                        .is_some_and(|scope| scope.is_person());
                 let note = kept
                     .note
                     .as_ref()

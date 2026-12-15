@@ -4,6 +4,7 @@ pub mod detect;
 pub mod draft;
 pub mod groups;
 pub mod memory;
+mod reach;
 pub mod remember;
 pub mod repeats;
 pub mod route;
@@ -28,6 +29,7 @@ use crate::notes::{self, Notes};
 use crate::records::{self, ProposalKind, Verdict};
 use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
+pub use reach::{workspace_of, RuleScope, SessionScope};
 pub(crate) use rules_cache::ask_order;
 pub use rules_cache::{rules_view, RulesView};
 
@@ -276,6 +278,7 @@ pub enum Keeper {
 pub enum Scope {
     Machine,
     Workspace,
+    Repository,
     Unknown(String),
 }
 
@@ -284,6 +287,7 @@ impl Scope {
         match self {
             Scope::Machine => "machine",
             Scope::Workspace => "workspace",
+            Scope::Repository => "repository",
             Scope::Unknown(raw) => raw,
         }
     }
@@ -301,6 +305,7 @@ impl<'de> Deserialize<'de> for Scope {
         Ok(match raw.as_str() {
             "machine" => Scope::Machine,
             "workspace" => Scope::Workspace,
+            "repository" => Scope::Repository,
             _ => Scope::Unknown(raw),
         })
     }
@@ -312,6 +317,10 @@ pub struct Links {
     pub group: Option<Ulid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -405,6 +414,9 @@ impl Lesson {
     }
 
     pub fn save(&self, home: &Path) -> Result<()> {
+        if self.links.scope == Some(Scope::Repository) || self.links.workspace.is_some() {
+            crate::config::ensure_home_format(home)?;
+        }
         let dir = dir(home);
         fs::create_dir_all(&dir).map_err(|e| Error::io_at(&dir, e))?;
         write_atomic(
@@ -747,18 +759,18 @@ fn keep_lesson_by(
 pub struct Rule {
     pub id: Ulid,
     pub text: String,
-    pub machine: bool,
+    pub scope: RuleScope,
     pub sessions: usize,
     pub terms: Vec<String>,
     pub route: Option<Route>,
     pub applied_rule: Option<String>,
 }
 
-pub(crate) fn rule_of(l: &Lesson, machine: bool) -> Rule {
+pub(crate) fn rule_of(l: &Lesson, scope: RuleScope) -> Rule {
     Rule {
         id: l.id,
         text: detect::one_line(&l.rule, 400),
-        machine,
+        scope,
         sessions: l.seen.sessions,
         terms: if l.terms.is_empty() {
             detect::key_terms(&l.rule)
@@ -777,15 +789,19 @@ pub fn waiting_or_kept_rule(home: &Path, id: Ulid) -> Option<Rule> {
         Status::Pending => l.links.source.is_none(),
         _ => false,
     };
-    if !live || l.rule.trim().is_empty() || matches!(l.links.scope, Some(Scope::Unknown(_))) {
+    if !live || l.rule.trim().is_empty() {
         return None;
     }
-    let machine = l.links.scope == Some(Scope::Machine) || l.target.is_none();
-    Some(rule_of(&l, machine))
+    let scope = l.rule_scope()?;
+    Some(rule_of(&l, scope))
 }
 
-pub fn kept_rules(home: &Path, ws: Option<&Workspace>) -> Vec<Rule> {
-    RulesView::build(&list(home).unwrap_or_default()).rules(ws)
+pub fn kept_rules(home: &Path, ws: Option<&Workspace>, session: &SessionScope) -> Vec<Rule> {
+    RulesView::build(&list(home).unwrap_or_default()).rules(ws, session)
+}
+
+pub fn kept_person_rules(home: &Path) -> Vec<Rule> {
+    kept_rules(home, None, &SessionScope::person())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -825,8 +841,20 @@ fn keep_rule_by(
     reviewed: Option<&LessonReview>,
 ) -> Result<KeptRule> {
     let mut lesson = get(&cfg.home, id)?;
-    let machine =
-        lesson.target.is_none() || (lesson.links.scope == Some(Scope::Machine) && !into_note);
+    let repository = lesson.links.scope == Some(Scope::Repository);
+    if repository && lesson.rule_scope().is_none() {
+        return Err(Error::Record(format!(
+            "lesson {id} is a repository rule with no repository"
+        )));
+    }
+    if repository && into_note {
+        return Err(Error::Record(format!(
+            "lesson {id} is a repository rule: it reaches only that repository's sessions and has no note"
+        )));
+    }
+    let machine = repository
+        || lesson.target.is_none()
+        || (lesson.links.scope == Some(Scope::Machine) && !into_note);
     if !machine {
         let ws = ws.ok_or(Error::NoWorkspace)?;
         if into_note {
@@ -856,7 +884,9 @@ fn keep_rule_by(
     }
     let receipt = Ulid::generate();
     lesson.status = Status::Kept;
-    lesson.links.scope = Some(Scope::Machine);
+    if !repository {
+        lesson.links.scope = Some(Scope::Machine);
+    }
     lesson.updated = now;
     lesson.clear_wait();
     lesson.kept = Some(KeptBy {
@@ -874,7 +904,7 @@ fn keep_rule_by(
             None => supersede_record(cfg, old, id, now)?,
         });
     }
-    if crate::fleet::marks::is_primary(&cfg.home) {
+    if !repository && crate::fleet::marks::is_primary(&cfg.home) {
         let _ = crate::fleet::marks::record_undecided(
             &cfg.home,
             &crate::fleet::marks::lesson_key(id),
@@ -1030,7 +1060,11 @@ pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime)
     else {
         return Err(Error::Record(format!("lesson {id} is not kept")));
     };
-    let in_note = lesson.target.is_some() && lesson.links.scope != Some(Scope::Machine);
+    let in_note = lesson.target.is_some()
+        && !matches!(
+            lesson.links.scope,
+            Some(Scope::Machine) | Some(Scope::Repository)
+        );
     let line = if in_note {
         let ws = ws.ok_or(Error::NoWorkspace)?;
         let note = lesson
@@ -1136,8 +1170,12 @@ pub fn was_asked(home: &Path, id: Ulid, now: OffsetDateTime) -> bool {
         .is_some_and(|t| now - t <= time::Duration::hours(ASK_EVERY_HOURS))
 }
 
-pub fn ask(home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
-    RulesView::build(&list(home).ok()?).ask(home, now)
+pub fn ask(
+    home: &Path,
+    now: OffsetDateTime,
+    session: &SessionScope,
+) -> Option<(String, Vec<Ulid>)> {
+    RulesView::build(&list(home).ok()?).ask(home, now, session)
 }
 
 pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
@@ -2239,7 +2277,11 @@ fn may_share(
     origins: &std::collections::HashMap<String, crate::session_meta::Origin>,
     roots: &[PathBuf],
 ) -> bool {
-    if lesson.links.scope == Some(Scope::Machine) || lesson.links.source.is_some() {
+    if matches!(
+        lesson.links.scope,
+        Some(Scope::Machine) | Some(Scope::Repository)
+    ) || lesson.links.source.is_some()
+    {
         return false;
     }
     if !team::from_workspace(lesson, origins, roots) {

@@ -1608,6 +1608,14 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
 }
 
 fn pending_rule(cyber: &Cyber, id: &str, rule: &str, sessions: usize) {
+    pending_rule_in(cyber, id, rule, sessions, false);
+}
+
+fn pending_person_rule(cyber: &Cyber, id: &str, rule: &str, sessions: usize) {
+    pending_rule_in(cyber, id, rule, sessions, true);
+}
+
+fn pending_rule_in(cyber: &Cyber, id: &str, rule: &str, sessions: usize, person: bool) {
     let record = serde_json::json!({
         "protocol": "CYBER_V1",
         "id": id,
@@ -1616,13 +1624,13 @@ fn pending_rule(cyber: &Cyber, id: &str, rule: &str, sessions: usize) {
         "terms": ["k"],
         "title": rule,
         "rule": rule,
-        "target": {"note": "notes/Agent rules.md", "section": null, "new": false},
+        "target": if person { Value::Null } else { serde_json::json!({"note": "notes/Agent rules.md", "section": null, "new": false}) },
         "evidence": [],
         "seen": {"sessions": sessions, "profiles": [], "first": "2026-11-01T00:00:00Z", "last": "2026-11-02T00:00:00Z"},
         "status": "pending",
         "created": "2026-11-01T00:00:00Z",
         "updated": "2026-11-02T00:00:00Z",
-        "scope": "workspace",
+        "scope": if person { "machine" } else { "workspace" },
     });
     let dir = cyber.home.path().join("lessons");
     fs::create_dir_all(&dir).unwrap();
@@ -1646,10 +1654,10 @@ fn the_first_typed_prompt_of_the_day_asks_once_and_an_agent_records_only_that_an
         "01JF0000000000000000000003",
         "01JF0000000000000000000004",
     );
-    pending_rule(&cyber, a, "Run the linter before every commit.", 4);
-    pending_rule(&cyber, b, "Use pnpm, never npm.", 3);
-    pending_rule(&cyber, c, "Write commit messages in the imperative.", 2);
-    pending_rule(&cyber, d, "Keep pull requests under 400 lines.", 1);
+    pending_person_rule(&cyber, a, "Run the linter before every commit.", 4);
+    pending_person_rule(&cyber, b, "Use pnpm, never npm.", 3);
+    pending_person_rule(&cyber, c, "Write commit messages in the imperative.", 2);
+    pending_person_rule(&cyber, d, "Keep pull requests under 400 lines.", 1);
     let start = |id: &str| {
         let input =
             serde_json::json!({"session_id": id, "hook_event_name": "SessionStart"}).to_string();
@@ -1712,12 +1720,12 @@ fn the_first_typed_prompt_of_the_day_asks_once_and_an_agent_records_only_that_an
     .unwrap();
     assert_eq!(record["status"], "kept");
     assert_eq!(record["kept"]["by"], "agent");
-    let note = || fs::read_to_string(cyber.workspace.join("notes/Agent rules.md")).unwrap();
-    assert!(note().contains("Run the linter before every commit."));
+    assert!(record["target"].is_null());
+    assert_eq!(record["scope"], "machine");
     let out = cyber.run_env(&["lessons", "dismiss", b], None, &claude);
     assert!(out.status.success(), "{}", stderr(&out));
 
-    pending_rule(&cyber, "01JF0000000000000000000005", "Never force-push.", 2);
+    pending_person_rule(&cyber, "01JF0000000000000000000005", "Never force-push.", 2);
     let out = cyber.run_env(
         &["lessons", "keep", "01JF0000000000000000000005"],
         None,
@@ -1734,7 +1742,6 @@ fn the_first_typed_prompt_of_the_day_asks_once_and_an_agent_records_only_that_an
 
     let out = cyber.run(&["lessons", "undo", a], None);
     assert!(out.status.success(), "{}", stderr(&out));
-    assert!(!note().contains("Run the linter before every commit."));
     let record: Value = serde_json::from_str(
         &fs::read_to_string(cyber.home.path().join(format!("lessons/{a}.json"))).unwrap(),
     )
