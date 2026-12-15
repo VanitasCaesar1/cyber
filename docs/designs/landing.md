@@ -78,7 +78,7 @@ The page's words, though, are mostly right. Earlier pull requests checked its cl
 | 3 | Every agent | The eight agents Cyber reads, each drawn with its own mark from `brand/agents/`, with when it gets the notes: Claude Code, Codex, Gemini CLI and DeepSeek Harness **at session start**, Cursor **at chat start**, OpenCode **in each request**, and Muse Code and Command Code **history read, no notes yet** (README, Limits). Then the line on `cyber mcp` for any other MCP client. |
 | 4 | Safe to leave running | What keeps a tool that hooks your agents and runs a model at night in check, as three cards: the guard and redaction, a receipt for every change, and everything it touches written down. Each opens with a small scene ([Module scenes](#module-scenes)). The night pass, the Inbox and the start block are the story's, and the agents are row 3's, so they get no card. |
 | 5 | The app | No section of its own: the last card of Install, as wide as the content, since it needs the CLI ([The app card](#the-app-card)). |
-| 6 | How it compares | Led by its one question, as four verdict tiles; then two descriptive rows as a table; then the unmeasured row as one line ([How it compares](#how-it-compares)). |
+| 6 | How it compares | Led by its one question, as four verdict tiles; then two descriptive rows as a table; then the unmeasured row, in the same table ([How it compares](#how-it-compares)). |
 | 7 | Install | The script's three commands as three numbered steps, each with a drawing, then the plugins as three tabs ([Install's steps](#installs-steps)), then the app card. Every command block has a copy button. Under the heading, one link, "More on installing", goes to `docs/install.html`; the rename is the hero's line, not repeated here. |
 | 8 | Questions | Today's eight FAQ answers, renamed, as disclosure rows (`<details name="faq">`). Two are aligned with row 3. "Which agents" says six get the notes, at session start, chat start or in each request. "Is there an app?" stays, though the app card repeats it, because people look for it there. |
 | 9 | Closing band | A full-width band in `bright`: a heading, one line and two buttons, centred ([The closing band](#the-closing-band)). |
@@ -226,7 +226,7 @@ The heading is "Memory that is checked, not just kept." The line under it: "Four
     *   **Basic Memory**, per its README: Not its aim (an empty dot). "It keeps what you and the AI write in Markdown."
     These are today's table cells for that row, unchanged in substance.
 *   **The other rows, as a table:** Who writes it, and Shared between agents, with today's cells; Cyber's column first and raised.
-*   **What nobody measured, as one line:** "Shown to make agents better": "Not measured, for any of them, Cyber included." and that `cyber stats repeats` counts how often you repeat yourself, on your own history.
+*   **What nobody measured, as a row of the table:** "Shown to make agents better": "Not measured yet" for Cyber, with the line that reports on real use come after 1.0 and that `cyber stats repeats` counts your own repeats, and "Not measured" for each of the others. It was first a dashed box under the table; founder, 12 December 2026: beside the table it read as a separate, unfinished part, so it became the table's own row.
 
 ### The footer
 

@@ -531,8 +531,6 @@ h1 .rot .rw { display: inline-block; }
   .mx table:has(tbody td:nth-child(5):hover) :is(tbody td, thead th):nth-child(5) { background: color-mix(in srgb, var(--raised) 60%, var(--card)); color: var(--text); }
   .mx tbody td:hover { background: color-mix(in srgb, var(--bright) 10%, var(--raised)) !important; }
 }
-.unmeasured { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; margin-top: 16px; padding: 16px 18px; border: 1px dashed var(--edge-strong); font-size: 14px; color: var(--muted); }
-.unmeasured .lab { color: var(--faint); }
 
 .pick { display: grid; grid-template-columns: 300px minmax(0, 1fr); border: 1px solid var(--edge); background: var(--card); }
 .pick:not(.tabbed) { grid-template-columns: minmax(0, 1fr); }
@@ -575,7 +573,7 @@ h1 .rot .rw { display: inline-block; }
   .pi .wi.app { width: 26px; height: 26px; }
   .pick-r { min-height: 0; padding: 22px 18px 4px; }
 }
-@media (max-width: 640px) { #compare { --lc: 150px; } .mx th, .mx td { padding: 14px; } .unmeasured { grid-template-columns: minmax(0, 1fr); gap: 6px; } .mods.six { grid-template-columns: minmax(0, 1fr); } .kick > span:nth-child(2) { display: none; } .facts dt { font-size: 34px; } }
+@media (max-width: 640px) { #compare { --lc: 150px; } .mx th, .mx td { padding: 14px; } .mods.six { grid-template-columns: minmax(0, 1fr); } .kick > span:nth-child(2) { display: none; } .facts dt { font-size: 34px; } }
 
 /* ---- Narrower windows ---- */
 @media (max-width: 1100px) {
