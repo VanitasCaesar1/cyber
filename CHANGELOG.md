@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The landing page's bracket cursor shows over the closing band.** It takes the text colour of what is under it, so it no longer vanishes on the "Set it up today." band, which flips the colour scheme, in light or dark mode.
+
 ### Added
 
 - **Welcome's Hooks step says when a session has started with the hooks.** Under the table of agents, once hooks are written, a dashed row waits with "Open a new Claude Code session to see it work." and WAITING (it names the agent hooked, "Claude Code or Codex" for two, and no agent for three or more). Once a session has started with one of them it turns solid and green: "A new session started with your 2 rules." and how long ago, taken from the engine's `hooks_seen` (engine contract 9), never from the file on disk. While the row waits the app asks `onboard status` again about every 5 seconds, a read that writes nothing, and stops when a session is seen or the step is left; nothing waits for it, and the row pulses and slides in only with Reduce Motion off. After **Install hooks** the step now stays on Hooks, as the prototype does, so the row is in view; **Set a schedule** goes on to Nightly, and **Skip hooks** still goes straight there ([design](docs/designs/welcome-rebuild.md)).

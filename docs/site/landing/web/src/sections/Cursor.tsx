@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useSpring } from 'motion/react';
 import { Bk } from '../lib';
 
@@ -10,6 +10,7 @@ const SPRING = { stiffness: 620, damping: 44, mass: 0.5 };
 
 export function Cursor() {
   const [on, setOn] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const x = useSpring(0, SPRING);
   const y = useSpring(0, SPRING);
   const w = useSpring(FREE, SPRING);
@@ -30,6 +31,14 @@ export function Cursor() {
     let shown = false;
     let held: Element | null = null;
     let cx = 0, cy = 0;
+    let under: Element | null = null;
+    const ink = (t: Element | null) => {
+      if (t === under || !box.current) return;
+      under = t;
+      const c = t ? getComputedStyle(t).getPropertyValue('--text').trim() : '';
+      if (c) box.current.style.setProperty('--text', c);
+      else box.current.style.removeProperty('--text');
+    };
     const put = (nx: number, ny: number, nw: number, nh: number) => {
       if (!shown) { x.jump(nx); y.jump(ny); w.jump(nw); h.jump(nh); }
       else { x.set(nx); y.set(ny); w.set(nw); h.set(nh); }
@@ -42,6 +51,7 @@ export function Cursor() {
       put(b.left - PAD, b.top - PAD, b.width + PAD * 2, b.height + PAD * 2);
     };
     const place = (t: Element | null) => {
+      ink(t);
       const hit = t?.closest?.(HIT) ?? null;
       if (hit) {
         const b = hit.getBoundingClientRect();
@@ -75,7 +85,7 @@ export function Cursor() {
   }, [on]);
   if (!on) return null;
   return (
-    <motion.div className="br cur" aria-hidden="true" style={{ x, y, width: w, height: h, opacity: o, scale: s }}>
+    <motion.div ref={box} className="br cur" aria-hidden="true" style={{ x, y, width: w, height: h, opacity: o, scale: s }}>
       <Bk />
     </motion.div>
   );

@@ -209,6 +209,9 @@ html:not(.ready) .top .lk:hover { background: var(--raised); }
 }
 .hero.lit::after { opacity: 0.5; transition-duration: 180ms; }
 .br.cur { position: fixed; left: 0; top: 0; z-index: 200; pointer-events: none; }
+/* The cursor takes the text colour of what is under it (Cursor.tsx), so it
+   stays visible over the closing band, which flips the scheme. */
+.br.cur > .bk { transition: border-color 140ms ease-out; }
 @media print { .hero .field, .hero::after, .br.cur { display: none; } }
 h1 { font: 600 clamp(42px, 7.4vw, 104px)/0.96 var(--sans); letter-spacing: -0.045em; }
 h1 .l1, h1 .l2 { display: block; }
