@@ -109,6 +109,10 @@ pub const CHIP: TextStyle = TextStyle::new(10.0, 500.0).mono().tracking(0.4).lh(
 pub const POSITION: TextStyle = TextStyle::new(10.5, 500.0).mono().tracking(0.63).lh(14.0);
 pub const STEPPER: TextStyle = TextStyle::new(11.0, 400.0).lh(14.0);
 pub const ZONE: TextStyle = TextStyle::new(12.5, 400.0).lh(16.0);
+pub const LIVE_TIME: TextStyle = TextStyle::new(10.0, 500.0).mono().tracking(0.6).lh(12.0);
+pub const LIVE_PX: f32 = 16.0;
+pub const LIVE_PY: f32 = 14.0;
+pub const LIVE_TOP: f32 = 12.0;
 pub const NOTE: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
 
 pub fn caps(words: &str) -> String {

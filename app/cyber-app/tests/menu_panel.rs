@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use cyber_app::activity::Counts;
 use cyber_app::menubar::{Glance, Pick};
 use cyber_app::panel::{self, Gate, Out, Panel};
 use cyber_app::prefs::Appearance;
@@ -12,7 +13,7 @@ type Heard = Arc<Mutex<Vec<Out>>>;
 fn needing() -> Glance {
     let mut o = scenes::overview(|_| {});
     o.draft_need = Some(cyber_app::data::DraftNeed::Draft);
-    Glance::of(Some(&o))
+    Glance::of(Some(&o), Counts::default())
 }
 
 fn runtime(glance: Glance, open: bool) -> (Runtime<Panel>, Heard) {
@@ -77,7 +78,11 @@ fn a_closed_panel_draws_nothing_and_an_open_one_draws_the_card() {
 
 #[test]
 fn the_card_is_as_tall_as_the_overlay_was_sized_for() {
-    for g in [needing(), Glance::of(None), Glance::unreadable()] {
+    for g in [
+        needing(),
+        Glance::of(None, Counts::default()),
+        Glance::unreadable(),
+    ] {
         let expected = [panel::CARD_W, panel::card_height(&g)];
         let (rt, _) = runtime(g, true);
         let [_, _, w, h] = rect(&rt, "panel/card").expect("the card is drawn");
@@ -147,7 +152,7 @@ fn the_unmeasured_count_is_a_dash_and_does_nothing_when_clicked() {
 
 #[test]
 fn before_the_first_read_the_panel_has_the_status_open_and_the_foot_only() {
-    let (rt, _) = runtime(Glance::of(None), true);
+    let (rt, _) = runtime(Glance::of(None, Counts::default()), true);
     assert!(named(&rt, "button", "Open Cyber"));
     assert!(named(&rt, "button", "Quit Cyber"));
     assert!(rect(&rt, "panel/coverage").is_none());

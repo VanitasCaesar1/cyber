@@ -6,6 +6,7 @@ use rune::{
 };
 
 use crate::State;
+use crate::activity::Counts as Week;
 use crate::data::{Headline, Overview, Tone, WINDOW_DAYS};
 use crate::home::Tab;
 use crate::memory::Phase;
@@ -88,7 +89,7 @@ pub struct Counts {
 }
 
 impl Glance {
-    pub fn of(overview: Option<&Overview>) -> Glance {
+    pub fn of(overview: Option<&Overview>, week: Week) -> Glance {
         let Some(o) = overview else {
             return Glance {
                 status: "Cyber is reading".to_owned(),
@@ -108,8 +109,8 @@ impl Glance {
                 || matches!(o.status.headline, Headline::Problem | Headline::NotWorking),
             coverage: o.percent,
             counts: Some(Counts {
-                kept: o.week.kept_by_cyber + o.week.kept_by_you,
-                waiting: o.week.waiting,
+                kept: week.kept_by_you + week.kept_by_agent + week.kept_automatically,
+                waiting: week.waiting,
             }),
             tone: o.status.tone,
             field: Some(Field {
@@ -555,7 +556,12 @@ impl State {
         if failed {
             Glance::unreadable()
         } else {
-            Glance::of(self.overview())
+            Glance::of(
+                self.overview(),
+                self.activity()
+                    .map(crate::activity::week)
+                    .unwrap_or_default(),
+            )
         }
     }
 
@@ -633,7 +639,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{Status, Tone, Week};
+    use crate::data::{Status, Tone};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -744,14 +750,15 @@ mod tests {
             o.health.clear();
             o.draft_need = None;
             o.percent = Some(99);
-            o.week = Week {
-                kept_by_cyber: 2,
-                kept_by_you: 1,
-                dismissed: 4,
-                waiting: 0,
-            };
         });
-        let g = Glance::of(Some(&o));
+        let week = Week {
+            kept_by_you: 1,
+            kept_by_agent: 1,
+            kept_automatically: 1,
+            dismissed: 4,
+            ..Week::default()
+        };
+        let g = Glance::of(Some(&o), week);
         assert_eq!(g.status, "Cyber is working");
         assert_eq!(g.needs, 0);
         assert!(!g.attention);
@@ -776,7 +783,7 @@ mod tests {
     #[test]
     fn the_count_beside_the_icon_is_the_needs_you_lists_length() {
         let o = needing();
-        let g = Glance::of(Some(&o));
+        let g = Glance::of(Some(&o), Week::default());
         assert_eq!(g.needs, o.needs_count());
         assert!(g.needs > 0, "the sample has something waiting");
         assert!(g.attention);
@@ -811,7 +818,7 @@ mod tests {
             o.health.clear();
             o.draft_need = None;
         });
-        let g = Glance::of(Some(&o));
+        let g = Glance::of(Some(&o), Week::default());
         assert_eq!(g.needs, o.needs_count());
         assert!(g.attention);
     }
@@ -819,13 +826,13 @@ mod tests {
     #[test]
     fn no_session_yet_says_so_instead_of_a_percent() {
         let o = overview(|o| o.percent = None);
-        let g = Glance::of(Some(&o));
+        let g = Glance::of(Some(&o), Week::default());
         assert_eq!(g.coverage_words(), "Coverage, 14 days: no session yet");
     }
 
     #[test]
     fn before_the_first_read_it_shows_only_the_status_open_and_the_foot() {
-        let g = Glance::of(None);
+        let g = Glance::of(None, Week::default());
         assert_eq!(g.status, "Cyber is reading");
         assert!(!g.attention);
         assert_eq!(
@@ -854,7 +861,7 @@ mod tests {
     #[test]
     fn every_row_that_acts_has_an_id_that_comes_back_as_its_pick() {
         let o = needing();
-        let g = Glance::of(Some(&o));
+        let g = Glance::of(Some(&o), Week::default());
         let mut picks = Vec::new();
         for item in g.items() {
             let inner = match &item {
@@ -885,7 +892,7 @@ mod tests {
 
     #[test]
     fn settings_and_quit_carry_the_shortcuts_the_app_menu_gives_them() {
-        let g = Glance::of(None);
+        let g = Glance::of(None, Week::default());
         let items = g.items();
         let shown: Vec<_> = items
             .iter()
@@ -906,7 +913,7 @@ mod tests {
     fn the_bar_redraws_only_when_what_it_shows_changed() {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let mut bar = Bar::default();
-        let g = Glance::of(None);
+        let g = Glance::of(None, Week::default());
         bar.sync(&g);
         assert!(seen.borrow().is_empty(), "nothing is shown without an item");
         bar.put(Box::new(Seen(seen.clone())));
@@ -915,7 +922,7 @@ mod tests {
         bar.sync(&g);
         assert_eq!(seen.borrow().len(), 1);
         let o = needing();
-        let next = Glance::of(Some(&o));
+        let next = Glance::of(Some(&o), Week::default());
         bar.sync(&next);
         bar.sync(&next);
         assert_eq!(seen.borrow().len(), 2);

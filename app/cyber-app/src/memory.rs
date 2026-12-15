@@ -261,9 +261,8 @@ pub fn neighbour(entries: &[Entry<'_>], id: &str) -> Option<String> {
 
 pub fn command(row: &RuleRow, phase: Phase) -> String {
     match phase {
-        Phase::InUse => format!("cyber lessons undo {}", row.id),
-        Phase::Waiting => format!("cyber lessons keep {}", row.id),
-        Phase::Retired => format!("cyber lessons restore {}", row.id),
+        Phase::InUse | Phase::Retired => format!("cyber undo {}", row.id),
+        Phase::Waiting => format!("cyber keep {}", row.id),
     }
 }
 
@@ -621,9 +620,9 @@ mod tests {
     #[test]
     fn the_copy_command_is_the_cli_that_does_the_same() {
         let r = row("01JEX", "t", &[], datetime!(2026-12-01 09:00 UTC));
-        assert_eq!(command(&r, Phase::InUse), "cyber lessons undo 01JEX");
-        assert_eq!(command(&r, Phase::Waiting), "cyber lessons keep 01JEX");
-        assert_eq!(command(&r, Phase::Retired), "cyber lessons restore 01JEX");
+        assert_eq!(command(&r, Phase::InUse), "cyber undo 01JEX");
+        assert_eq!(command(&r, Phase::Waiting), "cyber keep 01JEX");
+        assert_eq!(command(&r, Phase::Retired), "cyber undo 01JEX");
     }
 
     #[test]

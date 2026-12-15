@@ -118,7 +118,7 @@ def welcome_frame(png, tree, size, scale):
     elif round(headline["bounds"][1]) != round(panel["bounds"][1]):
         problems.append(f"{png.name}: the words and the evidence start on different lines")
     elif find(foot, "welcome/leave") is None and not png.name.startswith(
-        ("welcome-keep", "welcome-deliver-done", "welcome-done")
+        ("welcome-keep", "welcome-deliver-done", "welcome-deliver-seen", "welcome-done")
     ):
         problems.append(f"{png.name}: no leave button in the footer")
     return problems
@@ -184,6 +184,7 @@ def main():
                 "welcome-keep-done": "Review hooks",
                 "welcome-deliver": "Skip hooks",
                 "welcome-deliver-done": "Set a schedule",
+                "welcome-deliver-seen": "Set a schedule",
                 "welcome-schedule": "Skip nightly",
             }
             leaf = max((k for k in leaves if png.name.startswith(k)), key=len, default=None)
