@@ -180,6 +180,16 @@ fn click(rt: &mut Runtime<State>, key: &str) {
     settle(rt);
 }
 
+fn open_all(rt: &mut Runtime<State>) {
+    let toggles: Vec<String> = keys_with(rt, "activity/day/")
+        .into_iter()
+        .filter(|k| k.ends_with("/toggle"))
+        .collect();
+    for key in toggles {
+        click(rt, &key);
+    }
+}
+
 fn cmd(c: char) -> KeyEvent {
     KeyEvent {
         key: Key::Command(c),
@@ -451,6 +461,7 @@ fn activity_lists_each_category_by_day_with_the_models_undo() {
     let now = OffsetDateTime::now_utc();
     seed(&home, now);
     let mut rt = live(&home, Section::Activity);
+    open_all(&mut rt);
     let a = Activity::read(&home, now);
     let model = a.shown(7);
 
@@ -509,6 +520,7 @@ fn activity_lists_each_category_by_day_with_the_models_undo() {
     );
     click(&mut rt, "activity/more");
     assert_eq!(rt.state.activity_view.days, 21);
+    open_all(&mut rt);
     assert!(has_key(&rt, "activity/row/01JACT00000000000000000012"));
     assert!(!has_key(&rt, "activity/more"));
 }
@@ -539,6 +551,7 @@ fn undoing_a_kept_rule_runs_the_apps_own_undo() {
     let (_tmp, home) = scratch();
     seed(&home, OffsetDateTime::now_utc());
     let mut rt = live(&home, Section::Activity);
+    open_all(&mut rt);
     let id = "01JACT00000000000000000001";
     click(&mut rt, &format!("activity/undo/{id}"));
     let after = lessons::list(&home)
@@ -549,6 +562,7 @@ fn undoing_a_kept_rule_runs_the_apps_own_undo() {
     assert_eq!(after.status, Status::Dismissed);
     rt.state.load_now();
     settle(&mut rt);
+    open_all(&mut rt);
     assert!(
         !has_key(&rt, &format!("activity/undo/{id}")),
         "it is undone now, so it has no undo"
@@ -672,7 +686,8 @@ fn it_draws_at_the_least_window_size_with_the_sidebar_open() {
 
 #[test]
 fn every_change_row_is_a_list_item_with_a_name_and_its_buttons_have_names() {
-    let rt = scene(|s| scenes::activity(s, Filter::All, Who::Anyone));
+    let mut rt = scene(|s| scenes::activity(s, Filter::All, Who::Anyone));
+    open_all(&mut rt);
     let tree = rt.accessibility_json();
     let items: Vec<&Value> = nodes(&tree)
         .into_iter()
@@ -695,4 +710,153 @@ fn every_change_row_is_a_list_item_with_a_name_and_its_buttons_have_names() {
             );
         }
     }
+}
+
+#[test]
+fn under_all_each_day_is_one_collapsed_row_with_its_tally() {
+    let (_tmp, home) = scratch();
+    let now = OffsetDateTime::now_utc();
+    seed(&home, now);
+    let rt = live(&home, Section::Activity);
+    let model = Activity::read(&home, now).shown(7);
+    let by_day = activity::days(&model, Filter::All, Who::Anyone);
+    assert!(by_day.len() >= 2);
+    assert!(keys_with(&rt, "activity/row/").is_empty());
+    assert!(
+        keys_with(&rt, "activity/day/")
+            .iter()
+            .all(|k| k.ends_with("/toggle") || k.ends_with("/title") || !k.contains("/rows"))
+    );
+    for day in &by_day {
+        let key = format!("activity/day/{}/toggle", day.date);
+        assert!(has_key(&rt, &key), "{key}");
+        let name = text_of(&rt, &key).unwrap();
+        assert!(name.contains(&day.summary()), "{name}");
+        assert!(name.ends_with("Show the changes"), "{name}");
+        assert!(!has_key(&rt, &format!("activity/day/{}/rows", day.date)));
+    }
+    let tally: Vec<String> = by_day.iter().map(|d| d.summary()).collect();
+    assert!(tally.iter().any(|t| t.contains("kept 2")), "{tally:?}");
+    assert!(tally.iter().all(|t| !t.contains(" 0")), "{tally:?}");
+    assert!(
+        has_key(&rt, "activity/waiting/01JACT00000000000000000009"),
+        "the waiting block stays"
+    );
+    assert!(has_key(&rt, "activity/more"));
+}
+
+#[test]
+fn pressing_a_day_opens_and_closes_its_changes_and_several_can_be_open() {
+    let (_tmp, home) = scratch();
+    let now = OffsetDateTime::now_utc();
+    seed(&home, now);
+    let mut rt = live(&home, Section::Activity);
+    let model = Activity::read(&home, now).shown(7);
+    let by_day = activity::days(&model, Filter::All, Who::Anyone);
+    let first = &by_day[0];
+    let second = &by_day[1];
+    let toggle = |d: &activity::Day| format!("activity/day/{}/toggle", d.date);
+
+    click(&mut rt, &toggle(first));
+    assert!(says(&rt, "Hide the changes"));
+    assert_eq!(keys_with(&rt, "activity/row/").len(), first.rows.len());
+    for r in &first.rows {
+        assert!(has_key(&rt, &format!("activity/row/{}", r.id)));
+    }
+
+    click(&mut rt, &toggle(second));
+    assert_eq!(
+        keys_with(&rt, "activity/row/").len(),
+        first.rows.len() + second.rows.len()
+    );
+
+    click(&mut rt, &toggle(first));
+    assert_eq!(keys_with(&rt, "activity/row/").len(), second.rows.len());
+    assert!(!has_key(&rt, &format!("activity/day/{}/rows", first.date)));
+
+    rt.state.load_now();
+    settle(&mut rt);
+    assert_eq!(
+        keys_with(&rt, "activity/row/").len(),
+        second.rows.len(),
+        "a reload keeps the open days"
+    );
+}
+
+#[test]
+fn a_day_opens_and_closes_from_the_keyboard() {
+    let (_tmp, home) = scratch();
+    let now = OffsetDateTime::now_utc();
+    seed(&home, now);
+    let mut rt = live(&home, Section::Activity);
+    let model = Activity::read(&home, now).shown(7);
+    let day = activity::days(&model, Filter::All, Who::Anyone)[0].date;
+    let toggle = format!("activity/day/{day}/toggle");
+    let press = |rt: &mut Runtime<State>, key: Key| {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        settle(rt);
+    };
+    for _ in 0..60 {
+        if rt.presented_focus_key() == Some(toggle.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Tab);
+    }
+    assert_eq!(rt.presented_focus_key(), Some(toggle.as_str()));
+    press(&mut rt, Key::Enter);
+    assert!(has_key(&rt, &format!("activity/day/{day}/rows")));
+    press(&mut rt, Key::Text(" ".into()));
+    assert!(!has_key(&rt, &format!("activity/day/{day}/rows")));
+}
+
+#[test]
+fn under_another_filter_the_matching_days_are_open_and_still_close() {
+    let (_tmp, home) = scratch();
+    let now = OffsetDateTime::now_utc();
+    seed(&home, now);
+    let mut rt = live(&home, Section::Activity);
+    let model = Activity::read(&home, now).shown(7);
+    click(&mut rt, "activity/filter/kept");
+    let by_day = activity::days(&model, Filter::Kept, Who::Anyone);
+    assert_eq!(keys_with(&rt, "activity/row/").len(), model.kept.len());
+    let day = by_day[0].date;
+    click(&mut rt, &format!("activity/day/{day}/toggle"));
+    assert!(!has_key(&rt, &format!("activity/day/{day}/rows")));
+    assert_eq!(
+        keys_with(&rt, "activity/row/").len(),
+        model.kept.len() - by_day[0].rows.len()
+    );
+}
+
+#[test]
+fn changing_the_filter_resets_which_days_are_open() {
+    let (_tmp, home) = scratch();
+    let now = OffsetDateTime::now_utc();
+    seed(&home, now);
+    let mut rt = live(&home, Section::Activity);
+    open_all(&mut rt);
+    assert!(!rt.state.activity_view.flipped.is_empty());
+    assert!(!keys_with(&rt, "activity/row/").is_empty());
+    click(&mut rt, "activity/filter/kept");
+    assert!(rt.state.activity_view.flipped.is_empty());
+    click(&mut rt, "activity/filter/all");
+    assert!(keys_with(&rt, "activity/row/").is_empty());
+    assert!(rt.state.activity_view.flipped.is_empty());
+}
+
+#[test]
+fn the_open_scene_shows_one_day_open() {
+    let rt = scene(scenes::activity_open);
+    assert_eq!(
+        keys_with(&rt, "activity/day/")
+            .iter()
+            .filter(|k| k.ends_with("/rows"))
+            .count(),
+        1
+    );
+    assert!(says(&rt, "Hide the changes"));
+    assert!(says(&rt, "Show the changes"));
 }

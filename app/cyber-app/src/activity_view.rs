@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use cyber_core::changes::Waiting;
 use cyber_core::usage::local_offset_at;
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{Curve, Easing, El, ScrollSpec, col, el, row, text};
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
 
@@ -11,15 +11,16 @@ use crate::activity::{self, Activity, Day, Filter, KEEP_DAYS, Kind, MORE_DAYS, R
 use crate::data::Tone;
 use crate::home::copier;
 use crate::memory_view::capsule;
-use crate::tokens::{Tokens, space};
-use crate::ui::button::{Button, Tier, icon_button_of, screen_primary};
+use crate::tokens::{Tokens, motion, space};
+use crate::ui::button::{Button, Tier, icon_button_of, reduced_motion, screen_primary};
 use crate::ui::console;
 use crate::ui::error::{ActionKind, failure_action};
-use crate::ui::icons::Icon;
+use crate::ui::icons::{Icon, icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::ty;
 
 const ROW_GAP: f32 = space::M;
+const DAY_W: f32 = 96.0;
 
 pub fn screen(t: &Tokens, s: &State) -> El {
     state::view(
@@ -154,7 +155,7 @@ fn list(
     sources: Option<usize>,
 ) -> El {
     let v = &s.activity_view;
-    let mut body = col().key("activity/list").w_full().gap(space::L);
+    let mut body = col().key("activity/list").w_full().gap(space::M);
     for day in by_day {
         body = body.child(day_block(t, s, a.today, day));
     }
@@ -217,26 +218,90 @@ fn clock(at: OffsetDateTime) -> String {
 }
 
 fn day_block(t: &Tokens, s: &State, today: Date, day: &Day) -> El {
+    let open = s.activity_view.is_open(day.date);
     let mut out = col()
         .key(format!("activity/day/{}", day.date))
         .w_full()
         .gap(space::SNUG)
-        .child(heading(
-            t,
-            format!("activity/day/{}/title", day.date),
-            day_words(day.date, today),
-        ));
-    let mut list = col()
-        .key(format!("activity/day/{}/rows", day.date))
-        .role("list")
-        .label(format!("Changes, {}", day_words(day.date, today)))
-        .w_full()
-        .gap(space::TIGHT);
-    for r in &day.rows {
-        list = list.child(change_row(t, s, r));
+        .child(day_head(t, today, day, open));
+    if open {
+        let mut list = col()
+            .key(format!("activity/day/{}/rows", day.date))
+            .role("list")
+            .label(format!("Changes, {}", day_words(day.date, today)))
+            .w_full()
+            .gap(space::TIGHT);
+        for r in &day.rows {
+            list = list.child(change_row(t, s, r));
+        }
+        out = out.child(list);
     }
-    out = out.child(list);
     out
+}
+
+fn day_head(t: &Tokens, today: Date, day: &Day, open: bool) -> El {
+    let when = day_words(day.date, today);
+    let summary = day.summary();
+    let turn = if open {
+        std::f32::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    let speed = if reduced_motion() {
+        0.0
+    } else if open {
+        motion::SHEET_IN
+    } else {
+        motion::SHEET_OUT
+    };
+    let date = day.date;
+    let head = row()
+        .key(format!("activity/day/{}/toggle", day.date))
+        .role("button")
+        .label(format!(
+            "{when}. {summary}. {} the changes",
+            if open { "Hide" } else { "Show" }
+        ))
+        .expanded(open)
+        .w_full()
+        .gap(ROW_GAP)
+        .center_y()
+        .px(space::M)
+        .py(space::S)
+        .radius(space::CORNER)
+        .continuous_corners()
+        .border(space::HAIRLINE, t.edge)
+        .child(
+            text(when)
+                .key(format!("activity/day/{}/title", day.date))
+                .font(ty::ROW)
+                .color(t.text)
+                .w(DAY_W)
+                .a11y_hidden(),
+        )
+        .child(
+            text(summary)
+                .font(ty::READING)
+                .color(t.muted)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            icon(Icon::Chevron, t.muted, space::CHEVRON)
+                .w(space::CHEVRON)
+                .h(space::CHEVRON)
+                .rotate(turn)
+                .rotate_motion(Curve::tween(speed, Easing::EASE_OUT))
+                .a11y_hidden(),
+        )
+        .hit()
+        .hover_fill(t.raised)
+        .press_fill(t.edge)
+        .press_on_return()
+        .on_press(move |s: &mut State| s.toggle_day(date));
+    console::quick(console::focusable(head, t))
 }
 
 fn caption(r: &Row) -> String {

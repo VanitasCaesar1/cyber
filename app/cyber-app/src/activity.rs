@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cyber_core::changes::{self, Change, Changes, Health, Waiting};
@@ -278,6 +278,17 @@ impl Kind {
             Kind::Declined => "Declined by the reviewer",
         }
     }
+
+    pub fn tally(self) -> &'static str {
+        match self {
+            Kind::Kept => "kept",
+            Kind::Undone => "undone",
+            Kind::Replaced => "replaced",
+            Kind::Dismissed => "dismissed",
+            Kind::Retired => "retired",
+            Kind::Declined => "declined",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -324,6 +335,27 @@ fn row_of(change: &Change, kind: Kind) -> Row {
 pub struct Day {
     pub date: Date,
     pub rows: Vec<Row>,
+}
+
+impl Day {
+    pub fn summary(&self) -> String {
+        const ORDER: [Kind; 6] = [
+            Kind::Kept,
+            Kind::Undone,
+            Kind::Replaced,
+            Kind::Dismissed,
+            Kind::Retired,
+            Kind::Declined,
+        ];
+        ORDER
+            .iter()
+            .filter_map(|kind| {
+                let n = self.rows.iter().filter(|r| r.kind == *kind).count();
+                (n > 0).then(|| format!("{} {n}", kind.tally()))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
 }
 
 pub fn days(c: &Changes, filter: Filter, who: Who) -> Vec<Day> {
@@ -377,6 +409,19 @@ pub struct View {
     pub filter: Filter,
     pub who: Who,
     pub days: i64,
+    pub flipped: BTreeSet<Date>,
+}
+
+impl View {
+    pub fn is_open(&self, day: Date) -> bool {
+        (self.filter != Filter::All) != self.flipped.contains(&day)
+    }
+
+    pub fn toggle(&mut self, day: Date) {
+        if !self.flipped.remove(&day) {
+            self.flipped.insert(day);
+        }
+    }
 }
 
 impl Default for View {
@@ -385,6 +430,7 @@ impl Default for View {
             filter: Filter::All,
             who: Who::Anyone,
             days: WEEK_DAYS,
+            flipped: BTreeSet::new(),
         }
     }
 }
@@ -401,11 +447,19 @@ impl State {
         self.activity_view.filter = filter;
         self.activity_view.who = who;
         self.activity_view.days = WEEK_DAYS;
+        self.activity_view.flipped.clear();
     }
 
     pub fn choose_filter(&mut self, filter: Filter) {
+        if self.activity_view.filter != filter {
+            self.activity_view.flipped.clear();
+        }
         self.activity_view.filter = filter;
         self.activity_view.who = Who::Anyone;
+    }
+
+    pub fn toggle_day(&mut self, day: Date) {
+        self.activity_view.toggle(day);
     }
 
     pub fn choose_who(&mut self, who: Who) {
@@ -439,7 +493,7 @@ impl State {
 mod tests {
     use super::*;
     use cyber_core::lessons::Lesson;
-    use time::macros::datetime;
+    use time::macros::{date, datetime};
 
     fn lesson(id: u32, status: &str, extra: serde_json::Value) -> Lesson {
         let at = "2026-12-08T10:00:00Z";
@@ -520,5 +574,33 @@ mod tests {
         assert_eq!(agent[0].rows.len(), 1);
         assert_eq!(agent[0].rows[0].by, Some("by an agent, from your answer"));
         assert!(days(&c, Filter::Undone, Who::Anyone).is_empty());
+    }
+
+    #[test]
+    fn a_day_sums_its_changes_by_kind_and_leaves_out_zeros() {
+        let all = vec![
+            kept(1, "person"),
+            kept(2, "agent"),
+            lesson(3, "dismissed", serde_json::json!({})),
+        ];
+        let a = Activity::build(&all, None, now());
+        let every = days(&a.shown(7), Filter::All, Who::Anyone);
+        assert_eq!(every.len(), 1);
+        assert_eq!(every[0].summary(), "kept 2 · dismissed 1");
+    }
+
+    #[test]
+    fn a_day_is_closed_under_all_and_open_under_a_filter_until_pressed() {
+        let day = date!(2026 - 12 - 08);
+        let mut v = View::default();
+        assert!(!v.is_open(day));
+        v.toggle(day);
+        assert!(v.is_open(day));
+        v.toggle(day);
+        assert!(!v.is_open(day));
+        v.filter = Filter::Kept;
+        assert!(v.is_open(day));
+        v.toggle(day);
+        assert!(!v.is_open(day));
     }
 }
