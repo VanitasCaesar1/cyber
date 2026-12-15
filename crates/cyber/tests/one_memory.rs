@@ -922,7 +922,7 @@ fn a_group_across_two_repositories_is_split_into_one_lesson_each() {
 #[test]
 fn a_repository_draft_with_no_repository_in_the_evidence_waits_as_a_person_lesson() {
     let n = Night::new(None, DRAFT_REPOSITORY);
-    let loose = n.root.join("scratch/notes-only");
+    let loose = n.user.join("scratch/notes-only");
     fs::create_dir_all(&loose).unwrap();
     for (k, id) in ["l1", "l2"].iter().enumerate() {
         n.session(id, &loose, 5 - k as i64);
