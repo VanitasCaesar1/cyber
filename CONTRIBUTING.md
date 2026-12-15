@@ -76,6 +76,14 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 
 Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifest, the lock file, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest or a cyber crate in `Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version.
 
+After the tag, the release's `app` job builds Cyber.app for Apple silicon and for Intel. When the repository's secrets are not all there, the release has no plain-named app zips (`Cyber-<version>-aarch64-apple-darwin.zip` and `Cyber-<version>-x86_64-apple-darwin.zip`) and no `cyber.cask.rb`. Then, from a checkout at the tag (`release.sh --no-build` checks the CHANGELOG and the workspace version, so the checkout must be that release's):
+
+1. Download the two app artifacts: `gh run download <run-id> -n dist-app-aarch64-apple-darwin -n dist-app-x86_64-apple-darwin -D <folder>`.
+2. Set `CYBER_SIGN_IDENTITY`, `CYBER_NOTARY_KEY`, `CYBER_NOTARY_KEY_ID` and `CYBER_NOTARY_ISSUER` ([`app/README.md`](app/README.md#notarise-on-your-own-mac)) and run `app/scripts/notarise.sh <zip> <dist-folder>` once per zip, so both plain-named zips and their `.sha256` files land in the dist folder.
+3. Copy the release's CLI tarballs there too, or set `CYBER_DIST_DIR` to the folder that holds them, and run `scripts/release.sh <version> --no-build`. It writes `cyber.cask.rb` only when both plain-named zips are there, and says which is missing otherwise.
+4. Upload the zips, their checksums and `cyber.cask.rb` to the release with `gh release upload`, and copy the cask to the tap's `Casks/cyber.rb`.
+5. Before announcing, install the cask on a Mac account that has never run Cyber, and open the app.
+
 ## Style
 
 - Plain language in docs. Say what the code does, not how clever it is.

@@ -13,11 +13,13 @@
 # beside it, into $CYBER_DIST_DIR, else <repository>/../cyber-dist/<version>.
 # When all four tarballs are there, it fills the Homebrew formula
 # (packaging/homebrew/cyber.rb.in) into the same folder. When the folder also
-# holds Cyber-<version>-aarch64-apple-darwin.zip, the app's zip under its plain
-# name, which app/scripts/notarise.sh and the release's app job give only to a
-# bundle that is signed with a Developer ID, notarised and stapled, it fills the
-# Homebrew cask (packaging/homebrew/cyber.cask.rb.in) as cyber.cask.rb. A zip
-# named -unsigned or -not-notarised gets no cask.
+# holds Cyber-<version>-aarch64-apple-darwin.zip and
+# Cyber-<version>-x86_64-apple-darwin.zip, the app's zips under their plain
+# names, which app/scripts/notarise.sh and the release's app job give only to a
+# bundle that is signed with a Developer ID, notarised and stapled, each with
+# its .sha256, it fills the Homebrew cask (packaging/homebrew/cyber.cask.rb.in)
+# as cyber.cask.rb. With either missing it says which and writes no cask; a zip
+# named -unsigned or -not-notarised is not one of them.
 
 set -eu
 
@@ -169,19 +171,28 @@ if [ "$build" = yes ]; then
   done
 fi
 
-# The Homebrew cask, only for a notarised app zip.
-app_zip=Cyber-$version-aarch64-apple-darwin.zip
-if [ -f "$dist/$app_zip" ] && [ -f "$dist/$app_zip.sha256" ]; then
-  app_hash=$(cut -d ' ' -f 1 "$dist/$app_zip.sha256")
-  [ "$app_hash" = "$(sha256 "$dist/$app_zip" | cut -d ' ' -f 1)" ] || die "$app_zip.sha256 does not match $app_zip"
-  sed -e "s|@VERSION@|$version|g;s|@SHA@|$app_hash|g" "$root/packaging/homebrew/cyber.cask.rb.in" >"$dist/cyber.cask.rb"
+# The Homebrew cask, only when both chips have a notarised app zip.
+arm_zip=Cyber-$version-aarch64-apple-darwin.zip
+intel_zip=Cyber-$version-x86_64-apple-darwin.zip
+missing_zips=
+for z in "$arm_zip" "$intel_zip"; do
+  [ -f "$dist/$z" ] && [ -f "$dist/$z.sha256" ] || missing_zips="$missing_zips $z"
+done
+if [ -z "$missing_zips" ]; then
+  for z in "$arm_zip" "$intel_zip"; do
+    h=$(cut -d ' ' -f 1 "$dist/$z.sha256")
+    [ "$h" = "$(sha256 "$dist/$z" | cut -d ' ' -f 1)" ] || die "$z.sha256 does not match $z"
+  done
+  arm_hash=$(cut -d ' ' -f 1 "$dist/$arm_zip.sha256")
+  intel_hash=$(cut -d ' ' -f 1 "$dist/$intel_zip.sha256")
+  sed -e "s|@VERSION@|$version|g;s|@SHA_ARM@|$arm_hash|g;s|@SHA_INTEL@|$intel_hash|g" "$root/packaging/homebrew/cyber.cask.rb.in" >"$dist/cyber.cask.rb"
   if grep -q '@[A-Z_]*@' "$dist/cyber.cask.rb"; then
     die "a placeholder is left in $dist/cyber.cask.rb"
   fi
   echo "wrote $dist/cyber.cask.rb"
 else
   rm -f "$dist/cyber.cask.rb"
-  echo "cask not written: no notarised $app_zip"
+  echo "cask not written: no notarised zip and checksum yet for$missing_zips"
 fi
 
 # The Homebrew formula, once all four are there.
