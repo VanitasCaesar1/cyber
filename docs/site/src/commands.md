@@ -70,6 +70,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`hooks`](#cyber-hooks) | Install, remove or check Cyber's hooks in every agent |
 | [`guard`](#cyber-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
 | [`mcp`](#cyber-mcp) | Serve Cyber's tools to any MCP client; configure a client |
+| [`app`](#cyber-app) | Install, update, roll back or remove Cyber.app (macOS) |
 
 **Run by Cyber itself.** Hooks and jobs call these. You rarely type them.
 
@@ -823,6 +824,28 @@ cyber mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|cla
 ```
 
 `cyber mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `cyber_context`, `cyber_recall`, `cyber_ask`, `cyber_day` and `cyber_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `cyber_note_correction`, which queues a correction to the Inbox after a fresh-context review, and `cyber_chip` is listed while your chips folder exists (not redacted: it is your own file). `cyber mcp install` prints the client's configuration entry for Cyber, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
+
+## cyber app
+
+```text
+cyber app install   [--version <N.N.N>] [--replace]
+cyber app update    [--version <N.N.N>]
+cyber app rollback
+cyber app status
+cyber app uninstall [--forget]
+```
+
+Installs and updates the desktop app, `/Applications/Cyber.app`, from the project's GitHub release, on macOS only (elsewhere each command prints `cyber app is for macOS: Cyber.app runs only there.` and exits 1). It trusts the app by its signature, not by the checksum beside the zip: `codesign` must verify the bundle and its engine against the Cyber project's Developer ID (team `CAW7D69X8Q`), `spctl` must accept it as notarised, and the app's own `--self-check` and its bundled engine must pass, before anything changes. The release must carry the plain-named zip for your chip, `Cyber-<version>-aarch64-apple-darwin.zip` or `Cyber-<version>-x86_64-apple-darwin.zip`; a release with only `-unsigned` or `-not-notarised` zips is reported as not notarised yet, and nothing is installed. A standard (non-admin) account cannot write to `/Applications`, and the command says so before it downloads anything.
+
+| Command | What it does |
+|---|---|
+| `install` | Installs the latest release, or `--version`, when no app is there. An app cyber did not install (another account's, a hand-installed 1.0.0) is replaced only after a yes, or with `--replace` when there is no terminal; the old one is kept for `rollback`. When this home already installed the app, it behaves as `update`. |
+| `update` | Replaces the app with the latest release, or `--version`. The same version prints `Cyber <v> is already installed.` and changes nothing. A latest release older than the installed one is refused; going to an older `--version` asks first. |
+| `rollback` | Puts the previous app back, once. An owned copy is checked again first; a copy nobody owned is put back after a yes. |
+| `status` | One `label: value` line each for `app`, `owner`, `signature` (`codesign` only, never `spctl`), `previous`, `journal` and `engine on PATH` against the app's engine, by contract number. It reads and repairs nothing, so it also runs under an agent. |
+| `uninstall` | Removes the app this home installed, its previous copy and its record. The `cyber` command on `PATH` stays. `--forget` removes only the record and the previous copy, for an app Homebrew has since taken over. |
+
+`install`, `update`, `rollback` and `uninstall` refuse to run under an agent, and ask a question only when they need a yes: to replace an app, to quit an open app (the app is asked to quit and waited for 10 seconds, never killed) or to go to an older version. Without a terminal they stop and say so. When Homebrew installed the app (`Caskroom/cyber` exists), every command that would change it stops and names `brew upgrade --cask cyber`. The new app is staged in `/Applications/.cyber-staging/` and swapped in with one atomic `renamex_np` call, so there is never a moment with no app; a crash is repaired by the next `cyber app` command from a journal there. The previous copy and the record (`app/record.json`) live in your home. `CYBER_BASE_URL` names a flat folder of release files (`file://` or `http://127.0.0.1`), as it does for `install.sh`, and needs `--version`. [Is it safe?](https://github.com/VanitasCaesar1/cyber/blob/main/docs/is-it-safe.md) lists the programs these commands start. `cyber doctor` has an `app` row.
 
 ## cyber hook
 

@@ -57,7 +57,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
         "Setup and checks",
         &[
             "init", "ingest", "config", "accept", "runners", "doctor", "schedule", "hooks",
-            "guard", "mcp",
+            "guard", "mcp", "app",
         ],
     ),
     (
@@ -207,6 +207,11 @@ enum Command {
     )]
     #[command(subcommand)]
     Onboard(cmd::onboard::Command),
+    #[command(
+        about = "Install, update, roll back or remove Cyber.app, the desktop app (macOS only)"
+    )]
+    #[command(subcommand)]
+    App(cmd::app::Command),
     #[command(about = "Check the setup and the last runs; exits 1 on any problem")]
     Doctor(cmd::doctor::Args),
     #[command(about = "Run the dreaming passes over the window once; exits 2 on failure")]
@@ -305,6 +310,7 @@ fn main() -> ExitCode {
         Command::View(command) => cmd::view::run(command),
         Command::Log(args) => cmd::log::run(args),
         Command::Onboard(command) => cmd::onboard::run(command),
+        Command::App(command) => cmd::app::run(command),
         Command::Doctor(args) => cmd::doctor::run(args),
         Command::Dream(args) => return cmd::dream::run(args),
         Command::Lessons(args) => cmd::lessons::run(args),
