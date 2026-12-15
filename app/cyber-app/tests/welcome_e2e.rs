@@ -655,6 +655,20 @@ fn the_whole_welcome_walk_against_the_real_engine_writes_only_inside_the_scratch
     assert!(rt.find(&entries_key).is_some(), "{}", names(&rt));
 
     press(&mut rt, "welcome/primary");
+    wait_for(
+        &mut rt,
+        "the hooks installed",
+        |st| matches!(&st.welcome, Slot::Open(w) if w.delivered.is_some() && !w.delivering),
+    );
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    assert!(names(&rt).contains("Hooks installed."), "{}", names(&rt));
+    assert!(
+        names(&rt).contains("Open a new Claude Code session to see it work."),
+        "{}",
+        names(&rt)
+    );
+    press(&mut rt, "welcome/primary");
     at(&mut rt, Step::Schedule);
     assert!(s.launchctl().is_empty(), "{}", s.launchctl());
     press(&mut rt, "welcome/primary");

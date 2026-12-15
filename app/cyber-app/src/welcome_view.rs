@@ -1,7 +1,9 @@
 use rune::{
-    Align, AnimExt, Color, Curve, Easing, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row,
-    text, text_input,
+    Align, AnimExt, Color, Curve, Easing, El, LoopSpec, ScrollSpec, TextStyle, Transition, Tx, col,
+    el, row, text, text_input,
 };
+
+use time::OffsetDateTime;
 
 use crate::State;
 use crate::data::{Tone, agent_name};
@@ -3950,8 +3952,89 @@ fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
             None,
             BlockSize::Compact,
         ),
-        PlanState::Ready(_) => col().w_full().child(hooks_table(t, s, w)),
+        PlanState::Ready(_) => col()
+            .w_full()
+            .child(hooks_table(t, s, w))
+            .children(hook_seen_row(t, s, w)),
     }
+}
+
+fn hook_seen_row(t: &Tokens, s: &State, w: &Welcome) -> Option<El> {
+    if !w.hooks_done() {
+        return None;
+    }
+    let reduced = s.home_view.reduce_motion.get();
+    let (words, time, seen) = match onboard::latest_seen(&w.seen) {
+        Some(latest) => (
+            onboard::session_started(latest.rules),
+            onboard::ago(OffsetDateTime::now_utc(), latest.at),
+            true,
+        ),
+        None => (
+            onboard::waiting_for_session(&w.hooked_agents()),
+            "waiting".to_owned(),
+            false,
+        ),
+    };
+    let dot = if seen {
+        look::dot(t, Tone::Ok)
+    } else if reduced {
+        look::dot_off(t)
+    } else {
+        look::dot_off(t).looping(LoopSpec::opacity(
+            f64::from(motion::LIVE.pulse),
+            0.0,
+            motion::LIVE.dim,
+            1.0,
+        ))
+    };
+    let live = row()
+        .key("welcome/hooks/live")
+        .role("group")
+        .label(if seen {
+            format!("{words} {time}")
+        } else {
+            words.clone()
+        })
+        .w_full()
+        .mt(look::LIVE_TOP)
+        .px(look::LIVE_PX)
+        .py(look::LIVE_PY)
+        .gap(space::M)
+        .center_y()
+        .border(space::HAIRLINE, if seen { t.edge } else { t.edge_strong });
+    let live = if seen {
+        live.fill(t.frame)
+    } else {
+        live.border_dash(3.0, 3.0)
+    };
+    let live = live
+        .child(dot)
+        .child(
+            text(words)
+                .font(look::FACT)
+                .color(if seen { t.text } else { t.muted })
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(look::caps(&time))
+                .font(look::LIVE_TIME)
+                .color(t.faint)
+                .nowrap()
+                .a11y_hidden(),
+        );
+    Some(if reduced {
+        live.transition(Transition::none())
+    } else {
+        live.transition(Transition::offset(0.0, motion::LIVE.shift).combined(Transition::opacity()))
+            .transition_motion(
+                tween(motion::LIVE.enter, Easing::ENTER),
+                tween(motion::APPEAR.fade, Easing::EASE_IN),
+            )
+    })
 }
 
 fn command_line(t: &Tokens, key: &str, command: &str) -> El {

@@ -1297,6 +1297,7 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-keep-done", scenes::welcome_keep_done),
             ("welcome-deliver", scenes::welcome_deliver),
             ("welcome-deliver-done", scenes::welcome_deliver_done),
+            ("welcome-deliver-seen", scenes::welcome_deliver_seen),
             ("welcome-schedule", scenes::welcome_schedule),
             ("welcome-schedule-done", scenes::welcome_schedule_done),
             ("welcome-done", scenes::welcome_done),

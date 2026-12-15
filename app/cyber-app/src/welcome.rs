@@ -15,6 +15,8 @@ use crate::ui::error::{AppError, ErrorCode};
 use crate::ui::toast::Toast;
 use crate::welcome_name::{MOST, Typer};
 
+pub const SEEN_EVERY: Duration = Duration::from_secs(5);
+
 pub const CAPSULE: [&str; 7] = [
     "Install", "Agents", "Read", "Draft", "Keep", "Hooks", "Nightly",
 ];
@@ -419,6 +421,10 @@ pub struct Welcome {
     pub entries_open: Vec<bool>,
     pub delivering: bool,
     pub delivered: Option<Delivered>,
+    pub seen: Vec<onboard::Seen>,
+    pub seen_run: Option<u64>,
+    pub seen_every: Duration,
+    seen_asked: Option<Instant>,
     pub night: TextEdit,
     pub night_skipped: bool,
     pub hello_tab: HelloTab,
@@ -498,6 +504,10 @@ impl Welcome {
             entries_open: Vec::new(),
             delivering: false,
             delivered: None,
+            seen: Vec::new(),
+            seen_run: None,
+            seen_every: SEEN_EVERY,
+            seen_asked: None,
             night: TextEdit::new(DEFAULT_NIGHT.to_owned()),
             night_skipped: false,
             hello_tab: HelloTab::default(),
@@ -628,6 +638,46 @@ impl Welcome {
                 .delivered
                 .as_ref()
                 .is_some_and(|d| !d.chosen.is_empty())
+    }
+
+    pub fn hooked_agents(&self) -> Vec<String> {
+        self.delivered
+            .iter()
+            .flat_map(|d| d.agents.iter())
+            .filter(|a| !self.hooks_removed.contains(a))
+            .map(|a| agent_name(a))
+            .collect()
+    }
+
+    pub fn seen_waiting(&self) -> bool {
+        self.hooks_done() && self.seen.is_empty()
+    }
+
+    pub fn seen_due(&self) -> Option<Duration> {
+        if !self.seen_waiting() || self.seen_run.is_some() {
+            return None;
+        }
+        Some(match self.seen_asked {
+            None => Duration::ZERO,
+            Some(at) => self.seen_every.saturating_sub(at.elapsed()),
+        })
+    }
+
+    pub fn seen_label_due(&self) -> Option<Duration> {
+        if !self.hooks_done() {
+            return None;
+        }
+        let latest = onboard::latest_seen(&self.seen)?;
+        Some(onboard::ago_changes_in(
+            time::OffsetDateTime::now_utc(),
+            latest.at,
+        ))
+    }
+
+    fn forget_seen(&mut self) {
+        self.seen.clear();
+        self.seen_run = None;
+        self.seen_asked = None;
     }
 
     pub fn nightly_done(&self) -> bool {
@@ -1017,6 +1067,40 @@ impl State {
         if let Some(w) = self.welcome_mut() {
             w.hello_run = Some(run);
         }
+    }
+
+    fn is_seen_run(&self, run: u64) -> bool {
+        self.welcome_shown()
+            .is_some_and(|w| w.seen_run == Some(run))
+    }
+
+    fn poll_seen(&mut self) {
+        if self.welcome_shown().and_then(Welcome::seen_due) != Some(Duration::ZERO) {
+            return;
+        }
+        let run = self.spawn(Ask::Status);
+        if let Some(w) = self.welcome_mut() {
+            w.seen_run = run;
+            w.seen_asked = Some(Instant::now());
+        }
+    }
+
+    fn seen_line(&mut self, line: &str) -> bool {
+        let Some(seen) = onboard::hooks_seen(line) else {
+            return false;
+        };
+        let Some(w) = self.welcome_mut() else {
+            return false;
+        };
+        let Some(latest) = onboard::latest_seen(&seen) else {
+            return false;
+        };
+        if !w.hooks_done() {
+            return false;
+        }
+        w.announce = Some(onboard::session_started(latest.rules));
+        w.seen = seen;
+        true
     }
 
     fn is_hello_run(&self, run: u64) -> bool {
@@ -1711,6 +1795,7 @@ impl State {
             w.entries_open.clear();
             w.delivered = None;
             w.delivering = false;
+            w.forget_seen();
         }
         if self.spawn(Ask::Plan).is_none() {
             self.plan_failed("Cyber isn't installed where the app looks.".to_owned());
@@ -2187,6 +2272,7 @@ impl State {
                 if all {
                     w.delivered = None;
                     w.hooks_removed.clear();
+                    w.forget_seen();
                     self.begin_deliver();
                 }
             }
@@ -2348,6 +2434,7 @@ impl State {
 
     pub fn tick_welcome(&mut self, tx: &mut Tx) -> (bool, bool) {
         let mut changed = self.land_welcome();
+        self.poll_seen();
         let mut animated = false;
         let reduced = self.reduced();
         let key = self.window_key;
@@ -2391,6 +2478,8 @@ impl State {
         let mut waits = Vec::new();
         waits.extend(w.motion_wait());
         waits.extend(w.name_wait(reduced, self.window_key));
+        waits.extend(w.seen_due());
+        waits.extend(w.seen_label_due());
         if let Probe::Pending(since) = w.detect {
             let skeleton = Duration::from_secs_f32(motion::SKELETON_AFTER);
             if since.elapsed() < skeleton {
@@ -2469,6 +2558,13 @@ impl State {
                     return true;
                 }
                 false
+            }
+            (Ask::Status, Item::Line(line)) if self.is_seen_run(m.run) => self.seen_line(&line),
+            (Ask::Status, Item::Ended { .. }) if self.is_seen_run(m.run) => {
+                if let Some(w) = self.welcome_mut() {
+                    w.seen_run = None;
+                }
+                true
             }
             (Ask::Status, Item::Line(line)) => {
                 let status = Status::parse(&line);
@@ -2816,6 +2912,7 @@ impl State {
         if let Some(d) = onboard::delivered(line) {
             if let Some(w) = self.welcome_mut() {
                 w.delivered = Some(d);
+                w.forget_seen();
             }
             return true;
         }
@@ -2836,8 +2933,11 @@ impl State {
             self.toast(run_error(Ask::Deliver, code, details));
             return true;
         }
-        let removals = w.delivered.as_ref().is_some_and(|d| !d.removed.is_empty());
-        if removals {
+        let stays = w
+            .delivered
+            .as_ref()
+            .is_some_and(|d| !d.removed.is_empty() || !d.chosen.is_empty());
+        if stays {
             w.appeared = true;
         } else {
             self.move_to(Step::Schedule, false, reduced);

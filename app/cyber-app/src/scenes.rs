@@ -1217,6 +1217,18 @@ pub fn welcome_deliver_done(s: &mut State) {
     open_welcome(s, w);
 }
 
+pub fn welcome_deliver_seen(s: &mut State) {
+    welcome_deliver_done(s);
+    if let crate::welcome::Slot::Open(w) = &mut s.welcome {
+        w.seen = vec![crate::onboard::Seen {
+            agent: "claude-code".to_owned(),
+            profile: Some("default".to_owned()),
+            at: time::OffsetDateTime::now_utc(),
+            rules: 2,
+        }];
+    }
+}
+
 pub fn welcome_schedule_done(s: &mut State) {
     let mut w = welcome_at(crate::welcome::Step::Schedule);
     w.scheduled = Some("03:30".to_owned());
