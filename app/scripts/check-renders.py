@@ -213,7 +213,7 @@ def main():
             needs = ('"Search"',)
         elif png.name.startswith("memory-narrow-sheet"):
             needs = ('"Done"',)
-        elif png.name.startswith("memory-narrow"):
+        elif png.name.startswith(("memory-narrow", "activity-narrow")):
             needs = ('"Sections"', '"Search"')
         elif png.name.startswith("home-checks"):
             needs = ('"Run checks"',)

@@ -90,7 +90,11 @@ fn the_window_builds_in_both_appearances_with_the_sidebar_and_the_toolbar() {
             .iter()
             .filter_map(|c| c["name"].as_str())
             .collect();
-        assert_eq!(tabs, ["Home", "Memory", "Chips", "Settings"], "dark={dark}");
+        assert_eq!(
+            tabs,
+            ["Home", "Memory", "Chips", "Activity", "Settings"],
+            "dark={dark}"
+        );
         assert!(
             named(&tree, "tab", "Home").is_some_and(selected),
             "the current section's row is selected, dark={dark}"
@@ -168,9 +172,12 @@ fn the_sections_are_one_stop_and_up_and_down_move_between_them() {
     assert_eq!(rt.state.section, Section::Loadout, "Return opens it");
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Text(" ".to_owned()));
-    assert_eq!(rt.state.section, Section::Settings, "Space does too");
+    assert_eq!(rt.state.section, Section::Activity, "Space does too");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Text(" ".to_owned()));
+    assert_eq!(rt.state.section, Section::Settings);
     press(&mut rt, Key::Up);
-    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/chips"));
+    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/activity"));
     press(&mut rt, Key::Tab);
     assert!(
         !rt.presented_focus_key()

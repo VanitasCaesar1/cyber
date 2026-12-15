@@ -17,6 +17,7 @@ use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
 use time::{Date, Duration, OffsetDateTime};
 
+use crate::activity::Activity;
 use crate::loadout::LoadoutData;
 use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
@@ -346,6 +347,7 @@ pub struct HomeData {
     pub overview: Result<Overview, AppError>,
     pub settings: Result<SettingsData, AppError>,
     pub loadout: Result<LoadoutData, AppError>,
+    pub activity: Activity,
 }
 
 impl HomeData {
@@ -354,6 +356,7 @@ impl HomeData {
             overview: Ok(overview),
             settings: Ok(SettingsData::default()),
             loadout: Ok(LoadoutData::default()),
+            activity: Activity::empty(OffsetDateTime::now_utc()),
         }
     }
 
@@ -721,10 +724,12 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         model_missing: first_run.1,
     }
     .build();
+    let activity = Activity::build(&lessons, cyber_core::changes::read_health(home), now);
     Ok(HomeData {
         overview: Ok(overview),
         settings: Ok(settings),
         loadout: Ok(crate::loadout::load(home)),
+        activity,
     })
 }
 

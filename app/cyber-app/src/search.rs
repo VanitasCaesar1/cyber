@@ -37,6 +37,7 @@ pub enum Place {
     Home,
     Memory,
     Loadout,
+    Activity,
     Settings,
     Pane(Pane),
     NewChip,
@@ -46,7 +47,13 @@ pub enum Place {
 
 impl Place {
     pub fn all() -> Vec<Place> {
-        let mut out = vec![Place::Home, Place::Memory, Place::Loadout, Place::Settings];
+        let mut out = vec![
+            Place::Home,
+            Place::Memory,
+            Place::Loadout,
+            Place::Activity,
+            Place::Settings,
+        ];
         out.extend(Pane::ALL.into_iter().map(Place::Pane));
         out.extend([Place::NewChip, Place::ReadAgain, Place::ToggleSidebar]);
         out
@@ -57,6 +64,7 @@ impl Place {
             Place::Home => "Home",
             Place::Memory => "Memory",
             Place::Loadout => "Chips",
+            Place::Activity => "Activity",
             Place::Settings => "Settings",
             Place::Pane(p) => p.label(),
             Place::NewChip => "New chip",
@@ -67,7 +75,9 @@ impl Place {
 
     pub fn within(self) -> &'static str {
         match self {
-            Place::Home | Place::Memory | Place::Loadout | Place::Settings => "Page",
+            Place::Home | Place::Memory | Place::Loadout | Place::Activity | Place::Settings => {
+                "Page"
+            }
             Place::Pane(_) => "Settings",
             Place::NewChip => "Chips",
             Place::ReadAgain | Place::ToggleSidebar => "View",
@@ -79,6 +89,7 @@ impl Place {
             Place::Home => Icon::Home,
             Place::Memory => Icon::Memory,
             Place::Loadout => Icon::Loadout,
+            Place::Activity => Icon::Activity,
             Place::Settings => Icon::Settings,
             Place::Pane(p) => p.icon(),
             Place::NewChip => Icon::Plus,
@@ -92,6 +103,7 @@ impl Place {
             Place::Home => Some("⌘1"),
             Place::Memory => Some("⌘2"),
             Place::Loadout => Some("⌘3"),
+            Place::Activity => Some("⌘5"),
             Place::Settings => Some("⌘,"),
             Place::Pane(_) => None,
             Place::NewChip => Some("⌘N"),

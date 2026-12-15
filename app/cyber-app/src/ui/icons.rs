@@ -19,6 +19,7 @@ pub enum Icon {
     Chevron,
     Home,
     Loadout,
+    Activity,
     Settings,
     Sidebar,
     General,
@@ -38,7 +39,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 27] = [
+    pub const ALL: [Icon; 28] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -50,6 +51,7 @@ impl Icon {
         Icon::Chevron,
         Icon::Home,
         Icon::Loadout,
+        Icon::Activity,
         Icon::Settings,
         Icon::Sidebar,
         Icon::General,
@@ -81,6 +83,7 @@ impl Icon {
             Icon::Chevron => "Chevron",
             Icon::Home => "Home",
             Icon::Loadout => "Chips",
+            Icon::Activity => "Activity",
             Icon::Settings => "Settings",
             Icon::Sidebar => "Sidebar",
             Icon::General => "General",
@@ -113,6 +116,7 @@ impl Icon {
             Icon::Chevron => &CHEVRON,
             Icon::Home => &HOME,
             Icon::Loadout => &LOADOUT,
+            Icon::Activity => &SCHEDULE,
             Icon::Settings => &SETTINGS,
             Icon::Sidebar => &SIDEBAR,
             Icon::General => &GENERAL,
@@ -225,7 +229,7 @@ mod tests {
 
     #[test]
     fn every_icon_has_a_distinct_name() {
-        assert_eq!(Icon::ALL.len(), 27);
+        assert_eq!(Icon::ALL.len(), 28);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();

@@ -1,4 +1,6 @@
 pub mod actions;
+pub mod activity;
+pub mod activity_view;
 pub mod data;
 pub mod fleet_edit;
 pub mod home;
@@ -169,6 +171,8 @@ pub struct State {
     pub reread: bool,
     pub asked_read: bool,
     pub home_view: home::HomeView,
+    pub home_seen: bool,
+    pub activity_view: activity::View,
     pub memory: memory::View,
     pub memory_w: Cell<f32>,
     pub parts: bool,
@@ -246,6 +250,8 @@ impl Default for State {
             reread: false,
             asked_read: false,
             home_view: home::HomeView::default(),
+            home_seen: false,
+            activity_view: activity::View::default(),
             memory: memory::View::default(),
             memory_w: Cell::new(0.0),
             parts: false,
@@ -505,6 +511,7 @@ impl State {
             search::Place::Home => self.go(Section::Home),
             search::Place::Memory => self.go(Section::Memory),
             search::Place::Loadout => self.go(Section::Loadout),
+            search::Place::Activity => self.go(Section::Activity),
             search::Place::Settings => self.go(Section::Settings),
             search::Place::Pane(pane) => {
                 self.go(Section::Settings);
@@ -592,6 +599,7 @@ impl State {
             ('2', Section::Memory),
             ('3', Section::Loadout),
             ('4', Section::Settings),
+            ('5', Section::Activity),
             (',', Section::Settings),
         ]
         .into_iter()
@@ -718,6 +726,7 @@ impl State {
         }
         changed |= self.search_skeleton(tx);
         changed |= self.land_read_answer();
+        changed |= self.see_home();
         changed |= self.toasts.tick(now);
         let (welcome_changed, welcome_animates) = self.tick_welcome(tx);
         changed |= welcome_changed;
@@ -1120,6 +1129,37 @@ pub fn spec() -> AppSpec<State> {
                 s.acts.sheet = Some(actions::Sheet::Memory {
                     trigger: "memory/row/01SAMPLEMEMORY0000000001".to_owned(),
                 });
+            }),
+            ("activity", |s| {
+                scenes::activity(s, activity::Filter::All, activity::Who::Anyone)
+            }),
+            ("activity-kept", |s| {
+                scenes::activity(s, activity::Filter::Kept, activity::Who::Anyone)
+            }),
+            ("activity-kept-by-agent", |s| {
+                scenes::activity(s, activity::Filter::Kept, activity::Who::Agent)
+            }),
+            ("activity-waiting", |s| {
+                scenes::activity(s, activity::Filter::Waiting, activity::Who::Anyone)
+            }),
+            ("activity-health", scenes::activity_health),
+            ("activity-quiet", scenes::activity_quiet),
+            ("activity-no-match", |s| {
+                scenes::activity_none(s, activity::Filter::Dismissed)
+            }),
+            ("activity-empty", scenes::activity_empty),
+            ("activity-loading", |s| {
+                s.section = Section::Activity;
+                s.paused = true;
+                s.skeleton = true;
+                s.data = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
+            }),
+            ("activity-error", |s| failed_scene(s, Section::Activity)),
+            ("activity-narrow", |s| {
+                scenes::activity(s, activity::Filter::All, activity::Who::Anyone);
+                s.sidebar_peek = true;
             }),
             ("loadout", |s| {
                 s.section = Section::Loadout;

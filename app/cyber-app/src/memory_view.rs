@@ -257,7 +257,7 @@ fn filters_tile(t: &Tokens, s: &State, o: &Overview) -> El {
         )
 }
 
-fn capsule(
+pub fn capsule(
     t: &Tokens,
     key: String,
     label: &str,

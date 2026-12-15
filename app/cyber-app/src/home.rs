@@ -10,8 +10,8 @@ use rune::{
 use rune_kit::Skeleton;
 
 use crate::State;
+use crate::activity::{Counts, Filter, Who};
 use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
-use crate::memory::Phase as Standing;
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, motion, space};
 use crate::ui::button::{Button, Dismiss, Tier};
@@ -1840,7 +1840,11 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     );
     let cards = match chosen {
         Tab::NeedsYou => needs_cards(t, d),
-        Tab::ThisWeek => week_cards(t, d),
+        Tab::ThisWeek => week_cards(
+            t,
+            d,
+            s.activity().map(crate::activity::week).unwrap_or_default(),
+        ),
         Tab::StartBlock => start_block_cards(t, d),
         Tab::Hooks => match s.home_data().and_then(|h| h.settings()) {
             Some(st) => hooks_cards(t, &st.agents),
@@ -1980,9 +1984,8 @@ fn waiting_block(t: &Tokens, key: &str, headline: &str) -> El {
     strip_block(t, key, crate::ui::state::EmptyKind::Waiting, headline, None)
 }
 
-fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
-    let w = d.week;
-    if w.kept_by_cyber + w.kept_by_you + w.dismissed + w.waiting == 0 {
+fn week_cards(t: &Tokens, d: &Overview, counts: Counts) -> Vec<El> {
+    if counts.total() == 0 {
         let headline = if d.status.headline == crate::data::Headline::Empty {
             "Numbers appear after the first nightly run"
         } else {
@@ -1990,15 +1993,15 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
         };
         return vec![waiting_block(t, "home/week", headline)];
     }
-    let count = |key: &str, name: &str, n: usize, phase: Standing| {
+    let count = |key: &str, name: &str, n: usize, filter: Filter, who: Who| {
         console::quick(card(t, key.to_owned(), COUNT_W))
-            .label(format!("{name}: {n}. Opens Memory"))
+            .label(format!("{name}: {n}. Opens Activity"))
             .focusable(true)
             .hit()
             .hover_fill(t.raised)
             .press_fill(t.edge)
             .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
-            .on_press(move |s: &mut State| s.open_memory(Some(phase)))
+            .on_press(move |s: &mut State| s.open_activity(filter, who))
             .child(label(t, name).a11y_hidden())
             .child(el().grow(1.0))
             .child(
@@ -2010,24 +2013,54 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     };
     vec![
         count(
-            "week/kept-by-cyber",
-            "Kept by Cyber",
-            w.kept_by_cyber,
-            Standing::InUse,
-        ),
-        count(
             "week/kept-by-you",
             "Kept by you",
-            w.kept_by_you,
-            Standing::InUse,
+            counts.kept_by_you,
+            Filter::Kept,
+            Who::You,
+        ),
+        count(
+            "week/kept-by-agent",
+            "Kept by an agent",
+            counts.kept_by_agent,
+            Filter::Kept,
+            Who::Agent,
+        ),
+        count(
+            "week/kept-automatically",
+            "Kept automatically",
+            counts.kept_automatically,
+            Filter::Kept,
+            Who::Auto,
+        ),
+        count(
+            "week/undone",
+            "Undone",
+            counts.undone,
+            Filter::Undone,
+            Who::Anyone,
         ),
         count(
             "week/dismissed",
             "Dismissed",
-            w.dismissed,
-            Standing::Retired,
+            counts.dismissed,
+            Filter::Dismissed,
+            Who::Anyone,
         ),
-        count("week/waiting", "Waiting", w.waiting, Standing::Waiting),
+        count(
+            "week/retired",
+            "Retired",
+            counts.retired,
+            Filter::Retired,
+            Who::Anyone,
+        ),
+        count(
+            "week/waiting",
+            "Waiting",
+            counts.waiting,
+            Filter::Waiting,
+            Who::Anyone,
+        ),
         card(t, "week/repeats", REPEATS_W)
             .role("group")
             .label("Repeats avoided: not measured yet")
