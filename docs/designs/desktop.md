@@ -311,6 +311,7 @@ What needs the person doesn't change the sentence: it shows in Needs you and on 
 *   **The lead tile's coverage field** shows exactly `cyber doctor --coverage`'s report for 14 days: one column per day, one dot per eligible session, at most 15 a column (a busier day shows its count above the column). A red ring is a miss; a ringed lime node above a column is a day cyber kept a rule; the cross marks today. Agents outside Goal 1's target (Cursor, Muse, Command Code) are not dots; they are listed under the field as "not measured". When a miss has a fix, the fix is the tile's button.
 *   **Repository cards** sit in the lead tile, one per repository with a session in the 14 days, most recent first, scrolling sideways. Each shows the repository rules in use (person rules not counted), sessions in the 14 days, sessions today, and the agents seen (Cl Claude Code, Cx Codex, Ge Gemini CLI, Cu Cursor, Oc OpenCode, Ds dsh). **Open repository** opens Memory filtered to it. With no repository, there are no cards.
 *   **Start block** shows the largest start block delivered in the 14 days, from the hook log, against `budget_bytes`. **Details** opens a sheet with that block's text and its parts' sizes.
+*   **Workspaces** ([one-memory.md](one-memory.md#the-app)) is a fifth tab of the strip, shown only when the home lists none or more than one workspace, so a home with one looks as it did. A card per workspace holds its name (its folder's name, with the parent's added when two folders share one), its path, and either how many note rules in it are in use or "Folder not found" when its folder isn't there. With none, the tab says "No workspace is set up yet" and that rules work without one.
 *   **Needs you** lists what only the person can do. When it is empty, the tile says "Nothing needs you".
 
     | Item | Shown when | Button | Clears when |
@@ -377,7 +378,7 @@ Three tiles: filters, the list, the selected item.
 
 *   **Filters.** One choice per facet; facets combine. Counts are for the current choice in the other facets.
     *   **Kind:** All (rules, facts, decisions and open work), each kind, and **Proposals** (agent-file proposals, merges and contradictions), which All doesn't include.
-    *   **Scope:** Person, and each repository or workspace.
+    *   **Scope:** Everywhere (person rules), and each workspace and repository. Each rule carries the same words as a pill under its title and in its row: `Everywhere`, the repository, or the workspace's name; the detail tile's **Reaches** row spells it out ("Sessions in github.com/acme/api", "Sessions served by acme") for every rule but a person rule. A note rule whose workspace isn't listed any more says "Workspace not found" and reaches no session ([one-memory.md](one-memory.md#rules-asks-and-guard-rules-by-scope)).
     *   **State:** In use, Stale, Waiting, Retired. Superseded items are Retired with that reason. The default is In use and Waiting; Retired shows only when chosen. Unverifiable is a mark on an In use item, not a state.
 *   **Search** (`⌘F`) filters this list in place. `⌘K` searches everything ([Search](#search)).
 *   **The list** sorts by last change (default), kind or sessions confirming. A lime dot marks items whose evidence includes a turn the person typed: rules and decisions.
@@ -517,6 +518,7 @@ The last section. A tile with the section list sits on the left; the chosen sect
 | | **Back up now**, **Check**, **New recovery key…**, **Change destination…** | Buttons; the last two take the confirmation sheet | `cyber backup`, `cyber check`, `cyber backup rekey`, `cyber backup setup` |
 | **Session start and skills** | Its own page, below | Read only, except the Chips section's write path and the skill switch, each behind the confirmation sheet | [Below](#session-start-and-skills) |
 | **Advanced** | `$CYBER_HOME`'s path, size and free space; the path to `config.toml` | Read only | `cyber doctor` |
+| | Workspaces: each one's name and path, and "Folder not found" for a folder that isn't there | Read only; to remove one, delete its entry from `config.toml` by hand | The `workspace` key and `[[workspaces]]` in `config.toml` ([one-memory.md](one-memory.md#config)) |
 | | **Open in editor** | Button | Opens `config.toml` in the default text editor |
 | | **Copy diagnostics** | Button | `cyber doctor --json`, with paths under the home folder written as `~` and never a key |
 

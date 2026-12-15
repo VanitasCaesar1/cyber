@@ -3,7 +3,7 @@ use rune::TextEdit;
 use time::OffsetDateTime;
 
 use crate::State;
-use crate::data::{Overview, Retirement, RuleRow, Rules, repository_label};
+use crate::data::{Overview, Reach, Retirement, RuleRow, Rules, repository_label};
 
 pub const RETIRED_SHOWN: usize = 200;
 
@@ -52,6 +52,7 @@ pub enum Sort {
 pub enum Place {
     Person,
     Repository(String),
+    Workspace(String),
 }
 
 impl Place {
@@ -59,6 +60,7 @@ impl Place {
         match self {
             Place::Person => "person".to_owned(),
             Place::Repository(k) => format!("repository/{k}"),
+            Place::Workspace(n) => format!("workspace/{n}"),
         }
     }
 }
@@ -116,8 +118,12 @@ pub fn is_empty(rules: &Rules) -> bool {
 pub fn in_place(row: &RuleRow, place: &Option<Place>) -> bool {
     match place {
         None => true,
-        Some(Place::Person) => row.places.is_empty(),
-        Some(Place::Repository(key)) => row.places.iter().any(|p| p == key),
+        Some(Place::Person) => row.reach == Reach::Everywhere,
+        Some(Place::Repository(key)) => {
+            matches!(&row.reach, Reach::Repository(k) if k == key)
+                || row.places.iter().any(|p| p == key)
+        }
+        Some(Place::Workspace(name)) => matches!(&row.reach, Reach::Workspace(n) if n == name),
     }
 }
 
@@ -200,26 +206,47 @@ pub struct PlaceCount {
 pub fn places(o: &Overview, phase: Option<Phase>) -> Vec<PlaceCount> {
     let mut person = 0;
     let mut keys: Vec<(String, usize)> = Vec::new();
+    let mut workspaces: Vec<(String, usize)> = Vec::new();
+    let bump = |list: &mut Vec<(String, usize)>, key: &str| match list
+        .iter_mut()
+        .find(|(k, _)| k == key)
+    {
+        Some((_, n)) => *n += 1,
+        None => list.push((key.to_owned(), 1)),
+    };
     for e in every(&o.rules).into_iter().filter(|e| e.phase.shown(phase)) {
-        if e.row.places.is_empty() {
-            person += 1;
+        let row = e.row;
+        match &row.reach {
+            Reach::Everywhere => person += 1,
+            Reach::Workspace(name) => bump(&mut workspaces, name),
+            _ => {}
         }
-        for p in &e.row.places {
-            match keys.iter_mut().find(|(k, _)| k == p) {
-                Some((_, n)) => *n += 1,
-                None => keys.push((p.clone(), 1)),
-            }
+        if let Reach::Repository(key) = &row.reach
+            && !row.places.contains(key)
+        {
+            bump(&mut keys, key);
+        }
+        for p in &row.places {
+            bump(&mut keys, p);
         }
     }
-    keys.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let by_count =
+        |a: &(String, usize), b: &(String, usize)| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0));
+    keys.sort_by(by_count);
+    workspaces.sort_by(by_count);
     let mut out = Vec::new();
     if person > 0 {
         out.push(PlaceCount {
             place: Place::Person,
-            label: "Person".to_owned(),
+            label: "Everywhere".to_owned(),
             count: person,
         });
     }
+    out.extend(workspaces.into_iter().map(|(name, count)| PlaceCount {
+        label: name.clone(),
+        place: Place::Workspace(name),
+        count,
+    }));
     out.extend(keys.into_iter().map(|(key, count)| PlaceCount {
         label: place_label(o, &key),
         place: Place::Repository(key),
@@ -236,10 +263,22 @@ pub fn place_label(o: &Overview, key: &str) -> String {
 }
 
 pub fn place_words(o: &Overview, row: &RuleRow) -> String {
-    match row.places.as_slice() {
-        [] => "Person".to_owned(),
-        [one] => place_label(o, one),
-        [first, rest @ ..] => format!("{} and {} more", place_label(o, first), rest.len()),
+    match &row.reach {
+        Reach::Everywhere => "Everywhere".to_owned(),
+        Reach::Repository(key) => place_label(o, key),
+        Reach::Workspace(name) => name.clone(),
+        Reach::NoWorkspace => "Workspace not found".to_owned(),
+        Reach::Unknown => "Reaches no session".to_owned(),
+    }
+}
+
+pub fn reach_words(row: &RuleRow) -> Option<String> {
+    match &row.reach {
+        Reach::Everywhere => None,
+        Reach::Repository(key) => Some(format!("Sessions in {key}")),
+        Reach::Workspace(name) => Some(format!("Sessions served by {name}")),
+        Reach::NoWorkspace => Some("No session until its workspace is listed again".to_owned()),
+        Reach::Unknown => Some("No session, this version of Cyber can't read its scope".to_owned()),
     }
 }
 
@@ -460,6 +499,8 @@ mod tests {
             origin: String::new(),
             places: places.iter().map(|p| (*p).to_owned()).collect(),
             note: None,
+            note_root: None,
+            reach: Reach::Everywhere,
             why: None,
             created: at,
             kept_at: None,
@@ -479,8 +520,10 @@ mod tests {
         let day = |d: u8| datetime!(2026-12-01 09:00 UTC) + time::Duration::days(i64::from(d));
         let mut kept_old = row("a", "Run migrations first", &["acme/api"], day(1));
         kept_old.kept_at = Some(day(1));
+        kept_old.reach = Reach::Repository("acme/api".to_owned());
         let mut kept_new = row("b", "Use pnpm here", &["acme/web"], day(5));
         kept_new.kept_at = Some(day(5));
+        kept_new.reach = Reach::Workspace("notes".to_owned());
         kept_new.sessions = 4;
         let waiting = row("c", "Never push to main", &[], day(3));
         let mut gone = row("d", "Old way", &["acme/api"], day(2));
@@ -509,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_with_no_place_is_the_persons_and_places_filter_the_list() {
+    fn a_person_rule_reaches_everywhere_and_the_scope_filter_follows_each_rules_reach() {
         let r = rules();
         let v = View {
             place: Some(Place::Person),
@@ -521,6 +564,29 @@ mod tests {
             ..View::default()
         };
         assert_eq!(ids(&visible(&r, &v)), ["a"]);
+        let v = View {
+            place: Some(Place::Workspace("notes".to_owned())),
+            ..View::default()
+        };
+        assert_eq!(ids(&visible(&r, &v)), ["b"]);
+    }
+
+    #[test]
+    fn a_rule_is_labelled_with_its_reach() {
+        let r = rules();
+        let o = crate::scenes::overview(|_| {});
+        let words: Vec<String> = [&r.kept[1], &r.kept[0], &r.waiting[0]]
+            .into_iter()
+            .map(|row| place_words(&o, row))
+            .collect();
+        assert_eq!(words, ["api", "notes", "Everywhere"]);
+        assert_eq!(reach_words(&r.kept[1]).unwrap(), "Sessions in acme/api");
+        assert_eq!(reach_words(&r.kept[0]).unwrap(), "Sessions served by notes");
+        assert_eq!(reach_words(&r.waiting[0]), None);
+        let mut lost = r.waiting[0].clone();
+        lost.reach = Reach::NoWorkspace;
+        assert_eq!(place_words(&o, &lost), "Workspace not found");
+        assert!(reach_words(&lost).unwrap().starts_with("No session"));
     }
 
     #[test]

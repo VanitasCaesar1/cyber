@@ -9,8 +9,8 @@ use time::{Duration, OffsetDateTime};
 
 use crate::activity::{Activity, Filter, Who};
 use crate::data::{
-    self, Checked, HomeData, Hooks, Inputs, MissRow, Overview, Quote, Repository, Retirement,
-    RuleRow, Rules, Tone,
+    self, Checked, FolderState, HomeData, Hooks, Inputs, MissRow, Overview, Quote, Reach,
+    Repository, Retirement, RuleRow, Rules, Tone, WorkspaceRow,
 };
 use crate::loadout_edit::Person;
 use crate::memory::Phase;
@@ -69,6 +69,8 @@ fn rule(id: &str, title: &str, text: &str, origin: &str, places: &[&str]) -> Rul
         origin: origin.to_owned(),
         places: places.iter().map(|p| (*p).to_owned()).collect(),
         note: None,
+        note_root: None,
+        reach: Reach::Everywhere,
         why: None,
         created: sample_now() - Duration::days(1),
         kept_at: None,
@@ -84,10 +86,22 @@ fn rule(id: &str, title: &str, text: &str, origin: &str, places: &[&str]) -> Rul
     }
 }
 
+fn workspace(name: &str, from_key: bool, state: FolderState) -> WorkspaceRow {
+    WorkspaceRow {
+        name: name.to_owned(),
+        path: format!("/Users/sample/Code/{name}").into(),
+        id: Some(format!("path-{name}")),
+        from_key,
+        state,
+    }
+}
+
 pub fn overview(configure: impl FnOnce(&mut Inputs)) -> Overview {
     let cov = coverage_of(SAMPLE_PERCENT_ELIGIBLE, SAMPLE_COVERED);
     let scopes = std::collections::HashMap::new();
+    let one = [workspace("notes", true, FolderState::Ready)];
     let mut inputs = Inputs::new(sample_now(), &cov, &scopes);
+    inputs.workspaces = &one;
     configure(&mut inputs);
     let mut o = inputs.build();
     o.repositories = vec![
@@ -322,6 +336,8 @@ fn waiting_rules() -> Vec<RuleRow> {
         &["github.com/acme/api"],
     );
     first.note = Some("Craft.md".to_owned());
+    first.note_root = Some("/Users/sample/Code/notes".into());
+    first.reach = Reach::Workspace("notes".to_owned());
     first.why = Some("names a command: cargo fmt".to_owned());
     vec![
         first,
@@ -506,6 +522,8 @@ pub fn memory_rules() -> Rules {
         &[api],
     );
     waiting_third.note = Some("Craft.md".to_owned());
+    waiting_third.note_root = Some("/Users/sample/Code/notes".into());
+    waiting_third.reach = Reach::Workspace("notes".to_owned());
     waiting_third.why = Some("names a command: cargo fmt".to_owned());
     waiting_third.sessions = 3;
     waiting_third.from_you = true;
@@ -554,6 +572,95 @@ pub fn memory(s: &mut State, phase: Option<Phase>, pick: Option<&str>) {
     s.section = Section::Memory;
     s.memory.phase = phase;
     s.memory.selected = pick.map(str::to_owned);
+}
+
+pub fn memory_repository(s: &mut State) {
+    let mut o = overview(|_| {});
+    o.rules = memory_rules();
+    let api = "github.com/acme/api";
+    for r in o.rules.kept.iter_mut().take(2) {
+        let key = r.places.first().cloned().unwrap_or_else(|| api.to_owned());
+        r.reach = Reach::Repository(key);
+    }
+    show(s, o);
+    s.section = Section::Memory;
+    s.memory.phase = Some(Phase::InUse);
+    s.memory.selected = Some("01SAMPLEMEMORY0000000001".to_owned());
+}
+
+fn two_workspaces() -> Overview {
+    let cov = coverage_of(SAMPLE_PERCENT_ELIGIBLE, SAMPLE_COVERED);
+    let scopes = std::collections::HashMap::new();
+    let two = [
+        workspace("acme", true, FolderState::Ready),
+        workspace("beta", false, FolderState::Ready),
+    ];
+    let mut inputs = Inputs::new(sample_now(), &cov, &scopes);
+    inputs.workspaces = &two;
+    let mut o = inputs.build();
+    o.repositories = vec![
+        repository("api", "github.com/acme/api", 23, 21),
+        repository("web", "github.com/beta/web", 14, 14),
+    ];
+    o.repositories_seen = o.repositories.len();
+    o.hooks = Hooks {
+        with_hook: 2,
+        found: 2,
+        missing: 0,
+        tone: Tone::Ok,
+    };
+    let mut rules = memory_rules();
+    rules.kept.truncate(3);
+    rules.kept[0].reach = Reach::Workspace("acme".to_owned());
+    rules.kept[1].reach = Reach::Workspace("acme".to_owned());
+    rules.kept[2].reach = Reach::Workspace("beta".to_owned());
+    o.rules = rules;
+    o
+}
+
+pub fn home_workspaces(s: &mut State) {
+    show(s, two_workspaces());
+    s.home_view.tab = Some(crate::home::Tab::Workspaces);
+}
+
+pub fn home_no_workspace(s: &mut State) {
+    let mut o = overview(|i| i.workspaces = &[]);
+    o.rules = Rules::default();
+    show(s, o);
+    s.home_view.tab = Some(crate::home::Tab::Workspaces);
+}
+
+pub fn settings_workspaces(s: &mut State, rows: Vec<WorkspaceRow>) {
+    show(s, overview(|i| i.workspaces = &[]));
+    s.section = Section::Settings;
+    s.pane = crate::settings_view::Pane::Advanced;
+    let settings = crate::settings::SettingsData {
+        home: "~/.cyber".to_owned(),
+        config_exists: true,
+        config_path: "/Users/sample/.cyber/config.toml".into(),
+        workspaces: rows,
+        ..Default::default()
+    };
+    if let Some(h) = s.home_data_mut() {
+        h.settings = Ok(settings);
+    }
+}
+
+pub fn settings_two_workspaces(s: &mut State) {
+    settings_workspaces(
+        s,
+        vec![
+            workspace("acme", true, FolderState::Ready),
+            workspace("beta", false, FolderState::Ready),
+            WorkspaceRow {
+                name: "archive".to_owned(),
+                path: "/Volumes/Archive/archive".into(),
+                id: None,
+                from_key: false,
+                state: FolderState::Missing,
+            },
+        ],
+    );
 }
 
 pub fn memory_empty(s: &mut State) {

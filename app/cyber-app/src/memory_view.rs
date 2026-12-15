@@ -955,6 +955,9 @@ pub fn detail_body(t: &Tokens, s: &State, o: &Overview, e: Entry<'_>) -> El {
                 .wrap(),
         );
     }
+    if let Some(words) = memory::reach_words(r) {
+        body = body.child(fact(t, "memory/reach", "Reaches", words));
+    }
     if !r.origin.is_empty() {
         body = body.child(fact(t, "memory/from", "From", r.origin.clone()));
     }

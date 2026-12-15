@@ -518,7 +518,14 @@ impl Workspace {
     }
 
     pub fn load_read_only(config: &Config) -> Result<Workspace> {
-        let root = config.workspace_dir()?;
+        Self::read_root(config, config.workspace_dir()?)
+    }
+
+    pub fn load_entry_read_only(config: &Config, entry: &Entry) -> Result<Workspace> {
+        Self::read_root(config, &entry.path)
+    }
+
+    fn read_root(config: &Config, root: &Path) -> Result<Workspace> {
         let path = root.join(".cyber").join("cyber.toml");
         let mut ws = Self::parse(&read(&path)?, root)?;
         crate::accept::apply_read_only(&config.home, &mut ws);
@@ -2048,6 +2055,30 @@ mod tests {
         assert_eq!(a.workspace_id.as_deref(), Some("W1"));
         assert_eq!(b.workspace_id.as_deref(), Some("W2"));
         assert_eq!(a, Workspace::load(&config).unwrap());
+    }
+
+    #[test]
+    fn load_entry_read_only_loads_an_entry_and_writes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("W1");
+        let second = notes_folder("W2");
+        write_config(
+            home.path(),
+            &format!(
+                "[[workspaces]]\npath = \"{}\"\n\n[[workspaces]]\npath = \"{}\"\n",
+                first.path().display(),
+                second.path().display()
+            ),
+        );
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        let before = std::fs::read_dir(home.path()).unwrap().count();
+        let b = Workspace::load_entry_read_only(&config, &config.workspaces[1]).unwrap();
+        assert_eq!(b.workspace_id.as_deref(), Some("W2"));
+        assert_eq!(b.root, second.path());
+        assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), before);
+        assert!(Workspace::load_optional_read_only(&config)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

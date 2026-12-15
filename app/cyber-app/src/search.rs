@@ -235,24 +235,31 @@ pub fn search(home: &Path, query: &str) -> Results {
         query,
     ));
     let mut problems: Vec<String> = Vec::new();
-    match cfg.as_ref().map(Workspace::load_optional_read_only) {
-        Some(Ok(Some(ws))) => match Notes::scan(&ws.notes_root()) {
-            Ok(notes) => {
-                let rows = notes.notes.iter().map(|(path, note)| {
-                    (
-                        ws.notes_root().join(path),
-                        path.clone(),
-                        note.title(),
-                        String::from_utf8_lossy(&note.body).into_owned(),
-                    )
-                });
-                out.notes = group(note_matches(rows, query));
-            }
+    let mut notes_found: Vec<Item> = Vec::new();
+    for entry in cfg
+        .iter()
+        .flat_map(|c| c.workspaces.iter().map(move |e| (c, e)))
+    {
+        let (cfg, entry) = entry;
+        match Workspace::load_entry_read_only(cfg, entry) {
+            Ok(ws) => match Notes::scan(&ws.notes_root()) {
+                Ok(notes) => {
+                    let rows = notes.notes.iter().map(|(path, note)| {
+                        (
+                            ws.notes_root().join(path),
+                            path.clone(),
+                            note.title(),
+                            String::from_utf8_lossy(&note.body).into_owned(),
+                        )
+                    });
+                    notes_found.extend(note_matches(rows, query));
+                }
+                Err(e) => problems.push(format!("Notes can't be searched: {e}")),
+            },
             Err(e) => problems.push(format!("Notes can't be searched: {e}")),
-        },
-        Some(Err(e)) => problems.push(format!("Notes can't be searched: {e}")),
-        Some(Ok(None)) | None => {}
+        }
     }
+    out.notes = group(notes_found);
     match Index::open_read_only(home) {
         Ok(index) => match index.recall(query, TURNS, false) {
             Ok(hits) => {
@@ -312,7 +319,7 @@ pub fn note_matches(
             contains(title, &q) || contains(&rel.to_string_lossy(), &q) || contains(body, &q)
         })
         .map(|(full, rel, title, _)| Item {
-            key: format!("note/{}", rel.display()),
+            key: format!("note/{}", full.display()),
             title,
             detail: rel
                 .parent()

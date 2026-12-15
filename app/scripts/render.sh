@@ -154,6 +154,13 @@ for theme in dark light; do
   for scene in memory-current memory-waiting memory-narrow memory-narrow-sheet; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
   done
+  # Workspaces over made-up data (they read nothing from the home): Home's tab with two
+  # workspaces and with none, Settings' list with three (one folder missing) and with none, and a
+  # repository rule in Memory, each at the full size and at the window's least size.
+  for scene in home-workspaces home-no-workspace settings-workspaces settings-no-workspace memory-repository; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
+    render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
+  done
   # Activity over made-up changes (they read nothing from the home): the day-by-day list folded and
   # with a day open, Kept and its keeper, Waiting, the health line, the three empty states, the
   # skeleton and the error, then the window's least size with the sidebar open.
@@ -302,9 +309,11 @@ done
 # read, at the full size, 2, Activity's eleven scenes at the full size and two at the least size,
 # 13 a theme, 26, and Read with its repositories tile, at the full size in both appearances, 2,
 # and Hooks once a session has started with its hooks, at the full size in both appearances, 2
-# (Hooks' done scene already shows the row waiting).
+# (Hooks' done scene already shows the row waiting), and the five Workspaces scenes (Home's tab
+# with two workspaces and with none, Settings' list with three and with none, a repository rule in
+# Memory), each at both sizes in both appearances, 20.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 26 + 2 + 2))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 26 + 2 + 2 + 20))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

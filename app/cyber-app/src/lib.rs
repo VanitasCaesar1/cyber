@@ -979,6 +979,8 @@ pub fn spec() -> AppSpec<State> {
             ("home-needs-draft", |s| scenes::needs(s, "draft")),
             ("home-needs-model", |s| scenes::needs(s, "model")),
             ("home-empty", scenes::empty),
+            ("home-workspaces", scenes::home_workspaces),
+            ("home-no-workspace", scenes::home_no_workspace),
             ("home-repository", scenes::repository_panel),
             ("home-checks", scenes::checks),
             ("home-rules", scenes::rules),
@@ -1074,6 +1076,7 @@ pub fn spec() -> AppSpec<State> {
                 s.load_now();
             }),
             ("memory-current", |s| scenes::memory(s, None, None)),
+            ("memory-repository", scenes::memory_repository),
             ("memory-in-use", |s| {
                 scenes::memory(
                     s,
@@ -1326,6 +1329,10 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("settings-advanced", |s| {
                 settings_scene(s, settings_view::Pane::Advanced)
+            }),
+            ("settings-workspaces", scenes::settings_two_workspaces),
+            ("settings-no-workspace", |s| {
+                scenes::settings_workspaces(s, Vec::new())
             }),
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
