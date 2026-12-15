@@ -816,6 +816,56 @@ pub fn kept_log(home: &Path) -> PathBuf {
     dir(home).join("kept.jsonl")
 }
 
+pub(crate) fn drop_rules_cache(home: &Path) {
+    let _ = fs::remove_file(rules_cache::cache_path(home));
+}
+
+pub(crate) fn append_kept_lines(home: &Path, lines: &[String]) -> Result<()> {
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let path = kept_log(home);
+    fs::create_dir_all(dir(home)).map_err(|e| Error::io_at(&dir(home), e))?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(crate::perms::FILE_MODE);
+    }
+    let mut file = options.open(&path).map_err(|e| Error::io_at(&path, e))?;
+    let mut text = String::new();
+    let mut last = [0u8; 1];
+    let ends_cleanly = fs::File::open(&path)
+        .ok()
+        .and_then(|mut reader| {
+            reader.seek(SeekFrom::End(-1)).ok()?;
+            reader.read_exact(&mut last).ok()?;
+            Some(last[0] == b'\n')
+        })
+        .unwrap_or(true);
+    if !ends_cleanly {
+        text.push('\n');
+    }
+    for line in lines {
+        text.push_str(line.trim_end_matches('\n'));
+        text.push('\n');
+    }
+    file.write_all(text.as_bytes())
+        .map_err(|e| Error::io_at(&path, e))
+}
+
+pub(crate) fn home_lock(home: &Path) -> Result<fs::File> {
+    crate::ingest::lock_file(home, crate::ingest::HOME_LOCK_FILE)?.ok_or_else(|| {
+        Error::Refused(format!(
+            "{} holds {}: a home merge or another lessons pass is running in this home. \
+             Wait for it to finish and run this again",
+            home.display(),
+            crate::ingest::HOME_LOCK_FILE
+        ))
+    })
+}
+
 pub fn keep_rule(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -1310,12 +1360,16 @@ fn supersede_in(
 fn supersede_record(cfg: &Config, old: Ulid, by: Ulid, now: OffsetDateTime) -> Result<String> {
     let mut lesson = get(&cfg.home, old)?;
     let line = format!("replaced: {}", lesson.title);
+    mark_superseded(&mut lesson, by, now);
+    lesson.save(&cfg.home)?;
+    Ok(line)
+}
+
+pub(crate) fn mark_superseded(lesson: &mut Lesson, by: Ulid, now: OffsetDateTime) {
     lesson.status = Status::Dismissed;
     lesson.links.superseded_by = Some(by);
     lesson.closed_sessions = Some(lesson.seen.sessions);
     lesson.updated = now;
-    lesson.save(&cfg.home)?;
-    Ok(line)
 }
 
 pub fn supersede(
@@ -1814,6 +1868,7 @@ pub(crate) fn reach_of(
 }
 
 pub fn scan_with(cfg: &Config, workspaces: &[Workspace], opts: &ScanOptions) -> Result<Scanned> {
+    let _lock = home_lock(&cfg.home)?;
     let now = OffsetDateTime::now_utc();
     let offset = crate::usage::local_offset_at(now);
     let index = Index::open(&cfg.home, false)?;
@@ -2326,6 +2381,7 @@ pub struct RoutesRun {
 }
 
 pub fn scan_routes(cfg: &Config, ws: &Workspace, max_calls: usize) -> Result<RoutesRun> {
+    let _lock = home_lock(&cfg.home)?;
     let now = OffsetDateTime::now_utc();
     let offset = crate::usage::local_offset_at(now);
     let index = Index::open(&cfg.home, false)?;

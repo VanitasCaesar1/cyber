@@ -800,13 +800,14 @@ fn fleet_folder_read(homes: &[PathBuf], path: &Path) -> Option<&'static str> {
         .then_some("$CYBER_HOME/fleet/")
 }
 
-const PROTECTED_FOLDERS: [(&str, &str); 9] = [
+const PROTECTED_FOLDERS: [(&str, &str); 10] = [
     ("fleet", "$CYBER_HOME/fleet/"),
     ("guard", "$CYBER_HOME/guard/"),
     ("lessons", "$CYBER_HOME/lessons/"),
     ("accepted", "$CYBER_HOME/accepted/"),
     ("chips-undo", "$CYBER_HOME/chips-undo/"),
     ("skills-undo", "$CYBER_HOME/skills-undo/"),
+    ("home-merge", "$CYBER_HOME/home-merge/"),
     ("installed", "$CYBER_HOME/installed/"),
     ("hook-state", "$CYBER_HOME/hook-state/"),
     ("state", "$CYBER_HOME/state/"),
@@ -996,6 +997,7 @@ fn self_protection(
                     ["fleet", "hooks", w @ ("install" | "uninstall"), ..] => {
                         Some(format!("cyber fleet hooks {w}"))
                     }
+                    ["home", "merge", ..] => Some("cyber home merge".to_owned()),
                     ["lessons", "share", ..] => Some("cyber lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("cyber lessons sources --on".to_owned())

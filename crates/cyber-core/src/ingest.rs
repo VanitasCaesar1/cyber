@@ -16,6 +16,7 @@ use crate::sessions;
 use crate::util::{hex, sha256};
 
 const LOCK_FILE: &str = "ingest.lock";
+pub(crate) const HOME_LOCK_FILE: &str = "home.lock";
 const STATE_FILE: &str = "ingest-state.json";
 const RECENT_NS: i64 = 2_000_000_000;
 
@@ -206,8 +207,12 @@ fn run(
 }
 
 pub(crate) fn lock(home: &Path) -> Result<Option<fs::File>> {
+    lock_file(home, LOCK_FILE)
+}
+
+pub(crate) fn lock_file(home: &Path, name: &str) -> Result<Option<fs::File>> {
     fs::create_dir_all(home).map_err(|e| Error::io_at(home, e))?;
-    let lock_path = home.join(LOCK_FILE);
+    let lock_path = home.join(name);
     let lock = OpenOptions::new()
         .read(true)
         .write(true)

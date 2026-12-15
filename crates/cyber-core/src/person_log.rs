@@ -87,6 +87,25 @@ pub enum Entry {
         before: Option<String>,
         after: String,
     },
+    HomeMerge {
+        id: String,
+        source: String,
+        counts: MergeCounts,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeCounts {
+    pub lessons: u64,
+    pub duplicates: u64,
+    pub kept_log_lines: u64,
+    pub guard_rules: u64,
+    pub chips: u64,
+    pub loadouts: u64,
+    pub instincts: u64,
+    pub workspaces: u64,
+    pub sessions: u64,
+    pub skipped: u64,
 }
 
 impl Entry {
@@ -101,6 +120,7 @@ impl Entry {
             Entry::LoadoutApply { .. } => "loadout-apply",
             Entry::LoadoutUndo { .. } => "loadout-undo",
             Entry::FleetMark { .. } => "fleet-mark",
+            Entry::HomeMerge { .. } => "home-merge",
         }
     }
 
@@ -111,6 +131,7 @@ impl Entry {
             | Entry::LoadoutInstall { name, .. }
             | Entry::LoadoutRemove { name, .. } => name.clone(),
             Entry::FleetMark { key, .. } => key.clone(),
+            Entry::HomeMerge { id, .. } => id.clone(),
             Entry::SkillSet { profile, skill, .. } | Entry::SkillUndo { profile, skill, .. } => {
                 format!("claude-code/{profile}/{skill}")
             }
@@ -145,6 +166,9 @@ impl Entry {
             }
             Entry::FleetMark { before, after, .. } => {
                 json!({ "answer_before": before, "answer_after": after })
+            }
+            Entry::HomeMerge { source, counts, .. } => {
+                json!({ "source": source, "counts": counts })
             }
         }
     }
@@ -303,6 +327,11 @@ fn parse(text: &str) -> Option<Line> {
             key: name,
             before: text("answer_before")?,
             after: text("answer_after")??,
+        },
+        "home-merge" => Entry::HomeMerge {
+            id: name,
+            source: text("source")??,
+            counts: serde_json::from_value(value.get("counts")?.clone()).ok()?,
         },
         _ => return None,
     };

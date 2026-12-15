@@ -1437,6 +1437,43 @@ fn self_protection_covers_skill_switches_and_their_records() {
 }
 
 #[test]
+fn an_agent_cannot_merge_a_home_or_write_its_saved_copy() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    for command in [
+        "cyber home merge /elsewhere/.cyber-other",
+        "cyber home merge /elsewhere/.cyber-other --yes",
+        "cyber home merge /elsewhere/.cyber-other --dry-run",
+        "/usr/local/bin/cyber home merge --undo",
+        "CYBER_HOME=/tmp/other cyber home merge /elsewhere/.cyber-other",
+        "cd /tmp && cyber home merge /elsewhere/.cyber-other",
+        "env X=1 cyber home merge /elsewhere/.cyber-other",
+    ] {
+        assert!(blocked(command), "{command}");
+    }
+    for command in ["echo cyber home merge /elsewhere", "cyber home --help"] {
+        assert!(!blocked(command), "{command}");
+    }
+    assert!(blocked(&format!(
+        "rm -r {}/home-merge/merge-20261215T093000Z",
+        w.home.display()
+    )));
+    let write = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join("home-merge/merge-20261215T093000Z/manifest.json"), "content": "{}"}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_eq!(
+        decide(evaluate(&c, &write), false).action,
+        Some(Action::Block)
+    );
+}
+
+#[test]
 fn a_set_without_the_new_keys_hashes_as_before() {
     let mut named = rule("machine", None, Some("kubectl .*prod"), Action::Ask);
     named.name = Some("prod".into());

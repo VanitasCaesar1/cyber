@@ -818,21 +818,29 @@ pub fn rule_table_text(rule: &toml::Table) -> Result<String> {
     toml::to_string(&wrapper).map_err(|e| Error::InvalidProposal(e.to_string()))
 }
 
+pub(crate) fn machine_text_with(existing: &str, rules: &[toml::Table]) -> Result<String> {
+    let mut text = existing.to_owned();
+    for rule in rules {
+        let table = rule_table_text(rule)?;
+        if !text.is_empty() {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+        }
+        text.push_str(&table);
+    }
+    Ok(text)
+}
+
 pub fn append_machine_rule(home: &Path, rule: &toml::Table) -> Result<()> {
-    let table = rule_table_text(rule)?;
     let path = machine_path(home);
-    let mut text = match fs::read_to_string(&path) {
+    let existing = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(Error::io_at(&path, e)),
     };
-    if !text.is_empty() {
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push('\n');
-    }
-    text.push_str(&table);
+    let text = machine_text_with(&existing, std::slice::from_ref(rule))?;
     crate::perms::create_private_dir(&dir(home))?;
     crate::util::write_atomic(&path, text.as_bytes())
 }

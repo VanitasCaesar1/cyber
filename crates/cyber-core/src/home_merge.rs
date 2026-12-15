@@ -12,6 +12,13 @@ use crate::hooks::AgentDirs;
 use crate::lessons::{self, Lesson, RuleScope, Status};
 use crate::packs::escape;
 
+mod apply;
+mod confirm;
+#[cfg(test)]
+mod merge_tests;
+
+pub use apply::{merge, merge_with, Manifest, Outcome, Skipped};
+
 const SOURCE: &str = "source";
 const TARGET: &str = "target";
 const MARGIN_PERCENT: u64 = 10;
@@ -140,7 +147,11 @@ pub fn plan(source: &Path, target: &Path) -> Result<Plan> {
 }
 
 pub fn plan_with(source: &Path, target: &Path, dirs: &AgentDirs) -> Result<Plan> {
-    let homes = check(source, target)?;
+    let homes = check(source, target, true)?;
+    plan_homes(&homes, dirs)
+}
+
+fn plan_homes(homes: &Homes, dirs: &AgentDirs) -> Result<Plan> {
     let mut plan = Plan {
         source: homes.source.display().to_string(),
         target: homes.target.display().to_string(),
@@ -166,15 +177,15 @@ pub fn plan_with(source: &Path, target: &Path, dirs: &AgentDirs) -> Result<Plan>
         sessions_gone: 0,
     };
     let mut bytes = Bytes::default();
-    plan_lessons(&homes, &mut plan, &mut bytes)?;
-    plan_kept_log(&homes, &mut plan, &mut bytes);
-    plan_guard(&homes, &mut plan, &mut bytes)?;
-    plan_named(&homes, &mut plan, &mut bytes);
-    plan_settings(&homes, &mut plan, &mut bytes)?;
-    plan_sessions(&homes, &mut plan, &mut bytes)?;
-    plan_not_merged(&homes, &mut plan);
-    plan_notes(&homes, &mut plan);
-    plan_still_pointing(&homes, dirs, &mut plan);
+    plan_lessons(homes, &mut plan, &mut bytes)?;
+    plan_kept_log(homes, &mut plan, &mut bytes);
+    plan_guard(homes, &mut plan, &mut bytes)?;
+    plan_named(homes, &mut plan, &mut bytes);
+    plan_settings(homes, &mut plan, &mut bytes)?;
+    plan_sessions(homes, &mut plan, &mut bytes)?;
+    plan_not_merged(homes, &mut plan);
+    plan_notes(homes, &mut plan);
+    plan_still_pointing(homes, dirs, &mut plan);
     plan.space = Space {
         needed: bytes.needed(),
         free: crate::full_guard::free_bytes(&homes.target),
@@ -240,7 +251,7 @@ fn file_len(path: &Path) -> u64 {
     fs::metadata(path).map_or(0, |m| m.len())
 }
 
-fn check(source: &Path, target: &Path) -> Result<Homes> {
+fn check(source: &Path, target: &Path, locks_must_be_free: bool) -> Result<Homes> {
     let canon = |path: &Path, what: &str| {
         fs::canonicalize(path).map_err(|e| {
             refuse(format!(
@@ -293,7 +304,7 @@ fn check(source: &Path, target: &Path) -> Result<Homes> {
     }
     check_workspace_ids(&source_cfg, &target_cfg)?;
     check_source_index(&source)?;
-    for file in LOCKS {
+    for file in LOCKS.iter().filter(|_| locks_must_be_free) {
         if lock_held(&target, file)? {
             return Err(refuse(format!(
                 "{} holds {file}: an ingest, a nightly pass or another merge is running. \
@@ -788,8 +799,14 @@ fn named(name: &str, action: &str, reason: &str) -> Named {
 fn plan_named(homes: &Homes, plan: &mut Plan, bytes: &mut Bytes) {
     let chips_source = files_named(&crate::chips::dir(&homes.source), "md", &homes.source, plan);
     let chips_target = files_named(&crate::chips::dir(&homes.target), "md", &homes.target, plan);
+    let chips_on = crate::chips::on(&homes.target);
     for (name, path) in &chips_source {
         let entry = match chips_target.get(name) {
+            None if !chips_on => named(
+                name,
+                "listed",
+                "the target has chips turned off, and a merge does not turn them on; run cyber chip on and copy it by hand",
+            ),
             None => {
                 bytes.created += file_len(path);
                 named(name, "copied", "the target has no chip of that name")
@@ -1144,7 +1161,9 @@ fn known_reason(name: &str) -> Option<&'static str> {
         "model-runs" | "review-runs" => "that home's own run records",
         "chips-undo" | "skills-undo" => "undo records of that home's own changes",
         "installed" => "installed packs and loadouts belong to the home that installed them",
-        "rollup.sqlite" | "usage.sqlite" | "cache" => "a cache the target rebuilds",
+        "rollup.sqlite" | "usage.sqlite" | "cache" | "rollup.pending" => {
+            "a cache the target rebuilds"
+        }
         "format.json" => "the target's format is its own",
         _ => return None,
     })
@@ -1429,6 +1448,10 @@ impl Plan {
             escape(&self.target)
         ));
         line("Nothing is written by this command.".to_owned());
+        line(format!(
+            "Plan {} (the merge plans again and says what differs)",
+            self.short_id()
+        ));
         line(String::new());
         line("Settings".to_owned());
         if self.settings.iter().all(|s| s.action == "covered") {
@@ -1486,21 +1509,8 @@ impl Plan {
                 c.kept, c.other, c.status, c.command
             ));
         }
-        if !self.widened.is_empty() {
-            line(String::new());
-            line(format!(
-                "Rules that will now reach every session ({}):",
-                self.widened.len()
-            ));
-            for w in &self.widened {
-                line(format!(
-                    "  {} {}: {}\n    take it back: {}",
-                    w.kind,
-                    w.lesson,
-                    escape(&w.rule),
-                    w.command
-                ));
-            }
+        for l in self.widened_lines("Rules that will now reach every session") {
+            line(l);
         }
         line(String::new());
         line(format!(
@@ -1541,31 +1551,8 @@ impl Plan {
             mib(self.space.needed),
             self.space.free.map_or("unknown".to_owned(), mib)
         ));
-        if !self.still_pointing.is_empty() {
-            line(String::new());
-            line("Still pointing at the source after a merge:".to_owned());
-            for p in &self.still_pointing {
-                let at = if p.at.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({})", escape(&p.at))
-                };
-                let file = if p.file.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {}", escape(&p.file))
-                };
-                line(format!("  {}{file}{at}: {}", p.kind, escape(&p.command)));
-            }
-            if self.hook_scan_partial {
-                line("  (the scan for hook copies stopped early; there may be more)".to_owned());
-            }
-        } else if self.hook_scan_partial {
-            line(String::new());
-            line(
-                "The scan for hook copies stopped early; there may be some pinned to the source."
-                    .to_owned(),
-            );
+        for l in self.still_pointing_lines("Still pointing at the source after a merge:") {
+            line(l);
         }
         for note in &self.notes {
             line(String::new());
