@@ -118,6 +118,10 @@ impl Rig {
     }
 
     fn session(&self, profile: &str, id: &str, age_days: i64, said: &str) {
+        self.session_in(profile, id, age_days, said, "/work/example");
+    }
+
+    fn session_in(&self, profile: &str, id: &str, age_days: i64, said: &str, cwd: &str) {
         let dir = self.profile(profile).join("-work-example");
         fs::create_dir_all(&dir).unwrap();
         let start = OffsetDateTime::now_utc() - Duration::days(age_days);
@@ -142,7 +146,7 @@ impl Rig {
             let line = json!({
                 "type": role,
                 "sessionId": id,
-                "cwd": "/work/example",
+                "cwd": cwd,
                 "timestamp": last.format(&Rfc3339).unwrap(),
                 "message": {"role": role, "content": content},
             });
@@ -291,6 +295,43 @@ impl Rig {
         vec![aws, github, email.to_owned()]
     }
 
+    fn checkout(&self, name: &str, remote: Option<&str>) -> String {
+        let dir = self.base.join("checkouts").join(name);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        if let Some(url) = remote {
+            fs::create_dir_all(dir.join(".git")).unwrap();
+            fs::write(
+                dir.join(".git/config"),
+                format!("[remote \"origin\"]\n\turl = {url}\n"),
+            )
+            .unwrap();
+        } else if name != "notes" {
+            fs::create_dir_all(dir.join(".git")).unwrap();
+        }
+        dir.to_string_lossy().into_owned()
+    }
+
+    fn seed_repositories(&self) {
+        let remote = "https://github.com/zebra-corp/ledger-core.git";
+        let api = self.checkout("ledger-core", Some(remote));
+        let clone = self.checkout("ledger-core-second", Some(remote));
+        let site = self.checkout("quokka-site", None);
+        let notes = self.checkout("notes", None);
+        self.session_in(".claude", "p1", 4, PNPM, &api);
+        self.session_in(".claude", "p2", 5, PNPM, &format!("{api}/src"));
+        self.session_in(".claude-work", "p3", 6, PNPM, &clone);
+        self.session_in(".claude-work", "p4", 7, PNPM, &site);
+        self.session_in(".claude", "p5", 8, PNPM, &notes);
+    }
+
+    fn counts(run: &Run) -> Vec<&Value> {
+        run.lines.iter().filter(|l| l["event"] == "count").collect()
+    }
+
+    fn repositories(&self, run: &Run) -> Value {
+        Rig::counts(run).last().unwrap()["repositories"].clone()
+    }
+
     fn removed(&self, run: &Run) -> Value {
         run.lines
             .iter()
@@ -317,7 +358,7 @@ fn status_and_detect_print_json_and_write_nothing() {
     assert_eq!(line["set_up"], false);
     assert_eq!(line["declined"], json!([]));
     assert_eq!(line["engine"]["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(line["engine"]["contract"], 7);
+    assert_eq!(line["engine"]["contract"], 8);
 
     let detect = rig.json(&["onboard", "detect"]);
     assert_eq!(detect.code, Some(0));
@@ -1313,6 +1354,78 @@ fn the_terminal_prints_one_line_of_counts_after_the_read() {
         "{}",
         quiet.stdout
     );
+}
+
+#[test]
+fn read_counts_distinct_repositories_and_never_names_one() {
+    let rig = Rig::new();
+    rig.seed_repositories();
+    let run = rig.read_all();
+    let counts = Rig::counts(&run);
+    assert!(!counts.is_empty());
+    for line in &counts {
+        assert!(line["repositories"].is_u64(), "{line}");
+    }
+    assert_eq!(rig.repositories(&run), json!(2), "{}", run.stdout);
+    let seen: Vec<u64> = counts
+        .iter()
+        .map(|l| l["repositories"].as_u64().unwrap())
+        .collect();
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    for name in ["zebra", "ledger-core", "quokka", "checkouts"] {
+        assert!(!run.stdout.contains(name), "{name} in {}", run.stdout);
+        assert!(!run.stderr.contains(name), "{name} in {}", run.stderr);
+    }
+}
+
+#[test]
+fn sessions_outside_any_repository_add_none() {
+    let rig = Rig::new();
+    let run = rig.read_all();
+    assert_eq!(rig.repositories(&run), json!(0), "{}", run.stdout);
+    let notes = Rig::new();
+    let folder = notes.checkout("notes", None);
+    notes.session_in(".claude", "n1", 4, PNPM, &folder);
+    let run = notes.read_all();
+    assert_eq!(notes.repositories(&run), json!(0), "{}", run.stdout);
+}
+
+#[test]
+fn a_resumed_read_reports_the_same_repositories() {
+    let rig = Rig::new();
+    rig.seed_repositories();
+    let first = rig.read_all();
+    let before = rig.repositories(&first);
+    assert_eq!(before, json!(2));
+    let again = rig.read_all();
+    assert_eq!(rig.repositories(&again), before);
+    let index = Index::open_read_only(&rig.cyber_home()).unwrap();
+    assert_eq!(index.repositories().unwrap().len(), 2);
+}
+
+#[test]
+fn the_terminal_says_how_many_repositories_it_read() {
+    let rig = Rig::new();
+    rig.seed_repositories();
+    let run = rig.run(&["--yes"], "");
+    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains(" across 2 repositories and found "),
+        "{}",
+        run.stdout
+    );
+    let read = run
+        .stdout
+        .split("3. Index")
+        .nth(1)
+        .and_then(|rest| rest.split("4. Draft").next())
+        .expect("the Index section");
+    for name in ["zebra", "ledger-core", "quokka"] {
+        assert!(!read.contains(name), "{read}");
+    }
+    let plain = Rig::new();
+    let quiet = plain.run(&["--yes"], "");
+    assert!(!quiet.stdout.contains(" across "), "{}", quiet.stdout);
 }
 
 #[test]
