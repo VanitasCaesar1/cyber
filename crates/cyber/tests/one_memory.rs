@@ -709,3 +709,289 @@ fn repository_rules_come_first_in_the_budget_and_the_rest_keeps_its_order() {
     assert!(!elsewhere.contains(ON_API), "{elsewhere}");
     assert!(elsewhere.contains("Always sign off"), "{elsewhere}");
 }
+
+const NIGHT_MODEL: &str = r###"p=$(cat)
+case "$1" in
+*"lesson reviewer"*)
+  printf '%s' '{"result":"{\"verdict\":\"confirm\",\"notes\":\"the same correction again\",\"route_ok\":true}"}';;
+*"lessons pass"*)
+  cat "$(dirname "$0")/reply.json";;
+*)
+  printf '%s' '{"result":"[]"}';;
+esac"###;
+
+const DRAFT_REPOSITORY: &str = r#"[{"n":1,"lesson":true,"title":"Run just check","rule":"Run just check before committing.","scope":"repository","note":null,"section":null,"route":"prose","proposal":null},{"n":2,"lesson":true,"title":"Run just check","rule":"Run just check before committing.","scope":"repository","note":null,"section":null,"route":"prose","proposal":null}]"#;
+
+const DRAFT_NOTE: &str = r#"[{"n":1,"lesson":true,"title":"Run just check","rule":"Run just check before committing.","scope":"workspace","note":null,"section":null,"route":"prose","proposal":null}]"#;
+
+const CORRECTION: &str = "no, run just check before committing, never skip it";
+
+struct Night {
+    _keep: tempfile::TempDir,
+    root: PathBuf,
+    user: PathBuf,
+    home: PathBuf,
+}
+
+impl Night {
+    fn new(workspace: Option<&Path>, draft: &str) -> Night {
+        let keep = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let root = fs::canonicalize(keep.path()).unwrap();
+        let user = root.join("user");
+        fs::create_dir_all(user.join(".claude/projects")).unwrap();
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let script = home.join("model.sh");
+        fs::write(&script, NIGHT_MODEL).unwrap();
+        fs::write(
+            home.join("reply.json"),
+            json!({"result": draft}).to_string(),
+        )
+        .unwrap();
+        let roots = user.join(".claude*/projects");
+        let workspace_line = workspace
+            .map(|w| format!("workspace = {:?}\n", w.display().to_string()))
+            .unwrap_or_default();
+        fs::write(
+            home.join("config.toml"),
+            format!(
+                "{workspace_line}transcript_roots = [{:?}]\nmodel_command = [\"sh\", {:?}, \"{{system_prompt}}\"]\n",
+                roots.display().to_string(),
+                script.display().to_string(),
+            ),
+        )
+        .unwrap();
+        Night {
+            _keep: keep,
+            root,
+            user,
+            home,
+        }
+    }
+
+    fn run(&self, cwd: &Path, args: &[&str]) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cyber"));
+        cmd.env_clear()
+            .args(args)
+            .current_dir(cwd)
+            .env("CYBER_HOME", &self.home)
+            .env("HOME", &self.user)
+            .env("CODEX_HOME", self.user.join(".codex"))
+            .env("PATH", "/usr/bin:/bin")
+            .env("TZ", "UTC")
+            .stdin(Stdio::null());
+        cmd.output().unwrap()
+    }
+
+    fn session(&self, id: &str, cwd: &Path, hours_ago: i64) {
+        let dir = self.user.join(".claude/projects/p");
+        fs::create_dir_all(&dir).unwrap();
+        let start = time::OffsetDateTime::now_utc() - time::Duration::hours(hours_ago);
+        let turns = [
+            ("user", "Please get this repository ready for review"),
+            (
+                "assistant",
+                "Committing the change now without running anything",
+            ),
+            ("user", CORRECTION),
+            ("assistant", "Understood, I will run it first"),
+        ];
+        let mut body = String::new();
+        let mut last = start;
+        for (n, (role, said)) in turns.iter().enumerate() {
+            last = start + time::Duration::seconds(n as i64 * 5);
+            let content = if *role == "user" {
+                json!(said)
+            } else {
+                json!([{"type": "text", "text": said}])
+            };
+            body.push_str(
+                &json!({
+                    "type": role,
+                    "sessionId": id,
+                    "cwd": cwd,
+                    "timestamp": last
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap(),
+                    "message": {"role": role, "content": content},
+                })
+                .to_string(),
+            );
+            body.push('\n');
+        }
+        let path = dir.join(format!("{id}.jsonl"));
+        fs::write(&path, body).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(last.into())
+            .unwrap();
+    }
+
+    fn forget_scope(&self, id: &str) {
+        let db = rusqlite::Connection::open(self.home.join(cyber_core::index::FILE_NAME)).unwrap();
+        let n = db
+            .execute("DELETE FROM session_scopes WHERE session_id = ?1", [id])
+            .unwrap();
+        assert_eq!(n, 1, "{id} had a stored scope");
+    }
+
+    fn lessons(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = fs::read_dir(self.home.join("lessons"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .map(|e| serde_json::from_slice(&fs::read(e.path()).unwrap()).unwrap())
+            .collect();
+        out.sort_by_key(|l| l["repository"].as_str().unwrap_or_default().to_owned());
+        out
+    }
+}
+
+#[test]
+fn the_nightly_pass_with_no_workspace_drafts_a_repository_rule_from_an_unscoped_session() {
+    let n = Night::new(None, DRAFT_REPOSITORY);
+    let api = n.root.join("code/api");
+    git_repo(&api, "git@GitHub.com:Acme/API.git");
+    for (k, id) in ["a1", "a2", "a3"].iter().enumerate() {
+        n.session(id, &api, 6 - k as i64);
+    }
+    let out = n.run(&n.root, &["ingest"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    n.forget_scope("a1");
+    assert!(!n.home.join("format.json").exists());
+
+    let out = n.run(&n.root, &["dream"]);
+    let said = format!("{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("no workspace is set up"), "{said}");
+    assert!(said.contains("confirmed into the Inbox"), "{said}");
+    let found = n.lessons();
+    assert_eq!(found.len(), 1, "{said}\n{found:?}");
+    let lesson = &found[0];
+    assert_eq!(lesson["status"], "pending");
+    assert_eq!(lesson["scope"], "repository");
+    assert_eq!(lesson["repository"], API);
+    assert!(lesson["target"].is_null());
+    assert!(
+        n.home.join("format.json").exists(),
+        "format.json is written before the first repository lesson"
+    );
+}
+
+#[test]
+fn a_group_across_two_repositories_is_split_into_one_lesson_each() {
+    let n = Night::new(None, DRAFT_REPOSITORY);
+    let api = n.root.join("code/api");
+    let web = n.root.join("code/web");
+    git_repo(&api, "git@GitHub.com:Acme/API.git");
+    git_repo(&web, "https://github.com/acme/web");
+    for (id, cwd, hours) in [
+        ("a1", &api, 8),
+        ("a2", &api, 7),
+        ("a3", &api, 6),
+        ("w1", &web, 5),
+        ("w2", &web, 4),
+    ] {
+        n.session(id, cwd, hours);
+    }
+    assert!(n.run(&n.root, &["ingest"]).status.success());
+    let out = n.run(&n.root, &["dream"]);
+    let said = format!("{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    let found = n.lessons();
+    let repositories: Vec<&str> = found
+        .iter()
+        .filter(|l| l["status"] == "pending")
+        .filter_map(|l| l["repository"].as_str())
+        .collect();
+    assert_eq!(repositories, [API, WEB], "{said}\n{found:?}");
+    let groups: Value =
+        serde_json::from_slice(&fs::read(n.home.join("groups.json")).unwrap()).unwrap();
+    let with_lesson = groups["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| !g["lesson"].is_null())
+        .count();
+    assert_eq!(with_lesson, 2, "each group keeps one lesson");
+}
+
+#[test]
+fn a_repository_draft_with_no_repository_in_the_evidence_waits_as_a_person_lesson() {
+    let n = Night::new(None, DRAFT_REPOSITORY);
+    let loose = n.root.join("scratch/notes-only");
+    fs::create_dir_all(&loose).unwrap();
+    for (k, id) in ["l1", "l2"].iter().enumerate() {
+        n.session(id, &loose, 5 - k as i64);
+    }
+    assert!(n.run(&n.root, &["ingest"]).status.success());
+    let out = n.run(&n.root, &["dream"]);
+    let said = format!("{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    let found = n.lessons();
+    assert_eq!(found.len(), 1, "{said}\n{found:?}");
+    let lesson = &found[0];
+    assert_eq!(lesson["status"], "pending");
+    assert_eq!(lesson["scope"], "machine");
+    assert!(lesson["repository"].is_null());
+    assert_eq!(lesson["wait_reason"], "no repository in the evidence");
+}
+
+#[test]
+fn a_1_0_home_after_a_day_of_sessions_and_a_night_has_none_of_the_new_shapes() {
+    let n = Night::new(None, DRAFT_NOTE);
+    let workspace = n.root.join("notes-repo");
+    fs::create_dir_all(&workspace).unwrap();
+    let init = n.run(
+        &n.root,
+        &[
+            "init",
+            "--workspace",
+            workspace.to_str().unwrap(),
+            "--notes-dir",
+            "brain",
+            "--entry-note",
+            "brain/START HERE.md",
+        ],
+    );
+    assert!(init.status.success(), "{}", text(&init.stderr));
+    let workspace = fs::canonicalize(&workspace).unwrap();
+    git_repo(&workspace, "git@GitHub.com:Acme/Notes.git");
+    for (k, id) in ["d1", "d2", "d3"].iter().enumerate() {
+        n.session(id, &workspace, 6 - k as i64);
+    }
+    for args in [&["ingest"][..], &["dream"]] {
+        let out = n.run(&workspace, args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}{}",
+            text(&out.stdout),
+            text(&out.stderr)
+        );
+    }
+    assert!(!n.home.join("format.json").exists());
+    let config = fs::read_to_string(n.home.join("config.toml")).unwrap();
+    assert!(!config.contains("[[workspaces]]"), "{config}");
+    let found = n.lessons();
+    assert!(
+        found.iter().any(|l| l["scope"] == "workspace"),
+        "the night drafted a note rule: {found:?}"
+    );
+    for lesson in &found {
+        assert_ne!(lesson["scope"], "repository", "{lesson}");
+        assert!(lesson.get("workspace").is_none(), "{lesson}");
+        assert!(lesson.get("repository").is_none(), "{lesson}");
+    }
+    let guard = n.home.join("guard");
+    let compiled: Vec<String> = fs::read_dir(&guard)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("compiled-"))
+        .collect();
+    assert!(compiled.is_empty(), "{compiled:?}");
+}

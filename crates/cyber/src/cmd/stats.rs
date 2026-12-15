@@ -495,7 +495,7 @@ fn in_git_work_tree(dir: &Path) -> bool {
         .any(|d| std::fs::symlink_metadata(d.join(".git")).is_ok())
 }
 
-fn destination(out: &Path, workspace: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
+fn destination(out: &Path, workspaces: &[PathBuf]) -> Result<(PathBuf, PathBuf)> {
     let Some(name) = out.file_name() else {
         bail!(
             "--out {} names no file; give a path like ~/cyber-audit/repeats.json",
@@ -524,8 +524,8 @@ fn destination(out: &Path, workspace: Option<&Path>) -> Result<(PathBuf, PathBuf
             parent.display()
         );
     }
-    if let Some(ws) = workspace {
-        let ws = std::fs::canonicalize(ws).unwrap_or_else(|_| ws.to_path_buf());
+    for ws in workspaces {
+        let ws = std::fs::canonicalize(ws).unwrap_or_else(|_| ws.clone());
         if parent.starts_with(&ws) {
             bail!(
                 "{} is inside your workspace ({}), whose notes are read and shared. A sample holds your own words; pick a folder outside it, such as ~/cyber-audit",
@@ -549,7 +549,12 @@ fn destination(out: &Path, workspace: Option<&Path>) -> Result<(PathBuf, PathBuf
 
 fn sample_command(weeks: u32, json: bool, n: u32, seed: u64, out: &Path) -> Result<ExitCode> {
     let cfg = Config::load()?;
-    let (out, key) = destination(out, cfg.workspace.as_deref())?;
+    let roots: Vec<PathBuf> = cfg
+        .workspace_entries()
+        .into_iter()
+        .map(|e| e.path)
+        .collect();
+    let (out, key) = destination(out, &roots)?;
     let ws = match cfg.workspace {
         Some(_) => Workspace::load(&cfg).ok(),
         None => None,

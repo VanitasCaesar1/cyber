@@ -22,13 +22,19 @@ pub struct Args {
     #[arg(help = "Another folder of transcripts to read, absolute or under ~/ (repeatable)")]
     #[arg(long = "add-root", value_name = "PATH")]
     add_roots: Vec<String>,
-    #[arg(help = "Overwrite config.toml and the files init writes under .cyber/")]
+    #[arg(
+        help = "Re-create the files init writes under .cyber/ for this workspace; config.toml keeps its other keys and the other workspaces"
+    )]
     #[arg(long)]
     force: bool,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let was_history_only = config::Config::load().is_ok_and(|c| c.workspace.is_none());
+    let before = config::Config::load().ok();
+    let was_history_only = before
+        .as_ref()
+        .is_some_and(|c| c.workspace_entries().is_empty());
+    let had_format = config::home().join("format.json").exists();
     let names = args.notes_dir.clone().zip(args.entry_note.clone());
     let report = config::init(InitOptions {
         workspace: args.workspace,
@@ -47,6 +53,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         println!("kept {}", path.display());
     }
     super::write_bin_path();
+    announce_added(before.as_ref(), report.workspace.as_deref(), had_format);
     if report.workspace.is_some()
         && names.is_none()
         && report.written.is_empty()
@@ -64,6 +71,37 @@ pub fn run(args: Args) -> Result<ExitCode> {
         println!("no notes folder yet: cyber will read your agents' history; add one later with cyber init --workspace <dir> --notes-dir <dir> --entry-note <note>");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn announce_added(before: Option<&config::Config>, root: Option<&Path>, had_format: bool) {
+    let (Some(before), Some(root)) = (before, root) else {
+        return;
+    };
+    let Ok(after) = config::Config::load() else {
+        return;
+    };
+    let listed = |c: &config::Config| {
+        c.workspaces
+            .iter()
+            .any(|e| fs::canonicalize(&e.path).is_ok_and(|p| p == root))
+    };
+    if listed(before) || after.workspaces.len() < 2 {
+        return;
+    }
+    if !had_format && config::home().join("format.json").exists() {
+        println!(
+            "wrote {} (format 2: a hook or app of an older cyber stops with engine-too-old instead of giving one workspace's notes to another's sessions)",
+            config::home().join("format.json").display()
+        );
+    }
+    println!(
+        "added {} to config.toml; this home has {} workspaces now:",
+        super::visible(&root.display().to_string()),
+        after.workspaces.len()
+    );
+    for entry in &after.workspaces {
+        println!("  {}", super::visible(&entry.path.display().to_string()));
+    }
 }
 
 fn starter(root: &Path, notes_dir: &str, entry_note: &str) -> Result<()> {

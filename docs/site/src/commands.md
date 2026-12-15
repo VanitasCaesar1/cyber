@@ -100,7 +100,7 @@ On a machine that is not set up, or whose first run was left unfinished, `cyber`
 | 4. Draft | Asks first: it names your own model command and the number of calls it would take. Each draft prints with the reviewer's verdict. | Redacted turns, to your own model provider, after a yes |
 | 5. Keep | Shows each rule with its evidence: keep, edit, dismiss, or leave the rest for later. In the first run you choose each rule yourself. | Nothing |
 | 6. Deliver | Lists the files each agent's hooks would write, ticks every agent, and installs the ones you confirm. It then prints the start block the next session will get. An agent left unticked is recorded as declined. | Nothing |
-| 7. Schedule | Asks to run every night at 03:30, or at a time you type. It indexes every 10 minutes and runs the night pass at that time. Without a notes folder it installs the indexing only. | Nothing |
+| 7. Schedule | Asks to run every night at 03:30, or at a time you type. It indexes every 10 minutes and runs the night pass at that time. With no workspace it still installs both jobs: the night pass then drafts person and repository rules and dreams no notes. | Nothing |
 
 Without a terminal on standard input, `cyber` asks nothing: it prints what it found and the two ways to go on, and writes nothing. `--yes` takes every default: every agent's history, every agent's hooks, the night pass at 03:30. It still never drafts, because drafting sends your history to a model: `--yes --draft` drafts too, and leaves each rule it drafted waiting for you in `cyber lessons`. With no model command on `PATH` the run stops after step 3 and names the programs it looked for and `cyber runners add`. A run you left with `q` is recorded as skipped, and the next `cyber` offers to pick it up where it stopped; `--yes` does so without asking. [`cyber setup`](#cyber-setup) is unchanged.
 
@@ -156,7 +156,7 @@ cyber setup [--agent claude-code|codex] [--workspace <dir>] [--notes-dir <dir>] 
 
 The whole first run, for every agent found on the machine or for the one you name, the command the Claude Code plugin's `/cyber:setup` and the Codex plugin's `$cyber` run. Without `--yes` it prints its steps and writes nothing; with `--yes` it runs them, as this binary, and stops at the first that fails:
 
-1. `cyber init` with the project, the notes folder (`notes` by default) and the entry note (`<notes>/START HERE.md`), creating them if missing. Skipped when Cyber's workspace is already this project. When Cyber's workspace is another folder it exits 1 and names the `cyber init … --force` that would move it: Cyber has one workspace per machine.
+1. `cyber init` with the project, the notes folder (`notes` by default) and the entry note (`<notes>/START HERE.md`), creating them if missing. Skipped when this project is already one of Cyber's workspaces. When Cyber lists other workspaces it adds this one to the list, the way `cyber init` does, and leaves the others as they are.
 2. `cyber hooks install --all --yes` (with `--agent <agent>` when you name one): Cyber's hooks in each agent's own user-level settings, for every session on the machine ([`cyber hooks`](#cyber-hooks)). Unless you name Codex, it also removes Cyber's exact copy from the project's `.claude/settings.local.json`, which an older Cyber wrote there.
 3. `cyber ingest`: the history already on the machine.
 
@@ -483,7 +483,7 @@ With a loadout, `cyber claude` passes one `--settings '{"skillOverrides":{…:"o
 cyber init [--workspace <path>] [--notes-dir <dir>] [--entry-note <file>] [--add-root <path>]... [--force]
 ```
 
-Writes `config.toml` in your home and, if it does not exist, the workspace's `.cyber/`. With no flags and outside a workspace it writes a history-only configuration, the same one `cyber start` writes.
+Writes `config.toml` in your home and, if it does not exist, the workspace's `.cyber/`. With no flags and outside a workspace it writes a history-only configuration, the same one `cyber start` writes. When `config.toml` already exists, `init` for another workspace adds a `[[workspaces]]` table for it (the first one keeps the `workspace` key), writes `format.json` (home format 2) before that table so an older hook or app stops with `engine-too-old` instead of serving the wrong notes, prints what it added, and leaves every other entry and folder alone. Adding a path already listed changes nothing, and a second clone of a notes folder whose workspace id is already listed is refused.
 
 | Flag | Meaning |
 |---|---|
@@ -491,9 +491,9 @@ Writes `config.toml` in your home and, if it does not exist, the workspace's `.c
 | `--notes-dir <dir>` | The notes directory, relative to the workspace, without `..`. Needed to create `.cyber/`. |
 | `--entry-note <file>` | The entry note, relative to the workspace, without `..`. Needed to create `.cyber/`. |
 | `--add-root <path>` | Another folder of transcripts to read, absolute or under `~/`. Repeatable. |
-| `--force` | Overwrite `config.toml` and the files `init` writes under `.cyber/` (including the core pack). |
+| `--force` | Re-initialise this workspace only: overwrite the files `init` writes under `.cyber/` (including the core pack), keeping its workspace id. Its own entry in `config.toml` is kept or added; other entries, other workspaces' folders and the rest of `config.toml` are not touched. |
 
-`--notes-dir` and `--entry-note` must be given together. Without `--force`, `init` refuses (exit 1, naming the path) if `config.toml` exists, or if you give the two flags for a workspace that already has a `.cyber/`. It checks everything before it writes anything. It prints `wrote <path>` or `kept <path>` for each path. If `.cyber/` exists and you give neither flag, it keeps `.cyber/` and writes only `config.toml`. In a workspace that is already set up (its `config.toml` names this workspace), `init` with no flags does not refuse: it only adds the git rules below and says so.
+`--notes-dir` and `--entry-note` must be given together. Without `--force`, `init` refuses (exit 1, naming the path) if `config.toml` exists and there is no workspace to add, or if you give the two flags for a workspace that already has a `.cyber/`. It checks everything before it writes anything. It prints `wrote <path>` or `kept <path>` for each path. If `.cyber/` exists and you give neither flag, it keeps `.cyber/` and writes only `config.toml`. In a workspace that is already set up (its `config.toml` names this workspace), `init` with no flags does not refuse: it only adds the git rules below and says so.
 
 Whenever it writes or keeps a workspace, `init` adds the lines that are missing (and only those) to `.cyber/.gitignore` (`snapshots/`, `sessions/`, `reports/`, `dream-state.json`), the workspace's `.gitignore` (`/<log_path>`) and its `.gitattributes` (`/<notes_dir>/**/*.md merge=union`), printing `updated <path>` for a file that gained lines. See [Sharing a brain in a team](sharing.md).
 
@@ -1054,11 +1054,13 @@ On success it prints one line: the report's path, then the counts of the run.
 
 It prints each pass's skip reason (`consolidate: no note to work on`) and, when nothing was proposed, what dreaming needs: notes that the window's sessions touched. The window is the last 24 hours on a first run.
 
+With several workspaces it dreams each in turn (a workspace whose folder is missing, or whose settings refuse writes, is skipped with the reason) and runs the lessons pass once over all of them. With no workspace it indexes, prints `no workspace is set up, so there are no notes to dream; cyber init adds one`, and runs the lessons pass, which drafts person and repository rules.
+
 A run ingests new transcripts first. If another ingest holds the lock, the run goes on with the index as it is, and the `Inputs` section of its report says so.
 
-Exit codes: 0 on success; 1 when it cannot start, because Cyber is not set up or has no notes folder (as with every command that needs one); 2 when the run fails, for example when the model cannot be reached or `--pass` names no pass. A failed run still writes its report, with `status: failed`.
+Exit codes: 0 on success; 1 when it cannot start, because Cyber is not set up; 2 when the run fails, for example when the model cannot be reached or `--pass` names no pass. A failed run still writes its report, with `status: failed`.
 
-Before it does anything else, a full `cyber dream` reviews the rules [`cyber remember`](#cyber-remember) left waiting for their check and keeps each one a reviewer confirms, in a home with no workspace too. The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it. After the lessons pass of a full run, `cyber dream` also measures the last 14 days of [coverage](#cyber-doctor) and writes `state/health.json` in your home: when it ran, the delivery rate, whether that is under 99%, and whether the pass finished, failed or stopped at a usage limit. [`cyber digest`](#cyber-digest) reads it. A run with `--dry-run`, `--pass` or `--no-lessons`, or in a home with no workspace, writes none.
+Before it does anything else, a full `cyber dream` reviews the rules [`cyber remember`](#cyber-remember) left waiting for their check and keeps each one a reviewer confirms, in a home with no workspace too. The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false` (that workspace's sessions are then left out of the pass; the others are not). A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it. After the lessons pass of a full run, `cyber dream` also measures the last 14 days of [coverage](#cyber-doctor) and writes `state/health.json` in your home: when it ran, the delivery rate, whether that is under 99%, and whether the pass finished, failed or stopped at a usage limit. [`cyber digest`](#cyber-digest) reads it. A run with `--dry-run`, `--pass` or `--no-lessons` writes none; a full run in a home with no workspace writes it.
 
 ## cyber lessons
 
@@ -1316,7 +1318,7 @@ Schedules ingest and dreaming. On macOS it manages two launchd jobs; see [Schedu
 | `uninstall` | Unloads both jobs and removes their files. Prints `removed <path>` or `<path> was not installed`. | Prints the commands that remove what you added. |
 | `status` | Prints one line per job: `<label>: loaded`, `loaded, but <why>` (the reason `cyber doctor` gives, such as `its last run exited with code 2`), `installed but not loaded`, `not installed`, or `loaded from <path>, but <file> is missing`. | Prints the commands that check cron and systemd. |
 
-Exit 0 elsewhere. Without a notes folder, `install` schedules the ingest job only.
+Exit 0 elsewhere. With no workspace, `install` still schedules both jobs and says the night pass will draft person and repository rules only; `cyber init` adds a workspace whose notes it also dreams.
 
 ## cyber packs
 

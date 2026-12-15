@@ -22,7 +22,7 @@ In Claude Code, `/cyber:setup`; in Codex, *set up cyber for this project* (the `
 One command composes the existing ones, so the skills stay short and the first run can be tested without a model: `cyber setup [--agent claude-code|codex] [--workspace <dir>] [--notes-dir <dir>] [--entry-note <note>] [--yes]`. It runs each step as the same binary (`current_exe`), from the project, and stops at the first failure with that command's own message. It follows cyber's rule for commands that write: print without `--yes`, write with it.
 
 - **The project** is `--workspace`, else the Git root around the current directory, else the current directory.
-- **Init is skipped** when the configured workspace is this project. When it is another folder, setup exits 1 and names the `cyber init … --force` that would move it, rather than moving it: cyber has one workspace per machine, and replacing it silently would leave the first project's sessions without a start block.
+- **Init is skipped** when this project is already one of the listed workspaces. When it is not, setup runs `cyber init` for it, which adds it to the list and leaves the other workspaces as they are ([one memory](one-memory.md)).
 - **Hooks** are the agent's: Claude Code's go to the project's `.claude/settings.local.json` (personal; the plugin's own hook then stays silent, so the block is given once), Codex's to `$CODEX_HOME/hooks.json`.
 - **No schedule.** `cyber schedule install` writes launchd jobs that run a model every night; it stays a separate step the person agrees to.
 

@@ -899,10 +899,7 @@ fn keep_rule_by(
     lesson.save(&cfg.home)?;
     let mut replaced = Vec::new();
     for old in lesson.links.supersedes.clone() {
-        replaced.push(match ws {
-            Some(ws) => supersede(cfg, ws, old, id, now)?,
-            None => supersede_record(cfg, old, id, now)?,
-        });
+        replaced.push(supersede_in(cfg, ws, old, id, now)?);
     }
     if !repository && crate::fleet::marks::is_primary(&cfg.home) {
         let _ = crate::fleet::marks::record_undecided(
@@ -1037,7 +1034,11 @@ pub fn review_requested(cfg: &Config, ws: Option<&Workspace>, now: OffsetDateTim
                 break;
             }
         };
-        match settle_remembered(cfg, ws, l.id, review, now) {
+        let own = l
+            .rule_scope()
+            .and_then(|scope| workspace_of(cfg, &scope))
+            .filter(|w| w.check_can_write().is_ok());
+        match settle_remembered(cfg, own.as_ref().or(ws), l.id, review, now) {
             Ok(Settled::Kept(kept)) => out.push(format!(
                 "remember kept: {} (from the person's words; cyber undo {} takes it back)",
                 kept.lesson.title, l.id
@@ -1193,7 +1194,34 @@ pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
 
 pub const AUTO_KEEP_SESSIONS: usize = 3;
 
-pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<String> {
+pub const AUTO_KEEP_REPOSITORIES: usize = 2;
+
+fn note_workspace<'a>(
+    cfg: &Config,
+    workspaces: &'a [Workspace],
+    scope: &RuleScope,
+) -> Option<&'a Workspace> {
+    let RuleScope::Note(which) = scope else {
+        return None;
+    };
+    let named = match which {
+        Some(id) => workspaces
+            .iter()
+            .find(|ws| crate::accept::key(Some(ws)) == *id),
+        None => workspaces.iter().find(|ws| cfg.is_key_workspace(&ws.root)),
+    };
+    named.or(match workspaces {
+        [only] => Some(only),
+        _ => None,
+    })
+}
+
+pub fn auto_keep(
+    cfg: &Config,
+    workspaces: &[Workspace],
+    places: &route::Places<'_>,
+    now: OffsetDateTime,
+) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(all) = list(&cfg.home) else {
         return out;
@@ -1206,17 +1234,21 @@ pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<Strin
         {
             continue;
         }
-        match keep_rule_by(
-            cfg,
-            Some(ws),
-            l.id,
-            None,
-            None,
-            false,
-            now,
-            Keeper::Auto,
-            None,
-        ) {
+        let scope = l.rule_scope();
+        if scope.as_ref().is_some_and(RuleScope::is_person) {
+            let repositories: BTreeSet<String> = l
+                .evidence
+                .iter()
+                .filter_map(|e| places.repository(&e.session))
+                .collect();
+            if repositories.len() < AUTO_KEEP_REPOSITORIES {
+                continue;
+            }
+        }
+        let ws = scope
+            .as_ref()
+            .and_then(|scope| note_workspace(cfg, workspaces, scope));
+        match keep_rule_by(cfg, ws, l.id, None, None, false, now, Keeper::Auto, None) {
             Ok(_) => out.push(format!(
                 "auto_keep kept: {} (seen in {} sessions; cyber undo {} takes it back)",
                 l.title, l.seen.sessions, l.id
@@ -1256,6 +1288,23 @@ fn log_kept(
         .map_err(|e| Error::io_at(&path, e))?;
     writeln!(f, "{line}").map_err(|e| Error::io_at(&path, e))?;
     Ok(())
+}
+
+fn supersede_in(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    old: Ulid,
+    by: Ulid,
+    now: OffsetDateTime,
+) -> Result<String> {
+    let own = get(&cfg.home, old)
+        .ok()
+        .and_then(|l| l.rule_scope())
+        .and_then(|scope| workspace_of(cfg, &scope));
+    match own.as_ref().or(ws) {
+        Some(ws) => supersede(cfg, ws, old, by, now),
+        None => supersede_record(cfg, old, by, now),
+    }
 }
 
 fn supersede_record(cfg: &Config, old: Ulid, by: Ulid, now: OffsetDateTime) -> Result<String> {
@@ -1681,10 +1730,10 @@ pub const MAX_DRAFTS: u32 = 3;
 pub const DISMISSED_SESSIONS: usize = 2;
 pub const DISMISSED_DAYS: i64 = 14;
 
-pub fn scan(cfg: &Config, ws: &Workspace, days: u32, dry_run: bool) -> Result<Scanned> {
+pub fn scan(cfg: &Config, workspaces: &[Workspace], days: u32, dry_run: bool) -> Result<Scanned> {
     scan_with(
         cfg,
-        ws,
+        workspaces,
         &ScanOptions {
             days,
             dry_run,
@@ -1728,7 +1777,43 @@ pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -
     }
 }
 
-pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Scanned> {
+struct TeamView {
+    shared: Vec<team::Shared>,
+    groups: Vec<Vec<usize>>,
+}
+
+struct Served<'a> {
+    ws: &'a Workspace,
+    notes: Notes,
+    writable: bool,
+    team: Option<TeamView>,
+}
+
+pub(crate) fn reach_of(
+    places: &route::Places<'_>,
+    serving_at: &dyn Fn(&Path) -> Option<usize>,
+    c: &detect::Cluster,
+) -> draft::Reach {
+    let found: Vec<route::Place> = c.evidence.iter().map(|e| places.of(&e.session)).collect();
+    let serving = match found.first().and_then(|p| p.workspace.as_ref()) {
+        Some(first) if found.iter().all(|p| p.workspace.as_ref() == Some(first)) => {
+            serving_at(first)
+        }
+        _ => None,
+    };
+    let keys: BTreeSet<String> = found.iter().filter_map(|p| p.repository.clone()).collect();
+    let repositories = match keys.len() {
+        0 => draft::Repositories::None,
+        1 => draft::Repositories::One(keys.into_iter().next().unwrap_or_default()),
+        _ => draft::Repositories::Many,
+    };
+    draft::Reach {
+        serving,
+        repositories,
+    }
+}
+
+pub fn scan_with(cfg: &Config, workspaces: &[Workspace], opts: &ScanOptions) -> Result<Scanned> {
     let now = OffsetDateTime::now_utc();
     let offset = crate::usage::local_offset_at(now);
     let index = Index::open(&cfg.home, false)?;
@@ -1737,9 +1822,14 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     let dry_run = opts.dry_run;
     let since = now - time::Duration::days(i64::from(days.clamp(1, 30)));
     let sessions = detect::session_count(&rollup, since)?;
-    let failures = detect::failures(&index, &rollup, since, offset)?;
-    let notes = Notes::scan(&ws.notes_root())?;
-    let mut records = list(&cfg.home)?;
+    let entries: Vec<crate::config::Entry> = workspaces
+        .iter()
+        .map(|ws| crate::config::Entry {
+            path: ws.root.clone(),
+            from_key: cfg.is_key_workspace(&ws.root),
+        })
+        .collect();
+    let places = route::Places::new(&index, entries)?;
     let mut out = Scanned {
         state: State {
             at: Some(now),
@@ -1749,6 +1839,48 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         },
         ..Scanned::default()
     };
+    let mut served: Vec<Served<'_>> = Vec::new();
+    let mut left_out: Vec<PathBuf> = Vec::new();
+    for ws in workspaces {
+        if !ws.lessons {
+            left_out.push(ws.root.clone());
+            continue;
+        }
+        match Notes::scan(&ws.notes_root()) {
+            Ok(notes) => {
+                let writable = ws.check_can_write().is_ok();
+                let team = (writable && team::enabled(ws)).then(|| {
+                    let shared = team::read(ws);
+                    let groups = team::groups(&shared);
+                    TeamView { shared, groups }
+                });
+                served.push(Served {
+                    ws,
+                    notes,
+                    writable,
+                    team,
+                });
+            }
+            Err(err) => {
+                out.notes
+                    .push(format!("workspace {} skipped: {err}", ws.root.display()));
+                left_out.push(ws.root.clone());
+            }
+        }
+    }
+    let serving_at = |root: &Path| served.iter().position(|s| s.ws.root == root && s.writable);
+    let is_left_out = |session: &str| {
+        !left_out.is_empty()
+            && places
+                .of(session)
+                .workspace
+                .is_some_and(|w| left_out.contains(&w))
+    };
+    let failures: Vec<detect::Cluster> = detect::failures(&index, &rollup, since, offset)?
+        .into_iter()
+        .filter(|c| c.sessions.is_empty() || !c.sessions.iter().all(|s| is_left_out(s)))
+        .collect();
+    let mut records = list(&cfg.home)?;
 
     let corrections_since = if opts.backfill {
         OffsetDateTime::UNIX_EPOCH
@@ -1756,6 +1888,10 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         now - time::Duration::days(CORRECTION_DAYS)
     };
     let (_, items) = detect::corrections(&index, &rollup, corrections_since)?;
+    let items: Vec<_> = items
+        .into_iter()
+        .filter(|(e, _)| !is_left_out(&e.session))
+        .collect();
     let mut store = groups::Store::load(&cfg.home)?;
     let titles = |g: &groups::Group| {
         g.lesson
@@ -1799,8 +1935,13 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     if store.covered_from.is_none_or(|c| c > corrections_since) && placed.left == 0 {
         store.covered_from = Some(corrections_since);
     }
+    let kept_member = |m: &groups::Member| {
+        m.session
+            .as_deref()
+            .is_none_or(|session| !is_left_out(session))
+    };
     for g in store.groups.iter_mut().filter(|g| g.lesson.is_none()) {
-        let Some(cluster) = g.cluster(offset) else {
+        let Some(cluster) = g.cluster_where(offset, kept_member) else {
             continue;
         };
         if let Some(l) = records
@@ -1816,7 +1957,7 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     }
     let mut clusters: Vec<(Option<Ulid>, detect::Cluster)> = Vec::new();
     for g in &store.groups {
-        let Some(mut c) = g.cluster(offset) else {
+        let Some(mut c) = g.cluster_where(offset, kept_member) else {
             continue;
         };
         c.reverses = reversed(&store, &records, g).map(|(_, rule)| rule);
@@ -1825,62 +1966,67 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     out.state.candidates = clusters.len() + failures.len();
     clusters.extend(failures.into_iter().map(|c| (None, c)));
 
-    let team_on = team::enabled(ws);
-    let shared = if team_on { team::read(ws) } else { Vec::new() };
-    let team_groups = team::groups(&shared);
     let member = cfg
         .member
         .clone()
         .filter(|m| crate::settings::valid_handle(m));
-    let writes_shared =
-        team_on && !dry_run && member.is_some() && team::Share::of(cfg) == team::Share::Rules;
+    let writes_shared = !dry_run && member.is_some() && team::Share::of(cfg) == team::Share::Rules;
 
     let outdated_groups: BTreeSet<Ulid> = store.groups.iter().filter_map(|g| g.reverses).collect();
     let mut to_draft: Vec<(Option<Ulid>, detect::Cluster)> = Vec::new();
     for (gid, cluster) in clusters {
-        let team_has = team_on && cluster.kind == Kind::Correction && {
-            match team::find_group(&shared, &team_groups, &cluster.terms) {
-                None => false,
-                Some(tg) => {
-                    let group = &team_groups[tg];
-                    let held = match team::state(&shared, group) {
-                        team::State::Kept | team::State::Crossed => true,
-                        team::State::Open => true,
-                        team::State::Dismissed => {
-                            let at = team::decisions(&shared, group)
-                                .iter()
-                                .map(|d| d.record.sessions_at)
-                                .max()
-                                .unwrap_or(0);
-                            team::sessions(&shared, group) < at + REOPEN_AFTER
+        let reach = reach_of(&places, &serving_at, &cluster);
+        let team_at = reach
+            .serving
+            .and_then(|at| served[at].team.as_ref().map(|t| (at, t)));
+        let team_has = cluster.kind == Kind::Correction
+            && team_at.is_some_and(|(at, view)| {
+                let (shared, team_groups) = (&view.shared, &view.groups);
+                match team::find_group(shared, team_groups, &cluster.terms) {
+                    None => false,
+                    Some(tg) => {
+                        let group = &team_groups[tg];
+                        let held = match team::state(shared, group) {
+                            team::State::Kept | team::State::Crossed => true,
+                            team::State::Open => true,
+                            team::State::Dismissed => {
+                                let at = team::decisions(shared, group)
+                                    .iter()
+                                    .map(|d| d.record.sessions_at)
+                                    .max()
+                                    .unwrap_or(0);
+                                team::sessions(shared, group) < at + REOPEN_AFTER
+                            }
+                        };
+                        if held {
+                            out.state.shared_matched += 1;
+                            if writes_shared {
+                                let mine = records.iter().find(|l| record_of(l, gid, &cluster));
+                                let dir = mine
+                                    .and_then(|l| l.shared.clone())
+                                    .filter(|d| group.iter().any(|&i| shared[i].dir == *d))
+                                    .unwrap_or_else(|| shared[group[0]].dir.clone());
+                                let _ = team::write_seen(
+                                    served[at].ws,
+                                    member.as_deref().unwrap_or_default(),
+                                    &dir,
+                                    &team::Counts {
+                                        sessions: cluster.sessions.len(),
+                                        first: cluster.first,
+                                        last: cluster.last,
+                                        most_in_a_day: cluster.most_in_a_day,
+                                        agents: cluster.profiles.iter().cloned().collect(),
+                                    },
+                                )
+                                .map_err(|err| {
+                                    out.notes.push(format!("team record not written: {err}"));
+                                });
+                            }
                         }
-                    };
-                    if held {
-                        out.state.shared_matched += 1;
-                        if writes_shared {
-                            let mine = records.iter().find(|l| record_of(l, gid, &cluster));
-                            let dir = mine
-                                .and_then(|l| l.shared.clone())
-                                .filter(|d| group.iter().any(|&i| shared[i].dir == *d))
-                                .unwrap_or_else(|| shared[group[0]].dir.clone());
-                            team::write_seen(
-                                ws,
-                                member.as_deref().unwrap_or_default(),
-                                &dir,
-                                &team::Counts {
-                                    sessions: cluster.sessions.len(),
-                                    first: cluster.first,
-                                    last: cluster.last,
-                                    most_in_a_day: cluster.most_in_a_day,
-                                    agents: cluster.profiles.iter().cloned().collect(),
-                                },
-                            )?;
-                        }
+                        held
                     }
-                    held
                 }
-            }
-        };
+            });
         let group = gid.and_then(|id| store.get(id));
         let outdated = gid.is_some_and(|id| outdated_groups.contains(&id));
         match records.iter_mut().find(|l| record_of(l, gid, &cluster)) {
@@ -1928,38 +2074,82 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
                 .cloned(),
         );
     }
-    let only: Vec<detect::Cluster> = chosen.iter().map(|(_, c)| c.clone()).collect();
-    let drafted = draft::draft_clusters(cfg, ws, &notes, &only, &mut out)?;
-    for ((gid, cluster), outcome) in chosen.iter().zip(drafted) {
-        let Some(outcome) = outcome else { continue };
-        let lesson = settle(
-            cfg,
-            &index,
-            &mut store,
-            &mut records,
-            *gid,
-            cluster,
-            outcome,
-            now,
-            !dry_run,
-        )?;
-        if lesson.status == Status::Pending {
-            out.state.confirmed += 1;
-            out.confirmed.push(lesson);
+    let at_notes: Vec<(&Workspace, &Notes)> = served.iter().map(|s| (s.ws, &s.notes)).collect();
+    for round in 0..2 {
+        let jobs: Vec<draft::Job<'_>> = chosen
+            .iter()
+            .map(|(_, c)| draft::Job {
+                cluster: c,
+                reach: reach_of(&places, &serving_at, c),
+            })
+            .collect();
+        let drafted = draft::draft_clusters(cfg, &at_notes, &jobs, &mut out)?;
+        let mut again: Vec<(Option<Ulid>, detect::Cluster)> = Vec::new();
+        for ((gid, cluster), outcome) in chosen.iter().zip(drafted) {
+            let Some(outcome) = outcome else { continue };
+            if let (0, Some(gid), true) = (round, gid, asks_for_repository(&outcome)) {
+                let created = store.split(
+                    *gid,
+                    |m| m.session.as_deref().and_then(|s| places.repository(s)),
+                    now,
+                );
+                if !created.is_empty() {
+                    for id in std::iter::once(*gid).chain(created) {
+                        let Some(g) = store.get(id) else { continue };
+                        if let Some(mut c) = g.cluster_where(offset, kept_member) {
+                            c.reverses = reversed(&store, &records, g).map(|(_, rule)| rule);
+                            again.push((Some(id), c));
+                        }
+                    }
+                    continue;
+                }
+            }
+            let lesson = settle(
+                cfg,
+                &index,
+                &mut store,
+                &mut records,
+                *gid,
+                cluster,
+                outcome,
+                now,
+                !dry_run,
+            )?;
+            if lesson.status == Status::Pending {
+                out.state.confirmed += 1;
+                out.confirmed.push(lesson);
+            }
         }
-    }
-    if team_on && !dry_run {
-        share_after_scan(cfg, ws, &index, &mut records, member.as_deref(), &mut out)?;
+        if again.is_empty() {
+            break;
+        }
+        chosen = again;
     }
     if !dry_run {
+        for s in served.iter().filter(|s| s.team.is_some()) {
+            share_after_scan(cfg, s.ws, &index, &mut records, member.as_deref(), &mut out)?;
+        }
         store.save(&cfg.home)?;
         if cfg.remember.auto_keep {
-            let kept = auto_keep(cfg, ws, now);
+            let kept = auto_keep(cfg, workspaces, &places, now);
             out.notes.extend(kept);
         }
         out.state.save(&cfg.home)?;
     }
     Ok(out)
+}
+
+fn asks_for_repository(outcome: &draft::Outcome) -> bool {
+    matches!(
+        outcome,
+        draft::Outcome::Reviewed {
+            scope: Some(Scope::Repository),
+            ..
+        }
+    ) || matches!(
+        outcome,
+        draft::Outcome::Reviewed { waits: Some(why), .. } if why == draft::MANY_REPOSITORIES
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2005,6 +2195,9 @@ pub(crate) fn settle(
             rule,
             target,
             scope,
+            repository,
+            workspace,
+            waits,
             review,
             route,
             proposal,
@@ -2014,6 +2207,9 @@ pub(crate) fn settle(
             lesson.rule = rule;
             lesson.target = target;
             lesson.links.scope = scope;
+            lesson.links.repository = repository;
+            lesson.links.workspace = workspace;
+            lesson.other.remove("wait_reason");
             let confirmed = review.verdict == Verdict::Confirm;
             lesson.review = Some(review);
             if confirmed {
@@ -2028,6 +2224,11 @@ pub(crate) fn settle(
                 lesson.set_route(routed);
                 lesson.status = Status::Pending;
                 lesson.closed_sessions = None;
+                if let Some(reason) = waits {
+                    lesson
+                        .other
+                        .insert("wait_reason".to_owned(), serde_json::Value::String(reason));
+                }
             } else {
                 lesson.status = Status::Rejected;
                 lesson.closed_sessions = Some(lesson.seen.sessions);
@@ -2180,7 +2381,17 @@ pub fn scan_routes(cfg: &Config, ws: &Workspace, max_calls: usize) -> Result<Rou
         clusters.push(cluster);
     }
     let mut scanned = Scanned::default();
-    let drafted = draft::draft_clusters(cfg, ws, &notes, &clusters, &mut scanned)?;
+    let jobs: Vec<draft::Job<'_>> = clusters
+        .iter()
+        .map(|cluster| draft::Job {
+            cluster,
+            reach: draft::Reach {
+                serving: Some(0),
+                repositories: draft::Repositories::None,
+            },
+        })
+        .collect();
+    let drafted = draft::draft_clusters(cfg, &[(ws, &notes)], &jobs, &mut scanned)?;
     run.model_calls = scanned.state.model_calls;
     run.notes = scanned.notes;
     for ((mut lesson, group), outcome) in chosen.into_iter().zip(groups_of).zip(drafted) {
@@ -2242,7 +2453,9 @@ fn share_after_scan(
     let confirmed: Vec<Ulid> = out.confirmed.iter().map(|l| l.id).collect();
     for lesson in records.iter_mut() {
         if let (Some(dir), true, Some(m)) = (&lesson.shared, writes, member) {
-            team::write_seen(ws, m, dir, &team::counts_of(lesson))?;
+            if team::from_workspace(lesson, &origins, &roots) {
+                team::write_seen(ws, m, dir, &team::counts_of(lesson))?;
+            }
             continue;
         }
         if lesson.kind != Kind::Correction || !confirmed.contains(&lesson.id) {

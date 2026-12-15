@@ -25,50 +25,58 @@ fn remember_reviews() {
     let Ok(config) = Config::load() else {
         return;
     };
-    let workspace = cyber_core::config::Workspace::load_optional(&config)
-        .ok()
-        .flatten()
-        .filter(|w| w.check_can_write().is_ok());
     let now = OffsetDateTime::now_utc();
-    for line in cyber_core::lessons::review_requested(&config, workspace.as_ref(), now) {
+    for line in cyber_core::lessons::review_requested(&config, None, now) {
         println!("{line}");
     }
 }
 
 pub fn run(args: Args) -> ExitCode {
-    if !(args.dry_run || args.pass.is_some() || args.no_lessons) {
+    let all_passes = !(args.dry_run || args.pass.is_some() || args.no_lessons);
+    if all_passes {
         remember_reviews();
     }
-    let mut stamp: Option<(Config, Option<String>)> = None;
-    let code = match super::load_for_write() {
+    let config = match Config::load() {
+        Ok(config) => config,
         Err(err) => {
             eprintln!("{err:#}");
-            ExitCode::FAILURE
-        }
-        Ok((config, workspace)) => {
-            let ran = dream::run(&config, &workspace, args.pass.as_deref(), args.dry_run);
-            let error = ran.as_ref().err().map(|e| format!("{e:#}"));
-            stamp = Some((config, error));
-            match ran {
-                Ok(summary) => {
-                    println!("{summary}");
-                    if summary.proposals == 0 {
-                        explain_nothing(&summary.report);
-                    }
-                    ExitCode::SUCCESS
-                }
-                Err(err) => {
-                    eprintln!("{err:#}");
-                    ExitCode::from(2)
-                }
+            if all_passes {
+                let _ = lessons_pass(None);
             }
+            return ExitCode::FAILURE;
         }
     };
-    if !(args.dry_run || args.pass.is_some() || args.no_lessons) {
-        let lessons_error = lessons();
-        if let Some((config, error)) = stamp {
-            health(&config, error.or(lessons_error));
+    let ran = dream::run_home(&config, args.pass.as_deref(), args.dry_run);
+    let mut code = ExitCode::SUCCESS;
+    let mut error: Option<String> = ran.failed().map(str::to_owned);
+    if let Some(line) = &ran.ingested {
+        println!("{line}");
+        println!("no workspace is set up, so there are no notes to dream; cyber init adds one");
+    }
+    let several = ran.workspaces.len() > 1;
+    for (path, outcome) in &ran.workspaces {
+        let name = super::visible(&path.display().to_string());
+        match outcome {
+            dream::Dreamed::Done(summary) => {
+                if several {
+                    println!("{name}:");
+                }
+                println!("{summary}");
+                if summary.proposals == 0 {
+                    explain_nothing(&summary.report);
+                }
+            }
+            dream::Dreamed::Skipped(why) => println!("{name}: skipped: {why}"),
+            dream::Dreamed::Failed(why) => {
+                eprintln!("{name}: {}", super::visible(why));
+                code = ExitCode::from(2);
+            }
         }
+    }
+    if all_passes {
+        let lessons_error = lessons_pass(Some(&config));
+        error = error.or(lessons_error);
+        health(&config, error);
     }
     code
 }
@@ -110,16 +118,23 @@ fn health(config: &Config, error: Option<String>) {
     }
 }
 
-fn lessons() -> Option<String> {
-    let Ok((config, workspace)) = super::load_for_write() else {
-        return None;
+fn lessons_pass(loaded: Option<&Config>) -> Option<String> {
+    let config = match loaded {
+        Some(config) => config.clone(),
+        None => Config::load().ok()?,
     };
-    if !workspace.lessons {
-        println!("lessons: off (lessons = false in cyber.toml)");
-        return None;
+    let (workspaces, skipped) = super::loaded_workspaces(&config);
+    for line in &skipped {
+        println!("lessons: {line}");
+    }
+    for ws in workspaces.iter().filter(|w| !w.lessons) {
+        println!(
+            "lessons: {}: off (lessons = false in cyber.toml), so its sessions are left out",
+            super::visible(&ws.root.display().to_string())
+        );
     }
     let days = cyber_core::lessons::first_scan_days(&config.home);
-    match cyber_core::lessons::scan(&config, &workspace, days, false) {
+    match cyber_core::lessons::scan(&config, &workspaces, days, false) {
         Ok(s) => {
             println!(
                 "lessons: {} sessions read, {} candidates, {} confirmed into the Inbox, {} model calls",

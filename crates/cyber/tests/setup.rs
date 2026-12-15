@@ -185,18 +185,28 @@ fn claude_code_a_new_session_starts_with_the_block() {
 }
 
 #[test]
-fn another_workspace_is_named_not_replaced() {
+fn another_workspace_is_added_not_replaced() {
     let m = machine();
     assert!(cyber(&m, &m.project, &["setup", "--yes"]).status.success());
     let other = m.home.join("code/other");
     fs::create_dir_all(other.join(".git")).unwrap();
     let out = cyber(&m, &other, &["setup", "--agent", "codex", "--yes"]);
     let said = text(&out);
-    assert_eq!(out.status.code(), Some(1), "{said}");
-    assert!(said.contains("cyber's workspace is"), "{said}");
-    assert!(said.contains("--force"), "{said}");
-    assert!(!other.join("notes").exists());
-    assert!(!m.home.join(".codex/hooks.json").exists());
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert!(!said.contains("--force"), "{said}");
+    assert!(other.join("notes").is_dir(), "{said}");
+    assert!(m.project.join("notes").is_dir());
+    let config = fs::read_to_string(m.home.join(".cyber/config.toml")).unwrap();
+    assert_eq!(
+        config
+            .lines()
+            .filter(|l| l.trim() == "[[workspaces]]")
+            .count(),
+        1,
+        "{config}"
+    );
+    assert!(config.contains("code/other"), "{config}");
+    assert!(m.home.join(".cyber/format.json").is_file());
 }
 
 fn cyber_in(m: &Machine, dir: &Path, args: &[&str], cyber_home: &Path) -> Output {

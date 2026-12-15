@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -13,7 +14,8 @@ use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::ingest;
 use crate::lessons::detect::{self, Cluster};
-use crate::lessons::draft::{self, BatchFailure, Draft};
+use crate::lessons::draft::{self, BatchFailure, Draft, Reach};
+use crate::lessons::route;
 use crate::lessons::{self, groups, Candidate, Lesson, Scope, Status};
 use crate::model;
 use crate::notes::Notes;
@@ -158,7 +160,7 @@ pub struct Plan {
     ws: Option<Workspace>,
     notes: Option<Notes>,
     store: groups::Store,
-    chosen: Vec<(Ulid, Cluster)>,
+    chosen: Vec<(Ulid, Cluster, Reach)>,
     estimate: Estimate,
 }
 
@@ -220,6 +222,15 @@ impl Plan {
                 .then_with(|| a.0.cmp(&b.0))
         });
         chosen.truncate(MAX_GROUPS);
+        let places = route::Places::new(index, crate::scope::single(ws.map(|w| w.root.as_path())))?;
+        let serving_at = |root: &Path| ws.filter(|w| w.root == root).map(|_| 0);
+        let chosen: Vec<(Ulid, Cluster, Reach)> = chosen
+            .into_iter()
+            .map(|(gid, cluster)| {
+                let reach = lessons::reach_of(&places, &serving_at, &cluster);
+                (gid, cluster, reach)
+            })
+            .collect();
         let notes = match ws {
             Some(ws) => Some(Notes::scan(&ws.notes_root())?),
             None => None,
@@ -229,7 +240,7 @@ impl Plan {
             groups: chosen
                 .iter()
                 .enumerate()
-                .map(|(id, (_, c))| Group {
+                .map(|(id, (_, c, _))| Group {
                     id,
                     quote: c
                         .evidence
@@ -281,9 +292,10 @@ impl Plan {
             slots: self
                 .chosen
                 .into_iter()
-                .map(|(gid, cluster)| Slot {
+                .map(|(gid, cluster, reach)| Slot {
                     gid,
                     cluster,
+                    reach,
                     state: Pending::Waiting,
                 })
                 .collect(),
@@ -306,6 +318,7 @@ enum Pending {
 struct Slot {
     gid: Ulid,
     cluster: Cluster,
+    reach: Reach,
     state: Pending,
 }
 
@@ -357,15 +370,33 @@ impl Drafting {
     }
 
     fn work(&mut self, on: &mut dyn FnMut(&Event)) -> Result<bool> {
-        let waiting: Vec<usize> = (0..self.slots.len())
+        let all_waiting: Vec<usize> = (0..self.slots.len())
             .filter(|i| matches!(self.slots[*i].state, Pending::Waiting))
             .collect();
-        if !waiting.is_empty() && !self.stop.is_stopped() {
+        for with_notes in [true, false] {
+            let waiting: Vec<usize> = all_waiting
+                .iter()
+                .copied()
+                .filter(|i| self.slots[*i].reach.serving.is_some() == with_notes)
+                .collect();
+            if waiting.is_empty() || self.stop.is_stopped() {
+                continue;
+            }
             let refs: Vec<&Cluster> = waiting.iter().map(|i| &self.slots[*i].cluster).collect();
-            let place = self.ws.as_ref().zip(self.notes.as_ref());
+            let place = if with_notes {
+                self.ws.as_ref().zip(self.notes.as_ref())
+            } else {
+                None
+            };
+            let mode = if with_notes {
+                draft::Mode::Notes
+            } else {
+                draft::Mode::Open
+            };
             self.calls += 1;
-            let result =
-                model::with_stop(&self.stop.0, || draft::draft_batch(&self.cfg, place, &refs));
+            let result = model::with_stop(&self.stop.0, || {
+                draft::draft_batch_in(&self.cfg, place, mode, &refs)
+            });
             let batch = match result {
                 Ok(batch) => batch,
                 Err(failure) => {
@@ -395,11 +426,12 @@ impl Drafting {
                             group: *at,
                             title: title.clone(),
                             rule: rule.clone(),
-                            scope: if self.ws.is_some() {
-                                scope.clone()
-                            } else {
-                                Some(Scope::Machine)
-                            },
+                            scope: draft::decide(
+                                scope.as_ref(),
+                                with_notes,
+                                &self.slots[*at].reach,
+                            )
+                            .scope,
                         }));
                         self.slots[*at].state = Pending::Drafted {
                             draft: drafted.clone(),
@@ -428,7 +460,10 @@ impl Drafting {
             let result = model::with_stop(&self.stop.0, || {
                 draft::review_draft(
                     &self.cfg,
-                    self.ws.as_ref(),
+                    self.ws
+                        .as_ref()
+                        .filter(|_| self.slots[at].reach.serving.is_some()),
+                    &self.slots[at].reach,
                     &self.slots[at].cluster,
                     offered,
                     draft,

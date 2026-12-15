@@ -373,7 +373,7 @@ fn a_full_ingest_refuses_to_drop_deleted_transcripts_and_changes_nothing() {
 }
 
 #[test]
-fn dream_without_a_notes_folder_exits_1_like_the_other_commands() {
+fn dream_without_a_notes_folder_indexes_and_runs_the_lessons_pass() {
     let home = home_with_history();
     assert!(cyber(home.path(), &["start", "--yes"]).status.success());
     for args in [
@@ -383,7 +383,7 @@ fn dream_without_a_notes_folder_exits_1_like_the_other_commands() {
     ] {
         let out = cyber(home.path(), args);
         let said = text(&out);
-        assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
-        assert!(said.contains("no notes folder yet"), "{args:?}: {said}");
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {said}");
+        assert!(said.contains("no workspace is set up"), "{args:?}: {said}");
     }
 }

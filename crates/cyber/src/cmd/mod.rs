@@ -157,6 +157,32 @@ pub fn load() -> Result<(Config, Workspace)> {
     load_in(&WorkspacePick::default())
 }
 
+pub fn home_workspace(config: &Config) -> Option<Workspace> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let entry = WorkspacePick::default()
+        .entry(config, &cwd)
+        .ok()
+        .flatten()
+        .or_else(|| config.workspace_entries().into_iter().next())?;
+    Workspace::load_entry(config, &entry).ok()
+}
+
+pub fn loaded_workspaces(config: &Config) -> (Vec<Workspace>, Vec<String>) {
+    let mut loaded = Vec::new();
+    let mut skipped = Vec::new();
+    for (entry, result) in Workspace::load_all(config) {
+        match result {
+            Ok(ws) => loaded.push(ws),
+            Err(err) => skipped.push(format!(
+                "{} skipped: {}",
+                visible(&entry.path.display().to_string()),
+                visible(&err.to_string())
+            )),
+        }
+    }
+    (loaded, skipped)
+}
+
 pub const RECEIPTS_LISTED: &str =
     "cyber view morning lists the changes applied overnight with their receipts, and cyber show note <path> lists a note's";
 

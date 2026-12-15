@@ -134,6 +134,12 @@ fn print_shown(s: &settings::Shown) {
         (Some(_), Some(file)) => println!(".cyber/cyber.toml: {}", file.display()),
         _ => println!("workspace: none (history only, so the workspace settings do not apply)"),
     }
+    if s.workspaces.len() > 1 {
+        println!("workspaces in this home (the workspace settings below are the first's):");
+        for path in &s.workspaces {
+            println!("  {}", super::visible(&path.display().to_string()));
+        }
+    }
     println!();
     let width = s.settings.iter().map(|x| x.key.len()).max().unwrap_or(0);
     for setting in &s.settings {

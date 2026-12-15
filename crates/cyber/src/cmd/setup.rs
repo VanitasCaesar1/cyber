@@ -60,18 +60,19 @@ fn plan(args: &Args, config: Option<&Config>, root: &Path) -> Result<Vec<Step>> 
         .entry_note
         .clone()
         .unwrap_or_else(|| format!("{notes}/START HERE.md"));
-    let configured = config.and_then(|c| c.workspace.clone());
+    let entries = config.map(Config::workspace_entries).unwrap_or_default();
     let mut steps = Vec::new();
-    match configured {
-        Some(ws) if same(&ws, root) => {}
-        Some(ws) => bail!(
-            "cyber's workspace is {}, not {}. cyber has one workspace per machine; to move it here run\n  cyber init --workspace {} --notes-dir {notes} --entry-note \"{entry}\" --force\n(that replaces {} in config.toml)",
-            ws.display(),
-            root.display(),
-            shell_quote(&root.display().to_string()),
-            ws.display(),
-        ),
-        None => steps.push(Step {
+    if !entries.iter().any(|e| same(&e.path, root)) {
+        let writes = if entries.is_empty() {
+            "writes ~/.cyber/config.toml and".to_owned()
+        } else {
+            format!(
+                "adds {root} to the workspaces in config.toml (the {} already there stay as they are) and writes",
+                entries.len(),
+                root = root.display()
+            )
+        };
+        steps.push(Step {
             args: vec![
                 "init".into(),
                 "--workspace".into(),
@@ -82,10 +83,10 @@ fn plan(args: &Args, config: Option<&Config>, root: &Path) -> Result<Vec<Step>> 
                 entry.clone(),
             ],
             what: format!(
-                "writes ~/.cyber/config.toml and {root}/.cyber/, creates {notes}/ and {entry} if they are missing, and adds cyber's lines to .gitignore and .gitattributes (it commits nothing)",
+                "{writes} {root}/.cyber/, creates {notes}/ and {entry} if they are missing, and adds cyber's lines to .gitignore and .gitattributes (it commits nothing)",
                 root = root.display()
             ),
-        }),
+        });
     }
     let hooks_file = match args.agent {
         None => "each agent's user-level settings (every Claude Code profile's settings.json, ~/.codex/hooks.json, ~/.gemini/settings.json, ~/.cursor/hooks.json, for the agents on this machine)",
@@ -165,7 +166,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let agent = args.agent.unwrap_or_default().name();
     if !args.yes {
         println!("cyber setup for {agent} in {}:", root.display());
-        if config.as_ref().and_then(|c| c.workspace.as_ref()).is_some() && steps.len() == 2 {
+        if steps.len() == 2 {
             println!("  (cyber is already set up here: init is skipped)");
         }
         for (i, step) in steps.iter().enumerate() {

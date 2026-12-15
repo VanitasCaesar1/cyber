@@ -610,6 +610,7 @@ fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
 pub struct Shown {
     pub config: PathBuf,
     pub workspace: Option<PathBuf>,
+    pub workspaces: Vec<PathBuf>,
     pub transcript_roots: Vec<String>,
     pub exclude_roots: Vec<String>,
     pub ingest_interval_minutes: u64,
@@ -801,6 +802,11 @@ pub fn show(home: &Path) -> Result<Shown> {
         waiting,
         config: home.join("config.toml"),
         workspace: cfg.workspace.clone(),
+        workspaces: cfg
+            .workspace_entries()
+            .into_iter()
+            .map(|e| e.path)
+            .collect(),
         transcript_roots: cfg.transcript_roots.clone(),
         exclude_roots: cfg.exclude_roots.clone(),
         ingest_interval_minutes: cfg.ingest_interval_minutes,

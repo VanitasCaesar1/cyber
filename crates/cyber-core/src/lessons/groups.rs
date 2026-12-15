@@ -174,12 +174,25 @@ impl Group {
     }
 
     pub fn cluster(&self, offset: UtcOffset) -> Option<Cluster> {
-        let evidence: Vec<Evidence> = self.members.iter().filter_map(Member::evidence).collect();
+        self.cluster_where(offset, |_| true)
+    }
+
+    pub fn cluster_where(
+        &self,
+        offset: UtcOffset,
+        keep: impl Fn(&Member) -> bool,
+    ) -> Option<Cluster> {
+        let evidence: Vec<Evidence> = self
+            .members
+            .iter()
+            .filter(|m| keep(m))
+            .filter_map(Member::evidence)
+            .collect();
         if evidence.is_empty() {
             return None;
         }
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for m in &self.members {
+        for m in self.members.iter().filter(|m| keep(m)) {
             for t in &m.terms {
                 *counts.entry(t.as_str()).or_default() += 1;
             }
@@ -248,6 +261,56 @@ impl Store {
 
     pub fn get_mut(&mut self, id: Ulid) -> Option<&mut Group> {
         self.groups.iter_mut().find(|g| g.id == id)
+    }
+
+    pub fn split(
+        &mut self,
+        gid: Ulid,
+        repository_of: impl Fn(&Member) -> Option<String>,
+        now: OffsetDateTime,
+    ) -> Vec<Ulid> {
+        let Some(group) = self.get(gid) else {
+            return Vec::new();
+        };
+        let keyed: Vec<Option<String>> = group.members.iter().map(&repository_of).collect();
+        let mut counts: BTreeMap<&str, (usize, OffsetDateTime)> = BTreeMap::new();
+        for (m, key) in group.members.iter().zip(&keyed) {
+            if let Some(key) = key {
+                let entry = counts.entry(key.as_str()).or_insert((0, m.at));
+                entry.0 += 1;
+                entry.1 = entry.1.max(m.at);
+            }
+        }
+        if counts.len() < 2 {
+            return Vec::new();
+        }
+        let Some(keep) = counts
+            .iter()
+            .max_by(|a, b| a.1 .0.cmp(&b.1 .0).then_with(|| a.1 .1.cmp(&b.1 .1)))
+            .map(|(key, _)| (*key).to_owned())
+        else {
+            return Vec::new();
+        };
+        let mut moved: BTreeMap<String, Vec<Member>> = BTreeMap::new();
+        let mut stay = Vec::new();
+        for (m, key) in group.members.clone().into_iter().zip(keyed) {
+            match key {
+                Some(key) if key != keep => moved.entry(key).or_default().push(m),
+                _ => stay.push(m),
+            }
+        }
+        if let Some(g) = self.get_mut(gid) {
+            g.members = stay;
+        }
+        let mut created = Vec::new();
+        for (_, mut members) in moved {
+            members.sort_by_key(|m| m.at);
+            let mut group = Group::new(members.remove(0), None, now);
+            group.members.extend(members);
+            created.push(group.id);
+            self.groups.push(group);
+        }
+        created
     }
 
     fn merge(&mut self, into: Ulid, others: &[Ulid]) {

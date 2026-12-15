@@ -1161,11 +1161,13 @@ fn schedule_at_saves_the_time_and_installs_the_jobs_through_launchctl() {
     assert_eq!(rig.state()["state"], "done");
     if cfg!(target_os = "macos") {
         let jobs = scheduled["jobs"].as_array().unwrap();
-        assert_eq!(jobs.len(), 1, "{scheduled}");
-        let plist = rig
-            .home()
-            .join("Library/LaunchAgents/dev.cyber.ingest.plist");
-        assert!(plist.is_file());
+        assert_eq!(jobs.len(), 2, "{scheduled}");
+        for label in ["ingest", "dream"] {
+            let plist = rig
+                .home()
+                .join(format!("Library/LaunchAgents/dev.cyber.{label}.plist"));
+            assert!(plist.is_file(), "{label}");
+        }
         let log = fs::read_to_string(rig.home().join("launchctl.log")).unwrap();
         assert!(log.contains("bootstrap"), "{log}");
     } else {

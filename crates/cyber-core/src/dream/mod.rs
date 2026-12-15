@@ -135,6 +135,62 @@ impl fmt::Display for RunSummary {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dreamed {
+    Done(RunSummary),
+    Skipped(String),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HomeRun {
+    pub ingested: Option<String>,
+    pub workspaces: Vec<(PathBuf, Dreamed)>,
+}
+
+impl HomeRun {
+    pub fn failed(&self) -> Option<&str> {
+        self.workspaces.iter().find_map(|(_, d)| match d {
+            Dreamed::Failed(why) => Some(why.as_str()),
+            _ => None,
+        })
+    }
+}
+
+pub fn run_home(cfg: &Config, pass: Option<&str>, dry_run: bool) -> HomeRun {
+    let entries = cfg.workspace_entries();
+    let mut out = HomeRun::default();
+    if entries.is_empty() {
+        out.ingested = Some(match ingest::ingest(cfg, None, false) {
+            Ok(IngestSummary::AlreadyRunning) => {
+                "ingest: another ingest holds the lock, so this run reads the index as it is"
+                    .to_owned()
+            }
+            Ok(summary) => format!("ingest: {summary}"),
+            Err(err) => format!("ingest failed: {err}"),
+        });
+        return out;
+    }
+    for entry in entries {
+        let outcome = if !entry.path.is_dir() {
+            Dreamed::Skipped(
+                "its folder is missing (an unmounted drive?), so its notes were not dreamed"
+                    .to_owned(),
+            )
+        } else {
+            match Workspace::load_entry(cfg, &entry).and_then(|ws| {
+                ws.check_can_write()?;
+                run(cfg, &ws, pass, dry_run)
+            }) {
+                Ok(summary) => Dreamed::Done(summary),
+                Err(err) => Dreamed::Failed(err.to_string()),
+            }
+        };
+        out.workspaces.push((entry.path, outcome));
+    }
+    out
+}
+
 pub fn run(cfg: &Config, ws: &Workspace, pass: Option<&str>, dry_run: bool) -> Result<RunSummary> {
     run_at(cfg, ws, pass, dry_run, OffsetDateTime::now_utc())
 }

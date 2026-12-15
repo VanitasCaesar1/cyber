@@ -734,6 +734,7 @@ fn with_a_notes_folder_a_workspace_rule_is_kept_into_a_note_with_a_receipt() {
     let fake = Fake::new();
     fake.history(PNPM);
     let (dir, ws) = workspace(&fake);
+    serve_by(&fake, &ws);
     let plan = Plan::prepare(fake.cfg(), Some(&ws)).unwrap();
     let titles = fake.titles_for(&plan);
     let items: Vec<_> = titles
@@ -768,6 +769,16 @@ fn with_a_notes_folder_a_workspace_rule_is_kept_into_a_note_with_a_receipt() {
     assert!(dir.path().join(".cyber").exists());
 }
 
+fn serve_by(fake: &Fake, ws: &Workspace) {
+    let conn = rusqlite::Connection::open(fake.home().join(crate::index::FILE_NAME)).unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO session_scopes(session_id, kind, key, folder, root, resolved_at) \
+         SELECT id, 'folder', ?1, ?1, NULL, '2026-01-01T00:00:00Z' FROM sessions",
+        [ws.root.to_string_lossy().as_ref()],
+    )
+    .unwrap();
+}
+
 fn draft_prompt_items(prompt: &str) -> Vec<serde_json::Value> {
     let start =
         prompt.find("<<<UNTRUSTED lessons>>>\n").unwrap() + "<<<UNTRUSTED lessons>>>\n".len();
@@ -783,6 +794,7 @@ fn each_groups_evidence_is_what_the_draft_call_sends() {
     let fake = Fake::new();
     fake.history(PNPM);
     let (_dir, ws) = workspace(&fake);
+    serve_by(&fake, &ws);
     let plan = Plan::prepare(fake.cfg(), Some(&ws)).unwrap();
     let estimate = plan.estimate().clone();
     assert_eq!(estimate.groups.len(), 2);

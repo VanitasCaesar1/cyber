@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -12,11 +13,12 @@ use super::groups::{Group, Source};
 use super::{
     team, Applied, CheckProposal, GuardProposal, Keeper, Lesson, Proposal, Replay, Route, Status,
 };
-use crate::config::{Config, Workspace};
+use crate::config::{self, Config, Entry, Workspace};
 use crate::error::{Error, Result};
 use crate::guard::{self, Action, Rule};
 use crate::hooks::{self, GuardAgent};
 use crate::index::Index;
+use crate::scope::{self, StoredScope, Where};
 use crate::session_meta::{self, TurnKind};
 
 pub const NOISE_BAR: f64 = 0.01;
@@ -247,6 +249,92 @@ pub fn validate_check(p: &CheckProposal) -> std::result::Result<String, String> 
     Ok(text)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    pub repository: Option<String>,
+    pub workspace: Option<PathBuf>,
+}
+
+fn stored_repository(stored: &StoredScope) -> Option<String> {
+    matches!(
+        stored.kind.as_str(),
+        "repository-remote" | "repository-path"
+    )
+    .then(|| stored.key.clone())
+    .flatten()
+}
+
+pub fn session_place(
+    index: &Index,
+    scopes: &HashMap<String, StoredScope>,
+    entries: &[Entry],
+    session: &str,
+) -> Place {
+    if let Some(stored) = scopes.get(session) {
+        return Place {
+            repository: stored_repository(stored),
+            workspace: scope::from_stored(entries, stored).workspace,
+        };
+    }
+    let cwd = index
+        .source(session)
+        .ok()
+        .flatten()
+        .and_then(|(tool, path)| session_meta::origin(session, &tool, &path).cwd);
+    let Some(cwd) = cwd else {
+        return Place::default();
+    };
+    let resolved = scope::resolve(entries, &cwd, config::user_home().as_deref());
+    Place {
+        repository: match resolved.at {
+            Where::Repository(key) => Some(key.key()),
+            _ => None,
+        },
+        workspace: resolved.workspace,
+    }
+}
+
+pub fn session_repo(
+    index: &Index,
+    scopes: &HashMap<String, StoredScope>,
+    session: &str,
+) -> Option<String> {
+    session_place(index, scopes, &[], session).repository
+}
+
+pub struct Places<'a> {
+    index: &'a Index,
+    scopes: HashMap<String, StoredScope>,
+    entries: Vec<Entry>,
+    cache: RefCell<HashMap<String, Place>>,
+}
+
+impl<'a> Places<'a> {
+    pub fn new(index: &'a Index, entries: Vec<Entry>) -> Result<Places<'a>> {
+        Ok(Places {
+            index,
+            scopes: index.scopes()?,
+            entries,
+            cache: RefCell::new(HashMap::new()),
+        })
+    }
+
+    pub fn of(&self, session: &str) -> Place {
+        if let Some(place) = self.cache.borrow().get(session) {
+            return place.clone();
+        }
+        let place = session_place(self.index, &self.scopes, &self.entries, session);
+        self.cache
+            .borrow_mut()
+            .insert(session.to_owned(), place.clone());
+        place
+    }
+
+    pub fn repository(&self, session: &str) -> Option<String> {
+        self.of(session).repository
+    }
+}
+
 pub fn evidence_repo(index: &Index, group: &Group) -> Option<String> {
     let scopes = index.scopes().ok()?;
     let mut keys = group
@@ -254,12 +342,7 @@ pub fn evidence_repo(index: &Index, group: &Group) -> Option<String> {
         .iter()
         .filter(|m| m.source == Source::Correction)
         .filter_map(|m| m.session.as_deref())
-        .map(|s| {
-            scopes
-                .get(s)
-                .filter(|sc| matches!(sc.kind.as_str(), "repository-remote" | "repository-path"))
-                .and_then(|sc| sc.key.clone())
-        });
+        .map(|s| session_repo(index, &scopes, s));
     let first = keys.next()??;
     keys.all(|k| k.as_deref() == Some(first.as_str()))
         .then_some(first)
