@@ -51,7 +51,7 @@ Each one is written and reviewed before its code. The [Detailed Implementation P
 |---|---|---|---|---|
 | 1 | [`coverage.md`](coverage.md) | Every hook run logged, `cyber doctor --coverage`, hooks installed for every profile and agent, resolving each session to its repository. | 1.0 | Approved, built |
 | 2 | [`one-memory.md`](one-memory.md) | One home per person, with repositories as scopes; workspaces as optional notes. | 1.1 | In review |
-| 2a | [`home-merge.md`](home-merge.md) | Merging today's separate homes into one, with a dry run, a snapshot and an undo. | 1.1 | In review |
+| 2a | [`home-merge.md`](home-merge.md) | Merging today's separate homes into one, with a dry run, a copy of what it changes and an undo. | 1.1 | In review |
 | 2b | [`rename.md`](rename.md) | The name, everywhere, in one step: the binary, the crates, the home, the formats and the MCP tools, with no compatibility with an older name. | 1.0 | In rewrite |
 | 3 | [`lesson-gates.md`](lesson-gates.md) | Group A: the digest, the in-session keep, one set of verbs. Groups B and C: memory sources as context, and which lessons are kept without a person. | 1.1 (group A) | Group A in review |
 | 4 | `first-run.md` | One command from install to the first kept rule, drafted from the history already on the machine; the same flow in the app. | 1.x | Planned |
@@ -178,7 +178,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   **What `forget` removes:** `cyber forget <session>` removes the session's index and rollup rows and everything derived from it ([Backup and restore](#backup-and-restore-backupmd) lists each), and rewrites the backup's snapshots without it.
     *   **Measure:** end-to-end tests for both, plus a check that scans the raw bytes of every file under `$CYBER_HOME`, and of a fresh restore of every snapshot in the backup repository, and finds no forgotten session id and no quoted text from it. `forgotten.json` holds keyed hashes, not ids, so it passes the scan too.
 3.  **One memory per person. (1.x)**
-    *   **What feeds it:** one `$CYBER_HOME` takes in every profile, agent and folder. Whether the migration that merges today's homes also moves an existing `~/.cyber` to `~/.cyber` is `home-merge.md`'s to decide; 1.0 moves no home ([decision 16](#revision-record)).
+    *   **What feeds it:** one `$CYBER_HOME` takes in every profile, agent and folder. The merge of today's homes folds them into the one the person already uses and moves nothing ([`home-merge.md`](home-merge.md), call H1); 1.0 moves no home ([decision 16](#revision-record)).
     *   **How sessions are grouped:** each session belongs to the repository of the folder it ran in. A rule kept in one repository reaches sessions in that repository from any profile or agent; a person rule reaches every session. No workspace is needed for either.
     *   **Measure:** an end-to-end test with three profiles, two agents and two repositories, one of them with no workspace. For the merge: on copies of real homes, the dry run's counts equal the applied counts, and the undo restores every home byte for byte.
 4.  **A new machine from the old one's memory. (1.x)**
@@ -455,7 +455,7 @@ Two rules hold this together:
 | **Kept** | `index.sqlite` | Yes, as a copy made with `VACUUM INTO`, so it holds no deleted rows ([Backup and restore](#backup-and-restore-backupmd)) |
 | **Per-person** | `lessons/`, `chips/`, `memory/`, `groups.json`, `lessons-state.json`, `lessons-asked.json`, `forgotten.json`, `snapshots/agent-files/`, `state/` (`digest.json`, `scorecard.json`, `brake.json`, the memory pass's watermark) | Yes |
 | **Transcripts** | Each agent's transcript roots, and `$CYBER_HOME/restored/`, where a restore puts another host's | Yes |
-| **Per-machine** | `config.toml`, `format.json`, `accepted/`, `install.json`, `bin-path`, `ingest-state.json`, `onboard-state.json`, `hook-state/` (claims a day, topic state 14 days, chip state 90 days), `logs/` (`hooks-<yyyy-mm>.jsonl` for 105 weeks, `searches.jsonl`, `<job>.jsonl`), `guard/`, `home-merge/` (the snapshots `cyber home merge` takes) | `config.toml` yes; `accepted/` yes, restored only on request; the rest no |
+| **Per-machine** | `config.toml`, `format.json`, `accepted/`, `install.json`, `bin-path`, `ingest-state.json`, `onboard-state.json`, `hook-state/` (claims a day, topic state 14 days, chip state 90 days), `logs/` (`hooks-<yyyy-mm>.jsonl` for 105 weeks, `searches.jsonl`, `<job>.jsonl`), `guard/`, `home.lock`, `home-merge/` (the copies of the files `cyber home merge` replaces, and its manifest) | `config.toml` yes; `accepted/` yes, restored only on request; the rest no |
 | **Cache** | `rollup.sqlite`, `usage.sqlite`, `cache/`, `model-runs/`, locks | No |
 
 Besides `$CYBER_HOME`, the backup holds, for each workspace, its per-person `.cyber/` files (sessions, snapshots, reports, `dream-state.json`). `config.toml` holds no secret: a bucket's access keys live in the keychain beside the recovery key. `format.json` records the home's format and the engine version that last upgraded it ([The desktop app](#the-desktop-app-desktopmd)).
@@ -516,11 +516,11 @@ Besides `$CYBER_HOME`, the backup holds, for each workspace, its per-person `.cy
     *   the gates keep a person rule without the person only when its evidence spans at least two repositories; otherwise it waits.
 *   **Existing rules.** A kept rule with today's `workspace` scope becomes a repository rule when its workspace binds exactly one repository. A workspace that binds several repositories, or none, keeps its rules at `workspace` scope, delivered to sessions in any of its repositories or under its folder. A `workspace` rule writes its bullet into the workspace's note when kept, as today; a repository rule writes no note. `one-memory.md` lists the mapping and tests it on a copy of a real home's shape.
 *   **Merging homes.** `cyber home merge <other-home>` folds a second `$CYBER_HOME` into this one:
-    *   its workspaces and its lessons, deduplicated by lesson key and normalised rule text (lesson ids are made separately in each home and never match), with their groups merged;
+    *   its workspaces and its lessons, keeping their ids and settling duplicates (same scope and equal normalised rule text, or the same kind and key when neither has a rule), with their groups left to the next lessons pass ([`home-merge.md`](home-merge.md), calls H3 and H4);
     *   its kept rules and its per-person files.
 
-    It does not merge the index: the merged home re-ingests. Sessions that exist only in the other home's index (their transcript is gone) are copied row by row, so none is lost. It has a `--dry-run` that lists every change, the duplicates included. It writes a snapshot of both homes to `home-merge/` first, and `cyber home merge --undo` restores them.
-*   **Where the merged home lives.** 1.0's home is `$CYBER_HOME`, else `~/.cyber` ([decision 16](#revision-record)). `home-merge.md` decides what the merged home is called and where it lives. Until backup lands, the snapshot is the only copy cyber makes, so the merge asks the person to copy their homes to another disk first, refuses to start without the free space for the snapshot, and keeps it until the person removes it.
+    It does not merge the index: the merged home re-ingests. Sessions the target has not indexed, except those under its `exclude_roots`, are copied row by row, so none is lost. It has a `--dry-run` that lists every change, the duplicates included. It saves a copy of each target file it replaces, and a manifest of what it creates, appends and inserts, to `home-merge/` first, and `cyber home merge --undo` puts the target back; the source is never written ([call H7](home-merge.md#calls-to-check)).
+*   **Where the merged home lives.** 1.0's home is `$CYBER_HOME`, else `~/.cyber` ([decision 16](#revision-record)). The merged home is the target, wherever it already is, and nothing moves ([call H1](home-merge.md#calls-to-check)). Until backup lands, the merge's saved copy is the only copy cyber makes, so the merge asks the person to copy the target home to another disk first, refuses to start without the free space for what it writes, and keeps its copy until the person removes it; `cyber doctor` lists each copy and its size.
 
 ### Lessons without a person (`lesson-gates.md`)
 
@@ -1250,7 +1250,7 @@ Each entry gives what the option offered, what it cost, and why it was not chose
 | `forget` misses a store that holds the session | A quote survives an erasure | The store table in `backup.md`, a test that fails on a store without a row, and Goal 2's raw-byte scan of the home and of every snapshot | `backup.md` |
 | An agent drives the app | A person-only action without the person | Confirmation sheets with a non-default button, refusal under an agent marker or headless, no URL scheme; residual risk named | `desktop.md` |
 | A secret slips past redaction | It reaches the index, a lesson, or a model prompt | Fuzzing the redactor; `forget` and its backup rewrite; the security page states the limit | `backup.md` |
-| The home merge (1.x) loses part of a real memory before backup exists | Rules, lessons or deleted sessions lost on the maintainer's machine | A copy of every home to another disk first, a snapshot, a free-space check, a dry run whose counts must equal the applied counts on copies of the real homes, an undo tested byte for byte, and the snapshot kept until the person removes it | `home-merge.md` |
+| The home merge (1.x) loses part of a real memory before backup exists | Rules, lessons or deleted sessions lost on the maintainer's machine | A copy of every home to another disk first, a snapshot, a free-space check, a dry run whose counts must equal the applied counts on copies of the real homes, an undo tested file by file, and the copy of what it replaces kept until the person removes it | `home-merge.md` |
 | The rename breaks a hook, the guard or a plugin | Sessions lose their memory; with the guard set to fail closed, every tool call is refused | Every entry is written again by one command, `cyber setup`, and the setup-e2e check runs it on a machine with nothing | `rename.md` |
 | Two days are too few | A part ships half built, or unreviewed | A merge order with the core first, a cut list decided in advance, and no merge without an approved design | plan-1.0.md |
 | The app is unsigned | Gatekeeper refuses its first open, and a person has reason to distrust it | `README.md` and the release notes say it is unsigned and how to open it; it can be built from source; notarised in 1.x | `desktop.md` |
@@ -1317,7 +1317,7 @@ Each entry gives what the option offered, what it cost, and why it was not chose
 *   **Formats change with a way back.**
     *   **The `Unknown` fallback** ships first, with Stage 1 ([Formats and versions](#formats-and-versions)).
     *   **`[[workspaces]]`.** A 1.0 `config.toml` that still has a single workspace keeps writing the old `workspace` key, so 0.8 can still read it. With two or more workspaces it can't, and `cyber` says so before it writes.
-    *   **Home merges (1.x).** `cyber home merge` snapshots both homes first; `--undo` restores them.
+    *   **Home merges (1.x).** `cyber home merge` saves a copy of each target file it replaces first; `--undo` puts the target back, newest merge first.
     *   **The rename** changes no format; a rollback to 0.9.0 is a fresh install of 0.9.0 under its own names.
     *   **Index format 3** upgrades in place and is one-way; the upgrade first takes a backup snapshot, or a copy of the index, and a downgrade restores it ([Formats and versions](#formats-and-versions)).
 *   **Each stage has a switch:**
@@ -1628,7 +1628,7 @@ This stage's labelling and any fix to the metric land right after Stage 1, in 1.
 *   **Per repository:** sessions, ingest and dreaming run per bound workspace. The lessons pass places each rule in its scope, as the drafter classifies it and its evidence limits it.
 *   **Scope in the index:** `session_scopes`, the added table Stage 1 writes at ingest from `scope::resolve`, never re-resolved; one memory adds the rows for sessions indexed before it. No index format 3.
 *   **Existing rules:** a `workspace` rule whose workspace binds exactly one repository maps to that repository; the rest keep `workspace` scope.
-*   **`cyber home merge`,** with `--dry-run` and `--undo`, in `cmd/home.rs` and `home_merge.rs`. Index rows for sessions whose transcript is gone are copied. If `home-merge.md` keeps the move of an existing `~/.cyber` to `~/.cyber`, the same migration does it and repoints every hook, plugin, MCP client and schedule, and renames the launchd labels.
+*   **`cyber home merge`,** with `--dry-run` and `--undo`, in `cmd/home.rs` and `home_merge.rs`. Index rows for sessions the target has not indexed are copied, except those it excludes. The merged home is the target and nothing moves, so no hook, plugin, MCP client or schedule is repointed.
 *   **Tests:** `tests/one_memory.rs`, with three profiles, two agents and two repositories, one of them with no workspace.
 
 ### Stage 4: lessons without a person (`lesson-gates.md`), in 1.x

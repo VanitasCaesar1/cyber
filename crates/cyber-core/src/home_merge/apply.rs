@@ -21,6 +21,7 @@ pub const COPIES: &str = "files";
 const STAGE: &str = "stage";
 const STATE_APPLYING: &str = "applying";
 const STATE_APPLIED: &str = "applied";
+pub(super) const STATE_UNDONE: &str = "undone";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LessonState {
@@ -32,7 +33,7 @@ pub struct LessonState {
 }
 
 impl LessonState {
-    fn of(lesson: &Lesson) -> LessonState {
+    pub(super) fn of(lesson: &Lesson) -> LessonState {
         LessonState {
             status: lesson.status.as_str().to_owned(),
             scope: scope_name(lesson),
@@ -73,6 +74,8 @@ pub struct Manifest {
     pub kept_log_appended: Vec<String>,
     pub sessions: Vec<SessionCopy>,
     pub skipped: Vec<Skipped>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<String>,
 }
 
 #[derive(Debug)]
@@ -114,7 +117,7 @@ pub(super) fn sha(bytes: &[u8]) -> String {
     crate::util::hex(&crate::util::sha256(bytes))
 }
 
-fn current(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(super) fn current(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -122,7 +125,7 @@ fn current(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-fn ensure_dir(dir: &Path) -> Result<()> {
+pub(super) fn ensure_dir(dir: &Path) -> Result<()> {
     if dir.is_dir() {
         Ok(())
     } else {
@@ -130,7 +133,7 @@ fn ensure_dir(dir: &Path) -> Result<()> {
     }
 }
 
-fn write_to(home: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+pub(super) fn write_to(home: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
     let path = home.join(rel);
     if let Some(parent) = path.parent() {
         ensure_dir(parent)?;
@@ -138,7 +141,7 @@ fn write_to(home: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
     crate::util::write_atomic(&path, bytes)
 }
 
-fn take_lock(target: &Path, name: &str) -> Result<fs::File> {
+pub(super) fn take_lock(target: &Path, name: &str) -> Result<fs::File> {
     crate::ingest::lock_file(target, name)?.ok_or_else(|| {
         refuse(format!(
             "{} holds {name}: an ingest, a nightly pass or another merge is running. \
@@ -202,6 +205,12 @@ pub fn merge_with(
     }
     let id = merge_id(now);
     let dir = homes.target.join(FOLDER).join(&id);
+    if dir.exists() {
+        return Err(refuse(format!(
+            "{id} already exists in home-merge/; wait a second and run it again. \
+             Nothing was changed."
+        )));
+    }
     let index = open_target_index(&homes, &plan)?;
     ensure_dir(&homes.target.join(FOLDER))?;
     let staged = match stage(&homes, &plan, &dir, now) {
@@ -227,6 +236,7 @@ pub fn merge_with(
         kept_log_appended: staged.kept_lines.clone(),
         sessions: plan.sessions_copied.clone(),
         skipped: Vec::new(),
+        undone: None,
     };
     for pending in staged.all() {
         let record = pending.record();
@@ -243,6 +253,7 @@ pub fn merge_with(
     }
     let result = apply(&homes, &plan, &staged, index, &mut manifest, &dir);
     if let Err(e) = result {
+        let _ = write_manifest(&dir, &manifest);
         return Err(Error::Refused(format!(
             "{e}. The merge stopped partway; `cyber home merge --undo` puts the target back."
         )));
@@ -557,7 +568,7 @@ fn stage_config(homes: &Homes, plan: &Plan, dir: &Path) -> Result<(Option<Pendin
     ))
 }
 
-fn write_manifest(dir: &Path, manifest: &Manifest) -> Result<()> {
+pub(super) fn write_manifest(dir: &Path, manifest: &Manifest) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(manifest)?;
     bytes.push(b'\n');
     crate::util::write_atomic(&dir.join(MANIFEST), &bytes)
