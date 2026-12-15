@@ -242,16 +242,18 @@ These show the end state, after the short verbs exist. Until then, output prints
 
 ### One set of verbs
 
-`cyber keep <id> [--text <edited>] [--title <text>] [--note <path>]`, `cyber dismiss <id>`, `cyber undo <id>`, for lesson ids (ULIDs), the ids the digest prints. `keep` takes the same options as `cyber lessons keep`.
+`cyber keep <id> [--text <edited>] [--title <text>] [--note]`, `cyber dismiss <id>`, `cyber undo <id>`, for lesson ids (ULIDs), the ids the digest prints. `keep` takes the same options as `cyber lessons keep`.
 
 | Lesson state | `keep` | `dismiss` | `undo` |
 |---|---|---|---|
 | Waiting (`pending`), including one waiting for its review | `cyber lessons keep` | `cyber lessons dismiss` | refused: nothing to undo |
 | Kept | refused: already kept | refused: use `undo` | `cyber lessons undo` |
 | Dismissed or undone | `cyber lessons restore`, then `cyber lessons keep`; if the keep fails, dismissed again | refused: already dismissed | `cyber lessons restore` (back to waiting) |
-| Replaced (`links.superseded_by` set) | refused, naming `cyber undo` of the newer rule | refused: already dismissed | refused, naming the newer rule |
+| Replaced (`links.superseded_by` set, and the newer rule still kept) | refused, naming `cyber undo` of the newer rule | refused: already dismissed | refused, naming the newer rule |
 | Retired, rejected, declined or an unknown status | refused, naming the reason | refused | refused |
 
+*   **A replaced rule whose newer rule is no longer kept** is treated as dismissed, so `cyber undo <newer>`, then `cyber keep <id>`, the digest's advice, brings it back.
+*   **A keep that fails after the restore** puts the lesson's record back as it was, so it is dismissed again with its earlier fields.
 *   **The old forms stay** and call the same functions.
 *   **Agents.** An agent's `keep`, `dismiss` and restore of a lesson pass through `agent_may_decide`, as today. An agent's `undo` is allowed, except on a lesson whose guard rule was added ([guard-rules.md](guard-rules.md): a rule the guard enforces on commands), which needs the person at a terminal (`accept::person_refusal`), as `cyber lessons undo` does now.
 *   **No workspace needed.** The verbs call `lessons::restore` and the other functions with the config alone, so they work in a home with no workspace, unlike `cyber lessons restore` today.
