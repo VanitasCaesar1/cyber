@@ -14,7 +14,7 @@ pub enum Phase {
     Done,
 }
 
-pub const ONBOARD_CONTRACT: u32 = 8;
+pub const ONBOARD_CONTRACT: u32 = 9;
 
 pub const INSTALL_LINE: &str =
     "curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh";
@@ -1070,11 +1070,113 @@ pub fn list(words: &[String]) -> String {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub agent: String,
+    pub profile: Option<String>,
+    pub at: OffsetDateTime,
+    pub rules: u64,
+}
+
+pub fn hooks_seen(line: &str) -> Option<Vec<Seen>> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["event"] != "status" {
+        return None;
+    }
+    Some(
+        v["hooks_seen"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .filter_map(|e| {
+                        Some(Seen {
+                            agent: e["agent"].as_str()?.to_owned(),
+                            profile: e["profile"].as_str().map(str::to_owned),
+                            at: stamp(&e["at"])?,
+                            rules: e["rules"].as_u64().unwrap_or(0),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
+}
+
+pub fn latest_seen(seen: &[Seen]) -> Option<&Seen> {
+    seen.iter().max_by_key(|s| s.at)
+}
+
+pub fn waiting_for_session(agents: &[String]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for a in agents {
+        if !names.contains(&a.as_str()) {
+            names.push(a);
+        }
+    }
+    match names.as_slice() {
+        [one] => format!("Open a new {one} session to see it work."),
+        [a, b] => format!("Open a new {a} or {b} session to see it work."),
+        _ => "Open a new session in one of your agents to see it work.".to_owned(),
+    }
+}
+
+pub fn session_started(rules: u64) -> String {
+    if rules == 0 {
+        return "A new session started.".to_owned();
+    }
+    format!(
+        "A new session started with your {}.",
+        plural(rules, "rule", "rules")
+    )
+}
+
+pub fn ago(now: OffsetDateTime, at: OffsetDateTime) -> String {
+    let secs = (now - at).whole_seconds();
+    if secs < 60 {
+        return "just now".to_owned();
+    }
+    let (n, one, many) = if secs < 3600 {
+        (secs / 60, "minute", "minutes")
+    } else if secs < 86_400 {
+        (secs / 3600, "hour", "hours")
+    } else {
+        (secs / 86_400, "day", "days")
+    };
+    format!("{} ago", plural(n as u64, one, many))
+}
+
+pub fn ago_changes_in(now: OffsetDateTime, at: OffsetDateTime) -> std::time::Duration {
+    let secs = (now - at).whole_seconds().max(0);
+    let step = if secs < 3600 {
+        60
+    } else if secs < 86_400 {
+        3600
+    } else {
+        86_400
+    };
+    std::time::Duration::from_secs((step - secs % step) as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const DETECT: &str = r#"{"event":"detect","agents":[{"bytes":10,"dirs":[{"bytes":9,"display":"~/.claude/projects","excluded":false,"files":50,"newest":"2026-12-10T18:01:40Z","oldest":"2026-11-15T18:01:40Z","path":"/u/.claude/projects","profile":"default","protected":false,"tool":"claude-code"},{"bytes":1,"display":"~/Documents/.claude/projects","excluded":false,"files":5,"newest":"2026-12-10T18:01:40Z","oldest":"2026-05-26T18:01:40Z","path":"/u/Documents/.claude/projects","profile":"docs","protected":true,"tool":"claude-code"}],"newest":"2026-12-10T18:01:40Z","oldest":"2026-05-26T18:01:40Z","sessions":55,"tool":"claude-code"}],"bytes":10,"looked_in":["~/.claude*/projects","~/.codex/sessions"],"sessions":55}"#;
+
+    #[test]
+    fn the_time_label_changes_at_the_next_minute_hour_or_day() {
+        let at = time::macros::datetime!(2026-12-15 12:00:00 UTC);
+        let secs = |s: i64| at + time::Duration::seconds(s);
+        let due = |s: i64| ago_changes_in(secs(s), at).as_secs();
+        assert_eq!(due(0), 60);
+        assert_eq!(due(59), 1);
+        assert_eq!(due(61), 59);
+        assert_eq!(due(3599), 1);
+        assert_eq!(due(3600), 3600);
+        assert_eq!(due(86_400 + 5), 86_395);
+        assert_eq!(ago(secs(59), at), "just now");
+        assert_eq!(ago(secs(60), at), "1 minute ago");
+    }
 
     #[test]
     fn status_opens_welcome_when_not_started_or_in_progress_and_not_when_set_up_skipped_or_done() {
@@ -1139,12 +1241,12 @@ mod tests {
         assert!(of("2").too_old());
         assert!(of("5").too_old());
         assert!(of("6").too_old());
-        assert!(of("7").too_old());
-        assert!(!of("8").too_old());
+        assert!(of("8").too_old());
         assert!(!of("9").too_old());
-        assert_eq!(of("8").contract(), 8);
+        assert!(!of("10").too_old());
+        assert_eq!(of("9").contract(), 9);
         assert_eq!(of("99999999999").contract(), u32::MAX);
-        assert_eq!(ONBOARD_CONTRACT, 8);
+        assert_eq!(ONBOARD_CONTRACT, 9);
     }
 
     #[test]
@@ -1519,6 +1621,66 @@ mod tests {
         assert_eq!(r.repositories, Some(4));
         r.apply(r#"{"event":"count","files_done":2,"files_total":2,"sessions":2,"corrections":0,"repositories":0}"#);
         assert_eq!(r.repositories, Some(0));
+    }
+
+    #[test]
+    fn a_status_carries_the_sessions_the_hooks_were_seen_in() {
+        let line = r#"{"event":"status","state":"done","hooks_seen":[{"agent":"claude-code","profile":"default","at":"2026-12-14T10:00:00Z","rules":2},{"agent":"codex","profile":"codex","at":"2026-12-14T11:30:00Z","rules":1},{"agent":"codex","profile":"x","at":"not a time","rules":9}]}"#;
+        let seen = hooks_seen(line).unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(latest_seen(&seen).unwrap().agent, "codex");
+        assert_eq!(latest_seen(&seen).unwrap().rules, 1);
+        assert_eq!(
+            hooks_seen(r#"{"event":"status","state":"done"}"#),
+            Some(Vec::new())
+        );
+        assert_eq!(hooks_seen(r#"{"event":"end"}"#), None);
+        assert_eq!(latest_seen(&[]), None);
+    }
+
+    #[test]
+    fn the_waiting_line_names_one_or_two_agents_and_otherwise_none() {
+        let of = |names: &[&str]| {
+            waiting_for_session(&names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            of(&["Claude Code"]),
+            "Open a new Claude Code session to see it work."
+        );
+        assert_eq!(
+            of(&["Claude Code", "Codex"]),
+            "Open a new Claude Code or Codex session to see it work."
+        );
+        assert_eq!(
+            of(&["Claude Code", "Claude Code"]),
+            "Open a new Claude Code session to see it work."
+        );
+        let many = "Open a new session in one of your agents to see it work.";
+        assert_eq!(of(&["Claude Code", "Codex", "Cursor"]), many);
+        assert_eq!(of(&[]), many);
+    }
+
+    #[test]
+    fn the_seen_line_counts_the_rules_and_the_time_is_relative() {
+        assert_eq!(
+            session_started(2),
+            "A new session started with your 2 rules."
+        );
+        assert_eq!(
+            session_started(1),
+            "A new session started with your 1 rule."
+        );
+        assert_eq!(session_started(0), "A new session started.");
+        let now = OffsetDateTime::parse("2026-12-14T12:00:00Z", &Rfc3339).unwrap();
+        let ago_of = |secs: i64| ago(now, now - time::Duration::seconds(secs));
+        assert_eq!(ago_of(-30), "just now");
+        assert_eq!(ago_of(0), "just now");
+        assert_eq!(ago_of(59), "just now");
+        assert_eq!(ago_of(60), "1 minute ago");
+        assert_eq!(ago_of(7 * 60 + 5), "7 minutes ago");
+        assert_eq!(ago_of(3600), "1 hour ago");
+        assert_eq!(ago_of(5 * 3600), "5 hours ago");
+        assert_eq!(ago_of(86_400 * 2), "2 days ago");
     }
 
     #[test]

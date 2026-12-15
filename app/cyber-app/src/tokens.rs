@@ -387,6 +387,13 @@ pub mod motion {
         pub fade: f32,
     }
 
+    pub struct Live {
+        pub shift: f32,
+        pub enter: f32,
+        pub pulse: f32,
+        pub dim: f32,
+    }
+
     pub struct Typing {
         pub letter_in: f32,
         pub hold: f32,
@@ -406,6 +413,13 @@ pub mod motion {
     };
 
     pub const APPEAR: Appear = Appear { fade: SHEET_OUT };
+
+    pub const LIVE: Live = Live {
+        shift: 8.0,
+        enter: 0.420,
+        pulse: 1.2,
+        dim: 0.3,
+    };
 
     pub const NAME: Typing = Typing {
         letter_in: 0.055,

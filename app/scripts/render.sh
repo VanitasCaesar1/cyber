@@ -217,7 +217,7 @@ for theme in dark light; do
     welcome-counting welcome-counting-repositories welcome-ranked welcome-ranked-removed welcome-draft-start welcome-draft-start-all \
     welcome-draft welcome-keep welcome-keep-already-in welcome-keep-rest welcome-keep-stopped \
     welcome-deliver welcome-schedule \
-    welcome-detect-done welcome-keep-done welcome-deliver-done welcome-schedule-done \
+    welcome-detect-done welcome-keep-done welcome-deliver-done welcome-deliver-seen welcome-schedule-done \
     welcome-hello-rule welcome-draft-sent welcome-keep-second welcome-done; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
@@ -300,9 +300,11 @@ done
 # (Hello's rule tab, Draft's what's-sent tab while calls run, Keep on its second draft and the
 # You're set screen), at the full size, 8, and Install while the engine's version is still being
 # read, at the full size, 2, Activity's ten scenes at the full size and two at the least size,
-# 12 a theme, 24, and Read with its repositories tile, at the full size in both appearances, 2.
+# 12 a theme, 24, and Read with its repositories tile, at the full size in both appearances, 2,
+# and Hooks once a session has started with its hooks, at the full size in both appearances, 2
+# (Hooks' done scene already shows the row waiting).
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 24 + 2))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2 + 24 + 2 + 2))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

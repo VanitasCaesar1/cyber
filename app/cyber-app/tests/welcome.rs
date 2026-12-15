@@ -73,7 +73,9 @@ case "$1 $2" in
     fi
     echo '{"event":"end"}' ;;
   "onboard deliver")
-    if [ "$3" = "--plan" ]; then cat "$dir/plan.json"; echo '{"event":"end"}'; else cat "$dir/delivered.json"; echo '{"event":"end"}'; fi
+    if [ "$3" = "--plan" ]; then cat "$dir/plan.json"; echo '{"event":"end"}'
+    elif [ "$3" = "--none" ]; then echo '{"event":"delivered","chosen":[],"declined":[],"removed":[],"replaced":[],"unchanged":[],"written":[]}'; echo '{"event":"end"}'
+    else cat "$dir/delivered.json"; echo '{"event":"end"}'; fi
     ;;
   "onboard schedule") echo '{"event":"scheduled","at":null,"jobs":[]}'; echo '{"event":"end"}' ;;
   "config remove"|"config add"|"lessons undo"|"lessons restore"|"hooks uninstall"|"schedule uninstall") echo '{"event":"end"}' ;;
@@ -893,12 +895,25 @@ fn deliver_ticks_the_default_agent_and_install_hooks_names_it() {
     assert!(rt.state.welcome_toggle_agent(0));
     assert!(rt.state.welcome_toggle_agent(0));
     assert!(rt.state.welcome_primary());
-    wait_for(&mut rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    wait_for(
+        &mut rt,
+        "the hooks installed",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.delivered.is_some() && !w.delivering),
+    );
     assert!(
         ran(&w, "onboard deliver --agent claude-code --agent codex"),
         "{:?}",
         w.args()
     );
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    assert!(names(&rt).contains("Hooks installed."));
+    let installs = "onboard deliver --agent claude-code --agent codex";
+    assert_eq!(count(&w, installs), 1);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+    assert_eq!(count(&w, installs), 1);
 }
 
 #[test]
@@ -1943,6 +1958,210 @@ fn the_read_scenes_show_agents_until_the_engine_counts_repositories() {
     assert!(rt.find("welcome/tile/agents").is_none());
 }
 
+const LIVE: &str = "welcome/hooks/live";
+
+fn hooked(rt: &mut Runtime<State>, agents: &[&str]) {
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        let d = w.delivered.as_mut().unwrap();
+        d.agents = agents.iter().map(|a| (*a).to_owned()).collect();
+        d.chosen = agents
+            .iter()
+            .map(|a| cyber_app::data::agent_name(a))
+            .collect();
+    }
+    frame(rt);
+}
+
+fn seen_entry(at: &str, rules: u64) -> cyber_app::onboard::Seen {
+    cyber_app::onboard::Seen {
+        agent: "claude-code".to_owned(),
+        profile: Some("default".to_owned()),
+        at: time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
+            .unwrap(),
+        rules,
+    }
+}
+
+#[test]
+fn the_hooks_row_waits_for_a_session_and_names_the_agents_hooked() {
+    let mut rt = scene_at(cyber_app::scenes::welcome_deliver_done, SIZES[0]);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("Open a new Claude Code session to see it work.")
+    );
+    hooked(&mut rt, &["claude-code", "codex"]);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("Open a new Claude Code or Codex session to see it work.")
+    );
+    hooked(&mut rt, &["claude-code", "codex", "cursor"]);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("Open a new session in one of your agents to see it work.")
+    );
+    hooked(&mut rt, &["codex"]);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("Open a new Codex session to see it work.")
+    );
+}
+
+#[test]
+fn the_hooks_row_says_a_session_started_only_from_what_was_seen() {
+    let mut rt = scene_at(cyber_app::scenes::welcome_deliver_done, SIZES[0]);
+    let now = time::OffsetDateTime::now_utc();
+    let at = |ago: time::Duration| {
+        (now - ago)
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    for (seen, rules, said) in [
+        (
+            at(time::Duration::seconds(5)),
+            2,
+            "A new session started with your 2 rules. just now",
+        ),
+        (
+            at(time::Duration::seconds(5)),
+            1,
+            "A new session started with your 1 rule. just now",
+        ),
+        (
+            at(time::Duration::minutes(7)),
+            3,
+            "A new session started with your 3 rules. 7 minutes ago",
+        ),
+        (
+            at(time::Duration::hours(1)),
+            3,
+            "A new session started with your 3 rules. 1 hour ago",
+        ),
+    ] {
+        if let Slot::Open(w) = &mut rt.state.welcome {
+            w.seen = vec![seen_entry(&seen, rules)];
+        }
+        frame(&mut rt);
+        assert_eq!(name_of(&rt, LIVE).as_deref(), Some(said));
+    }
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        w.seen = vec![
+            seen_entry("2026-12-10T09:00:00Z", 5),
+            seen_entry(&at(time::Duration::seconds(1)), 2),
+        ];
+    }
+    frame(&mut rt);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("A new session started with your 2 rules. just now")
+    );
+}
+
+#[test]
+fn there_is_no_hooks_row_before_hooks_are_written() {
+    let rt = scene_at(cyber_app::scenes::welcome_deliver, SIZES[0]);
+    assert!(rt.find(LIVE).is_none());
+    let mut rt = scene_at(cyber_app::scenes::welcome_deliver_done, SIZES[0]);
+    assert!(rt.find(LIVE).is_some());
+    if let Slot::Open(w) = &mut rt.state.welcome {
+        let d = w.delivered.as_mut().unwrap();
+        d.agents.clear();
+        d.chosen.clear();
+    }
+    frame(&mut rt);
+    assert!(rt.find(LIVE).is_none());
+}
+
+fn watching(w: &World, every_ms: u64) -> Runtime<State> {
+    let mut rt = runtime(w);
+    cyber_app::scenes::welcome_deliver_done(&mut rt.state);
+    rt.state.dirs.user_home = Some(w.user.clone());
+    if let Slot::Open(open) = &mut rt.state.welcome {
+        open.seen_every = Duration::from_millis(every_ms);
+    }
+    frame(&mut rt);
+    rt
+}
+
+fn status_asks(w: &World) -> usize {
+    w.args().iter().filter(|a| *a == "onboard status").count()
+}
+
+fn pump(rt: &mut Runtime<State>, ms: u64) {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        frame(rt);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn the_hooks_row_asks_status_again_until_a_session_is_seen_and_then_stops() {
+    let w = world();
+    w.status(DONE);
+    let mut rt = watching(&w, 40);
+    wait_for(&mut rt, "two status asks", |_| status_asks(&w) >= 2);
+    assert_eq!(
+        name_of(&rt, LIVE).as_deref(),
+        Some("Open a new Claude Code session to see it work.")
+    );
+    w.status(
+        r#"{"event":"status","state":"done","resume_at":"schedule","set_up":true,"declined":[],"hooks_seen":[{"agent":"claude-code","profile":"default","at":"2026-12-14T10:00:00Z","rules":2}]}"#,
+    );
+    wait_for(
+        &mut rt,
+        "the session",
+        |s| matches!(&s.welcome, Slot::Open(open) if !open.seen.is_empty()),
+    );
+    let said = name_of(&rt, LIVE).unwrap();
+    assert!(
+        said.starts_with("A new session started with your 2 rules."),
+        "{said}"
+    );
+    settle_asks(&mut rt);
+    let asked = status_asks(&w);
+    pump(&mut rt, 400);
+    assert_eq!(status_asks(&w), asked, "{:?}", w.args());
+}
+
+fn settle_asks(rt: &mut Runtime<State>) {
+    wait_for(
+        rt,
+        "the last ask to land",
+        |s| matches!(&s.welcome, Slot::Open(open) if open.seen_run.is_none()),
+    );
+}
+
+#[test]
+fn the_hooks_row_stops_asking_when_the_step_is_left() {
+    let w = world();
+    w.status(DONE);
+    let mut rt = watching(&w, 40);
+    wait_for(&mut rt, "two status asks", |_| status_asks(&w) >= 2);
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
+    settle_asks(&mut rt);
+    let asked = status_asks(&w);
+    pump(&mut rt, 400);
+    assert_eq!(status_asks(&w), asked, "{:?}", w.args());
+}
+
+#[test]
+fn asking_for_a_seen_session_reads_only_and_never_blocks_the_step() {
+    let w = world();
+    w.status(DONE);
+    let mut rt = watching(&w, 40);
+    wait_for(&mut rt, "a status ask", |_| status_asks(&w) >= 1);
+    assert!(
+        w.args()
+            .iter()
+            .all(|a| a == "onboard status" || a.starts_with("--version")),
+        "{:?}",
+        w.args()
+    );
+    assert!(rt.state.welcome_shown().unwrap().ready());
+}
+
 #[test]
 fn a_disabled_primary_keeps_the_step_sentence_that_says_why() {
     let rt = scene_at(cyber_app::scenes::welcome_counting, SIZES[0]);
@@ -2698,7 +2917,13 @@ fn walk(w: &World, rt: &mut Runtime<State>, to: Step) {
         return;
     }
     go(rt, Step::Deliver);
-    wait_for(rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    wait_for(
+        rt,
+        "the hooks installed",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.delivered.is_some() && !w.delivering),
+    );
+    settle(rt);
+    go(rt, Step::Deliver);
     settle(rt);
 }
 
@@ -2860,12 +3085,21 @@ fn hooks_opens_done_with_each_agent_and_remove_hooks_runs_its_uninstall() {
         "the step looks again after the undo"
     );
     assert!(rt.state.welcome_primary());
-    wait_for(&mut rt, "schedule", |s| step(s) == Some(Step::Schedule));
+    wait_for(
+        &mut rt,
+        "the hooks installed again",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.delivered.is_some() && !w.delivering),
+    );
     assert_eq!(
         count(&w, "onboard deliver --agent claude-code"),
         2,
         "after an undo the step can be done again"
     );
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Deliver));
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Schedule));
 }
 
 fn count_before(args: &[String], line: &str) -> usize {
@@ -3886,7 +4120,7 @@ fn an_engine_at_contract_six_is_too_old_for_the_app() {
         r#"{{"event":"status","state":"not_started","resume_at":"install","set_up":false,"declined":[],"engine":{{"version":"1.1.0","contract":{}}}}}"#,
         cyber_app::onboard::ONBOARD_CONTRACT
     );
-    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 8);
+    assert_eq!(cyber_app::onboard::ONBOARD_CONTRACT, 9);
     open_at(&w, &mut rt, &current);
     assert_eq!(check_of(&rt.state), Some(Check::Fine));
 }
