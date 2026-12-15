@@ -1124,7 +1124,7 @@ pub fn spec() -> AppSpec<State> {
                 scenes::memory(s, None, Some("01SAMPLEMEMORY0000000001"));
                 s.toast(
                     ui::toast::Toast::undo("Undone", ui::toast::Undo::now(|_| {}))
-                        .detail("Same as cyber lessons undo 01SAMPLEMEMO\u{2026}"),
+                        .detail("Same as cyber undo 01SAMPLEMEMO\u{2026}"),
                 );
             }),
             ("memory-narrow", |s| {

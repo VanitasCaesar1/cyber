@@ -135,9 +135,9 @@ Menu bar: the status dot → the panel ("cyber is working", 14 days of coverage,
 
 ### F3. Undo something cyber learned
 
-**In 1.0,** with no Activity and no automatic keeping: Home, "This week" → **Kept 1** → Memory, on In use, newest change first → the row "Run migrations before tests" → its evidence → **Undo** → the rule moves to Retired (the store marks an undone rule `Dismissed`), and a toast says "Undone. Same as `cyber lessons undo 01JEXAMPLE…`".
+**In 1.0,** with no Activity and no automatic keeping: Home, "This week" → **Kept 1** → Memory, on In use, newest change first → the row "Run migrations before tests" → its evidence → **Undo** → the rule moves to Retired (the store marks an undone rule `Dismissed`), and a toast says "Undone. Same as `cyber undo 01JEXAMPLE…`".
 
-**In 1.x:** Home, "This week" → **Kept by cyber 3** → Activity, filtered to automatic keeps in the last 7 days → the row "Run migrations before tests" → Memory opens on it → its evidence (three quoted corrections, each with session, agent and date) → **Undo** → the item shows "Undone" in its history, and a toast says "Undone. Same as `cyber lessons undo 01JEXAMPLE…`". Undoing an undo is keeping the rule again, from its Waiting state.
+**In 1.x:** Home, "This week" → **Kept by cyber 3** → Activity, filtered to automatic keeps in the last 7 days → the row "Run migrations before tests" → Memory opens on it → its evidence (three quoted corrections, each with session, agent and date) → **Undo** → the item shows "Undone" in its history, and a toast says "Undone. Same as `cyber undo 01JEXAMPLE…`". Undoing an undo is keeping the rule again, from its Waiting state.
 
 ### F4. Find something
 
@@ -386,10 +386,10 @@ Three tiles: filters, the list, the selected item.
 
     | State | Actions | CLI |
     |---|---|---|
-    | In use | **Undo**, **Copy command** | `cyber lessons undo <id>` or `cyber memory undo <id>` |
-    | Waiting | **Keep**, **Edit and keep**, **Dismiss** | `cyber lessons keep <id> [--text …]`, `dismiss <id>`; `cyber memory keep|dismiss <id>` |
+    | In use | **Undo**, **Copy command** | `cyber undo <id>` or `cyber memory undo <id>` |
+    | Waiting | **Keep**, **Edit and keep**, **Dismiss** | `cyber keep <id> [--text …]`, `cyber dismiss <id>`; `cyber memory keep|dismiss <id>` |
     | Stale | **Undo the mark**, **Retire now** | `cyber memory undo <id>`, `cyber memory retire <id>` |
-    | Retired | **Copy command** | — |
+    | Retired | **Copy command** | `cyber undo <id>` puts it back to waiting |
     | Proposal | **Review** (the proposal sheet), **Dismiss** | `cyber memory apply|dismiss <id>` |
 
     **Copy command** copies the CLI command that does the same, so the person can run it or read it.
@@ -748,7 +748,7 @@ Welcome's three moves (Hello's arrival, the step slide and a quote added in Inde
 
 *   Plain sentences with real numbers: "11 repeats avoided this week", not "Great progress!".
 *   No exclamation marks, no "AI", no "magic".
-*   The CLI's terms, and the CLI command shown where it helps ("Same as `cyber lessons undo 01JEXAMPLE…`").
+*   The CLI's terms, and the CLI command shown where it helps ("Same as `cyber undo 01JEXAMPLE…`").
 *   No caption narrates a control.
 
 ### Accessibility and keys
