@@ -433,6 +433,7 @@ pub struct Welcome {
     pub copied: bool,
     pub bundle: Option<PathBuf>,
     pub bundle_run: Option<u64>,
+    pub engine_run: Option<u64>,
     pub bundled_version: Option<String>,
     pub target: Option<PathBuf>,
     pub installing: Option<u64>,
@@ -511,6 +512,7 @@ impl Welcome {
             copied: false,
             bundle: None,
             bundle_run: None,
+            engine_run: None,
             bundled_version: None,
             target: None,
             installing: None,
@@ -920,6 +922,13 @@ impl State {
         self.spawn_with(ask, &[])
     }
 
+    fn ask_engine_version(&mut self) {
+        let run = self.spawn(Ask::Version);
+        if let Some(w) = self.welcome_mut() {
+            w.engine_run = run;
+        }
+    }
+
     fn spawn_with(&mut self, ask: Ask, extra: &[String]) -> Option<u64> {
         let bin = self.engine_path()?;
         Some(self.feed.start_with(ask, extra, bin, self.home.clone()))
@@ -966,7 +975,7 @@ impl State {
             .clone()
             .map(|bin| self.feed.start(Ask::Version, bin, self.home.clone()));
         self.welcome = Slot::Open(Box::new(w));
-        self.spawn(Ask::Version);
+        self.ask_engine_version();
         match step {
             Step::Detect => self.begin_detect(),
             Step::Index => self.begin_resume(),
@@ -1294,7 +1303,7 @@ impl State {
         if let Some(w) = self.welcome_mut() {
             w.engine = engine;
         }
-        self.spawn(Ask::Version);
+        self.ask_engine_version();
         match check {
             Check::Fine => {
                 self.move_to(Step::Detect, false, reduced);
@@ -1345,7 +1354,7 @@ impl State {
                 version: None,
             });
         }
-        self.spawn(Ask::Version);
+        self.ask_engine_version();
         true
     }
 
@@ -2443,10 +2452,20 @@ impl State {
                     return true;
                 }
                 if let Some(w) = self.welcome_mut()
+                    && w.engine_run == Some(m.run)
                     && let Some(e) = w.engine.as_mut()
                     && e.version.is_none()
                 {
                     e.version = Some(line.trim().to_owned());
+                    return true;
+                }
+                false
+            }
+            (Ask::Version, Item::Ended { .. } | Item::Failed(_)) => {
+                if let Some(w) = self.welcome_mut()
+                    && w.engine_run == Some(m.run)
+                {
+                    w.engine_run = None;
                     return true;
                 }
                 false

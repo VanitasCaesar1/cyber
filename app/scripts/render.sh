@@ -203,7 +203,7 @@ for theme in dark light; do
   # the window's least size, where the words keep their 300 points and the footer keeps its 72.
   # Agents, Keep, Hooks and Nightly also have the done state Back opens, with its undo.
   for scene in welcome-hello welcome-arriving welcome-install welcome-install-brew welcome-install-translocated \
-    welcome-engine-old welcome-engine-broken welcome-detect welcome-detect-none \
+    welcome-engine-checking welcome-engine-old welcome-engine-broken welcome-detect welcome-detect-none \
     welcome-counting welcome-ranked welcome-ranked-removed welcome-draft-start welcome-draft-start-all \
     welcome-draft welcome-keep welcome-keep-already-in welcome-keep-rest welcome-keep-stopped \
     welcome-deliver welcome-schedule \
@@ -288,9 +288,10 @@ done
 # draft that is already in an instruction file, at both sizes in both appearances, 4, and the
 # menu-bar panel's four scenes, 4 a theme, 8, and Welcome's four scenes for the prototype's content
 # (Hello's rule tab, Draft's what's-sent tab while calls run, Keep on its second draft and the
-# You're set screen), at the full size, 8.
+# You're set screen), at the full size, 8, and Install while the engine's version is still being
+# read, at the full size, 2.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30 + 4 + 10 + 8 + 8 + 16 + 4 + 8 + 30 + 12 + 4 + 8 + 8 + 2))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"
