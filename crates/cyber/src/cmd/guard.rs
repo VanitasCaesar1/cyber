@@ -279,9 +279,9 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
     }
     let mut agent = agent;
     let mut session: Option<String> = None;
+    let mut input = String::new();
     let result = (|| -> Result<(String, Option<(guard::Call, Decision)>)> {
         let compiled = compiled.map_err(|e| anyhow::anyhow!("rules: {e}"))?;
-        let mut input = String::new();
         io::stdin().read_to_string(&mut input)?;
         let payload: serde_json::Value = serde_json::from_str(&input)?;
         session = guard::payload_session(&payload);
@@ -314,10 +314,19 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
     match result {
         Ok((text, logged)) => {
             if answer_once(&answered, &text) {
-                if let Some((call, decision)) = logged {
-                    guard::log(&home, agent, &call, &decision);
-                }
-                guard::count_call(&home, session.as_deref(), guard::CallState::Answered);
+                let key = logged
+                    .as_ref()
+                    .and_then(|(call, _)| call.tool_use_id.as_deref())
+                    .map_or(guard::ClaimKey::Payload(input.as_bytes()), |id| {
+                        guard::ClaimKey::Call(id)
+                    });
+                guard::record_answer(
+                    &home,
+                    agent,
+                    session.as_deref(),
+                    mapped.map(|_| key),
+                    logged.as_ref().map(|(call, decision)| (call, decision)),
+                );
             }
         }
         Err(err) => {

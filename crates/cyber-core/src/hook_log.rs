@@ -151,6 +151,13 @@ pub struct LoggedScope {
     pub kind: ScopeKind,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Delivery {
+    Managed,
+    User,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookRun {
     pub v: u32,
@@ -193,6 +200,8 @@ pub struct HookRun {
     pub loadout_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loadout_via: Option<LoggedLoadoutVia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Delivery>,
 }
 
 impl HookRun {
@@ -221,6 +230,7 @@ impl HookRun {
             loadout: None,
             loadout_hash: None,
             loadout_via: None,
+            via: None,
         }
     }
 }
@@ -422,6 +432,25 @@ fn first_at(path: &Path) -> Option<OffsetDateTime> {
         .map(|a| a.at)
 }
 
+pub fn delivery(
+    home: &Path,
+    since: OffsetDateTime,
+    agent: &str,
+    automated: impl Fn(&str) -> bool,
+) -> Option<Delivery> {
+    read(home, since, &[Event::Start])
+        .into_iter()
+        .filter(|r| {
+            r.at >= since
+                && r.agent == agent
+                && r.outcome == Outcome::Delivered
+                && automated(&r.session)
+        })
+        .filter_map(|r| r.via.map(|v| (r.at, v)))
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, v)| v)
+}
+
 pub fn claims_dir(home: &Path) -> PathBuf {
     crate::context::topic::dir(home).join("claims")
 }
@@ -443,6 +472,7 @@ pub fn source_token(source: Option<&str>) -> &'static str {
 pub enum ClaimOf<'a> {
     Start(&'static str),
     Prompt(&'a str),
+    End,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,6 +514,7 @@ fn claim_path(dir: &Path, session: &str, of: ClaimOf) -> io::Result<PathBuf> {
     let id = crate::adapters::dsh::id_part(session);
     let name = match of {
         ClaimOf::Start(token) => format!("{id}.start-{token}"),
+        ClaimOf::End => format!("{id}.end"),
         ClaimOf::Prompt(text) => {
             let mut bytes = key(dir)?;
             bytes.extend_from_slice(text.as_bytes());

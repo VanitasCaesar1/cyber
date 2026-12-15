@@ -3364,3 +3364,134 @@ fn self_protection_covers_the_managed_fleet_files() {
         assert!(!blocked(command), "{command}");
     }
 }
+
+fn calls_written(home: &Path) -> u64 {
+    fs::metadata(calls_path(home, &today())).map_or(0, |m| m.len())
+}
+
+fn log_lines(home: &Path) -> usize {
+    fs::read_to_string(log_path(home)).map_or(0, |t| t.lines().count())
+}
+
+fn logged_pair(w: &Ws) -> (Call, Decision) {
+    let c = w.compiled();
+    let call = installed_call(w, &w.root, "claude -p x");
+    let d = decide(evaluate(&c, &call), false);
+    (call, d)
+}
+
+#[test]
+fn two_checks_with_one_tool_use_id_write_one_call_byte_and_one_log_line() {
+    let w = Ws::new();
+    let (call, d) = logged_pair(&w);
+    for _ in 0..2 {
+        record_answer(
+            &w.home,
+            "claude-code",
+            Some("s1"),
+            Some(ClaimKey::Call("toolu_01")),
+            Some((&call, &d)),
+        );
+    }
+    assert_eq!(calls_written(&w.home), 1);
+    assert_eq!(log_lines(&w.home), 1);
+    assert!(claims_dir(&w.home).join("s1").join("toolu_01").is_file());
+}
+
+#[test]
+fn two_checks_without_an_id_and_with_identical_payloads_write_one() {
+    let w = Ws::new();
+    let (call, d) = logged_pair(&w);
+    let payload = br#"{"tool_name":"Bash","session_id":"s1"}"#;
+    for _ in 0..2 {
+        record_answer(
+            &w.home,
+            "claude-code",
+            Some("s1"),
+            Some(ClaimKey::Payload(payload)),
+            Some((&call, &d)),
+        );
+    }
+    assert_eq!(calls_written(&w.home), 1);
+    assert_eq!(log_lines(&w.home), 1);
+    record_answer(
+        &w.home,
+        "claude-code",
+        Some("s1"),
+        Some(ClaimKey::Payload(b"another")),
+        Some((&call, &d)),
+    );
+    assert_eq!(calls_written(&w.home), 2);
+}
+
+#[test]
+fn a_check_that_never_answers_holds_no_claim_and_the_next_one_is_counted() {
+    let w = Ws::new();
+    let (call, d) = logged_pair(&w);
+    assert!(!claims_dir(&w.home).join("s1").exists());
+    assert_eq!(calls_written(&w.home), 0);
+    record_answer(
+        &w.home,
+        "claude-code",
+        Some("s1"),
+        Some(ClaimKey::Call("toolu_02")),
+        Some((&call, &d)),
+    );
+    assert_eq!(calls_written(&w.home), 1);
+    assert_eq!(log_lines(&w.home), 1);
+}
+
+#[test]
+fn a_user_level_check_and_a_managed_check_on_one_home_write_one() {
+    let w = Ws::new();
+    let (call, d) = logged_pair(&w);
+    let key = Some(ClaimKey::Call("toolu_03"));
+    record_answer(&w.home, "claude-code", Some("s1"), key, Some((&call, &d)));
+    record_answer(&w.home, "claude-code", Some("s1"), key, Some((&call, &d)));
+    assert_eq!(calls_written(&w.home), 1);
+    assert_eq!(log_lines(&w.home), 1);
+}
+
+#[test]
+fn an_unmapped_check_takes_no_claim_and_counts_every_call() {
+    let w = Ws::new();
+    let (call, d) = logged_pair(&w);
+    for _ in 0..2 {
+        record_answer(&w.home, "claude-code", Some("s1"), None, Some((&call, &d)));
+    }
+    assert_eq!(calls_written(&w.home), 2);
+    assert!(!claims_dir(&w.home).exists());
+}
+
+#[test]
+fn an_unsafe_session_and_id_stay_under_the_claims_folder() {
+    let w = Ws::new();
+    assert!(claim_call(&w.home, "../x", ClaimKey::Call("../../y")));
+    assert!(!claim_call(&w.home, "../x", ClaimKey::Call("../../y")));
+    assert!(claim_call(&w.home, "../x", ClaimKey::Call("../../z")));
+    assert_eq!(fs::read_dir(claims_dir(&w.home)).unwrap().count(), 1);
+}
+
+#[test]
+fn a_claim_that_cannot_be_written_counts_the_call() {
+    let w = Ws::new();
+    fs::create_dir_all(w.home.join("guard")).unwrap();
+    fs::write(claims_dir(&w.home), b"").unwrap();
+    assert!(claim_call(&w.home, "s1", ClaimKey::Call("a")));
+    assert!(claim_call(&w.home, "s1", ClaimKey::Call("a")));
+}
+
+#[test]
+fn claims_older_than_a_day_are_pruned() {
+    let w = Ws::new();
+    assert!(claim_call(&w.home, "old", ClaimKey::Call("a")));
+    assert!(claim_call(&w.home, "new", ClaimKey::Call("a")));
+    let now = std::time::SystemTime::now();
+    fs::File::open(claims_dir(&w.home).join("old"))
+        .unwrap()
+        .set_modified(now - std::time::Duration::from_secs(2 * 86_400))
+        .unwrap();
+    prune_claims(&w.home, now);
+    assert!(!claims_dir(&w.home).join("old").exists());
+    assert!(claims_dir(&w.home).join("new").exists());
+}

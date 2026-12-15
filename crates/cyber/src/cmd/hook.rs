@@ -13,8 +13,8 @@ use cyber_core::context::{self, Compiled, PartSelection};
 use cyber_core::error::Error as CoreError;
 use cyber_core::fleet::managed::{self, Course, Gate};
 use cyber_core::hook_log::{
-    self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedLoadoutVia, LoggedScope,
-    Outcome, ScopeKind, Why,
+    self, ChipVia, Claim, ClaimOf, Delivery, Event, HookRun, IdSource, LoggedLoadoutVia,
+    LoggedScope, Outcome, ScopeKind, Why,
 };
 use cyber_core::hooks::{self, AgentDirs, GuardAgent, RowAgent};
 use cyber_core::records::Tool;
@@ -209,6 +209,13 @@ pub fn run(args: Args) -> ExitCode {
             command.event(),
         ),
     };
+    if draft.run.event == Event::Start {
+        draft.run.via = Some(if managed {
+            Delivery::Managed
+        } else {
+            Delivery::User
+        });
+    }
     let result = panic::catch_unwind(AssertUnwindSafe(|| serve(&command, &mut draft)));
     finish(result, draft, begun);
     ExitCode::SUCCESS
@@ -1473,6 +1480,9 @@ impl Run<'_> {
         let Some(session) = sessions::get(&ws, &id)? else {
             return Ok(Ending::Empty);
         };
+        if let Some(end) = claim(self.cfg, d, ClaimOf::End)? {
+            return Ok(end);
+        }
         match agent {
             None => {
                 sessions::end(&ws, &id, &[], None, None)?;

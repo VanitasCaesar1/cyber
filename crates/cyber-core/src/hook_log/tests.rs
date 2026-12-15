@@ -551,3 +551,57 @@ fn a_line_written_before_the_loadout_fields_still_reads() {
     assert_eq!(run.loadout_hash, None);
     assert_eq!(run.loadout_via, None);
 }
+
+#[test]
+fn a_session_end_run_three_times_takes_one_end_claim() {
+    let home = tempfile::tempdir().unwrap();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let ends: Vec<Claim> = (0..3)
+        .map(|n| claim(home.path(), "s1", ClaimOf::End, t0 + Duration::from_secs(n)).unwrap())
+        .collect();
+    assert_eq!(ends, [Claim::New, Claim::Taken, Claim::Taken]);
+    assert_eq!(
+        claim(home.path(), "s2", ClaimOf::End, t0).unwrap(),
+        Claim::New
+    );
+}
+
+#[test]
+fn the_delivery_is_recorded_and_read_for_automated_sessions() {
+    let home = tempfile::tempdir().unwrap();
+    let mut managed = run("2026-12-01T10:00:00.000Z", "auto", Event::Start);
+    managed.via = Some(Delivery::Managed);
+    let mut user = run("2026-12-01T09:00:00.000Z", "person", Event::Start);
+    user.via = Some(Delivery::User);
+    let mut skipped = run("2026-12-01T11:00:00.000Z", "auto", Event::Start);
+    skipped.via = Some(Delivery::User);
+    skipped.outcome = Outcome::Skipped;
+    let plain = run("2026-12-01T12:00:00.000Z", "auto", Event::Start);
+    for r in [&managed, &user, &skipped, &plain] {
+        append(home.path(), r, true);
+    }
+    let text = fs::read_to_string(month_path(home.path(), managed.at)).unwrap();
+    assert!(text.contains("\"via\":\"managed\""), "{text}");
+    assert!(text.contains("\"via\":\"user\""), "{text}");
+    assert_eq!(text.matches("\"via\"").count(), 3);
+    let since = at("2026-11-01T00:00:00Z");
+    let automated = |s: &str| s == "auto";
+    assert_eq!(
+        delivery(home.path(), since, "claude-code", automated),
+        Some(Delivery::Managed)
+    );
+    assert_eq!(
+        delivery(home.path(), since, "claude-code", |s| s == "person"),
+        Some(Delivery::User)
+    );
+    assert_eq!(delivery(home.path(), since, "codex", automated), None);
+    assert_eq!(
+        delivery(
+            home.path(),
+            at("2026-12-02T00:00:00Z"),
+            "claude-code",
+            automated
+        ),
+        None
+    );
+}
