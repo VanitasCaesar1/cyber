@@ -458,9 +458,11 @@ fn activity_lists_each_category_by_day_with_the_models_undo() {
     assert_eq!(rows.len(), model.change_count(), "{rows:?}");
     assert!(!keys_with(&rt, "activity/day/").is_empty());
     for kept in &model.kept {
-        let command = text_of(&rt, &format!("activity/command/{}", kept.id)).unwrap();
-        assert_eq!(Some(command), kept.reverse, "the undo is the model's own");
         assert!(has_key(&rt, &format!("activity/undo/{}", kept.id)));
+        assert!(
+            !has_key(&rt, &format!("activity/command/{}", kept.id)),
+            "a kept rule's undo is its button, not the command again"
+        );
     }
     for other in model
         .undone
@@ -578,6 +580,7 @@ fn the_health_line_is_the_models_and_shows_only_when_health_is_off() {
     let mut rt = scene(scenes::activity_health);
     assert!(has_key(&rt, "activity/health"));
     assert!(says(&rt, "below 99%"));
+    assert!(!says(&rt, "`"), "the line reads as words, not markdown");
     rt.state.data = scene(|s| scenes::activity(s, Filter::All, Who::Anyone))
         .state
         .data;

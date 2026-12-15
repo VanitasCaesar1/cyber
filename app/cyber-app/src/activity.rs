@@ -30,7 +30,8 @@ impl Activity {
         let health_line = health
             .as_ref()
             .filter(|h| h.off(now))
-            .and_then(|h| h.line(now, offset));
+            .and_then(|h| h.line(now, offset))
+            .map(|line| line.replace('`', ""));
         Activity {
             changes: Changes::build(lessons, health, since, until, now),
             today,

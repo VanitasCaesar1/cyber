@@ -53,7 +53,11 @@ fn loaded(t: &Tokens, s: &State, a: &Activity) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(space::M)
-        .child(console::panel_title(t, &title_words(s, shown), None))
+        .child(console::panel_title(
+            t,
+            &title_words(s, rows, waiting.len()),
+            None,
+        ))
         .child(filters(t, s, &c))
         .child(body);
     let out = col().key("activity").w_full().h_full().gap(space::M);
@@ -65,16 +69,21 @@ fn loaded(t: &Tokens, s: &State, a: &Activity) -> El {
     }
 }
 
-fn title_words(s: &State, shown: usize) -> String {
+fn title_words(s: &State, changes: usize, waiting: usize) -> String {
     let v = &s.activity_view;
     if v.filter == Filter::Waiting {
-        return format!("{shown} waiting");
+        return format!("{waiting} waiting");
     }
-    format!(
-        "{shown} change{} in {} days",
-        if shown == 1 { "" } else { "s" },
+    let said = format!(
+        "{changes} change{} in {} days",
+        if changes == 1 { "" } else { "s" },
         v.days
-    )
+    );
+    if waiting == 0 {
+        said
+    } else {
+        format!("{said}, {waiting} waiting")
+    }
 }
 
 fn filters(t: &Tokens, s: &State, c: &cyber_core::changes::Changes) -> El {
@@ -323,7 +332,7 @@ fn change_row(t: &Tokens, s: &State, r: &Row) -> El {
                 .w_full(),
         );
     }
-    if let Some(command) = &r.reverse {
+    if let Some(command) = r.reverse.as_ref().filter(|_| r.kind != Kind::Kept) {
         words = words.child(command_line(t, s, &r.id, command));
     }
     let mut shell = row_shell(
