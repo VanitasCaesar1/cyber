@@ -25,6 +25,12 @@ libc = "0.2.191"
 time = { version = "0.3.55", features = ["std", "macros", "parsing"] }
 serde_json = "1.0.154"
 
+# The self-check parses what the app compiles in (docs/designs/app-install.md,
+# "The self-check"). Both are already in the build through Rune, at these versions
+# and with these features, so no new code is compiled.
+skrifa = "0.44.0"
+usvg = { version = "0.50.0", default-features = false }
+
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSString", "NSUserDefaults", "NSError", "NSValue"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
