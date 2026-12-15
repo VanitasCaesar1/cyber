@@ -457,6 +457,13 @@ pub enum Action {
         content_key: String,
         answer: crate::fleet::marks::FleetAnswer,
     },
+    HomeMerge {
+        source: std::path::PathBuf,
+        plan_sha256: String,
+    },
+    HomeMergeUndo {
+        merge_id: String,
+    },
 }
 
 impl Action {
@@ -472,6 +479,7 @@ impl Action {
             Action::LoadoutApply { .. } => "cyber loadout apply",
             Action::LoadoutUndo { .. } => "cyber loadout apply --undo",
             Action::FleetMark { .. } => "cyber fleet mark",
+            Action::HomeMerge { .. } | Action::HomeMergeUndo { .. } => "cyber home merge",
         }
     }
 }
@@ -576,6 +584,7 @@ mod tests {
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/fleet_admin.rs",
+                "crates/cyber/src/cmd/home.rs",
                 "crates/cyber/src/cmd/lessons.rs",
                 "crates/cyber/src/cmd/loadout.rs",
                 "crates/cyber/src/cmd/loadout.rs",

@@ -301,18 +301,53 @@ fn a_dry_run_writes_neither_home_and_is_the_same_twice() {
 }
 
 #[test]
-fn the_merge_itself_is_refused_for_now_and_writes_nothing() {
+fn the_merge_asks_for_a_terminal_and_writes_nothing_without_one() {
     let w = World::new();
     person(&w.source, 1, "kept", PERSON_RULE);
     let before = (snapshot(&w.source), snapshot(&w.target));
     let said = w.refusal(&[]);
-    assert!(
-        said.contains("later release") && said.contains("--dry-run"),
-        "{said}"
-    );
+    assert!(said.contains("needs a terminal"), "{said}");
+    let said = w.refusal(&["--yes"]);
+    assert!(said.contains("needs a terminal"), "{said}");
     assert_eq!(before, (snapshot(&w.source), snapshot(&w.target)));
+    assert!(!w.target.join("home-merge").exists());
     let json_only = w.merge_args(&["--json"]);
     assert!(!json_only.status.success());
+}
+
+#[test]
+fn an_agents_merge_is_refused_whatever_the_terminal() {
+    let w = World::new();
+    person(&w.source, 1, "kept", PERSON_RULE);
+    let before = (snapshot(&w.source), snapshot(&w.target));
+    let source = w.source.to_str().unwrap().to_owned();
+    let out = Command::new(CYBER)
+        .env_clear()
+        .env("HOME", &w.user)
+        .env("CYBER_HOME", &w.target)
+        .env("PATH", "/usr/bin:/bin")
+        .env("CLAUDECODE", "1")
+        .args(["home", "merge", &source, "--yes"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("not an agent"), "{said}");
+    assert_eq!(before, (snapshot(&w.source), snapshot(&w.target)));
+}
+
+#[test]
+fn undo_says_it_is_not_built_yet_and_changes_nothing() {
+    let w = World::new();
+    let before = snapshot(&w.target);
+    let out = w.run_in(&w.target, &["home", "merge", "--undo"]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("not built yet"), "{said}");
+    assert_eq!(before, snapshot(&w.target));
+    let out = w.run_in(&w.target, &["home", "merge", "--force"]);
+    assert!(!out.status.success());
 }
 
 #[test]
@@ -1115,4 +1150,287 @@ fn the_plan_json_has_every_field_of_the_design() {
     assert_eq!(plan["source"], w.source.display().to_string());
     assert_eq!(plan["target"], w.target.display().to_string());
     assert!(plan["space"]["needed"].as_u64().is_some());
+}
+
+fn on_terminal(w: &World, home: &Path, args: &[&str], typed: &str) -> (bool, String) {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    let (mut master, mut slave) = (0, 0);
+    // SAFETY: openpty writes two descriptors into the integers it is given.
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0, "openpty failed");
+    // SAFETY: openpty returned these descriptors and nothing else owns them.
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    // SAFETY: the buffer outlives the call and the descriptor is open.
+    let written = unsafe { libc::write(master.as_raw_fd(), typed.as_ptr().cast(), typed.len()) };
+    assert_eq!(written, typed.len() as isize);
+    let mut child = {
+        let mut cmd = Command::new(CYBER);
+        cmd.env_clear()
+            .env("HOME", &w.user)
+            .env("CYBER_HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("TZ", "UTC")
+            .args(args)
+            .current_dir(&w.root)
+            .stdin(Stdio::from(slave.try_clone().unwrap()))
+            .stdout(Stdio::from(slave.try_clone().unwrap()))
+            .stderr(Stdio::from(slave.try_clone().unwrap()));
+        cmd.spawn().unwrap()
+    };
+    drop(slave);
+    let mut said = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        // SAFETY: the buffer is valid for its length and the descriptor is open.
+        let n = unsafe { libc::read(master.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        said.extend_from_slice(&buf[..n as usize]);
+    }
+    let status = child.wait().unwrap();
+    (
+        status.success(),
+        String::from_utf8_lossy(&said).replace('\r', ""),
+    )
+}
+
+fn notes_workspace(w: &World, name: &str) -> PathBuf {
+    let workspace = w.root.join(name);
+    fs::create_dir_all(&workspace).unwrap();
+    let scratch = w.root.join(format!("{name}-scratch-home"));
+    let out = w.run_in(
+        &scratch,
+        &[
+            "init",
+            "--workspace",
+            workspace.to_str().unwrap(),
+            "--notes-dir",
+            "brain",
+            "--entry-note",
+            "brain/START HERE.md",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::write(
+        workspace.join("brain/START HERE.md"),
+        format!("# Start\n\nThe marker is {name}.\n"),
+    )
+    .unwrap();
+    fs::canonicalize(workspace).unwrap()
+}
+
+static NEXT_SESSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+fn codex_start(w: &World, home: &Path, cwd: &Path) -> String {
+    use std::io::Write as _;
+    let codex = w.user.join(".codex");
+    fs::create_dir_all(&codex).unwrap();
+    fs::create_dir_all(w.user.join(".claude/projects")).unwrap();
+    let cli = w.user.join("cli.jsonl");
+    fs::write(
+        &cli,
+        json!({"type": "session_meta", "payload": {"cwd": cwd, "source": "cli"}}).to_string()
+            + "\n",
+    )
+    .unwrap();
+    let input = json!({
+        "session_id": format!("s{}", NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
+        "cwd": cwd,
+        "transcript_path": cli,
+        "source": "startup",
+    });
+    let mut child = Command::new(CYBER)
+        .env_clear()
+        .env("HOME", &w.user)
+        .env("CYBER_HOME", home)
+        .env("CODEX_HOME", &codex)
+        .env("XDG_CONFIG_HOME", w.user.join(".config"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("TZ", "UTC")
+        .args(["hook", "session-start", "--agent", "codex"])
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+    match serde_json::from_str::<Value>(printed.trim()) {
+        Ok(v) => v
+            .pointer("/hookSpecificOutput/additionalContext")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        Err(_) => printed,
+    }
+}
+
+struct Projects {
+    w: World,
+    source_ws: PathBuf,
+    web: PathBuf,
+}
+
+fn projects() -> Projects {
+    let w = World::new();
+    let target_ws = notes_workspace(&w, "alpha");
+    let source_ws = notes_workspace(&w, "beta");
+    write_home(
+        &w.target,
+        &format!("workspace = \"{}\"\n", target_ws.display()),
+    );
+    write_home(
+        &w.source,
+        &format!("workspace = \"{}\"\n", source_ws.display()),
+    );
+    person(&w.source, 1, "kept", PERSON_RULE);
+    lesson(
+        &w.source,
+        2,
+        "kept",
+        NOTE_RULE,
+        json!({"scope": "workspace", "target": note_target()}),
+    );
+    let note = source_ws.join("brain/Agent rules.md");
+    fs::write(
+        &note,
+        format!(
+            "# Agent rules\n\n- {NOTE_RULE} <!-- cyber:lesson L-{} -->\n",
+            lesson_id(2)
+        ),
+    )
+    .unwrap();
+    let web = source_ws.join("acme/web");
+    fs::create_dir_all(web.join(".git")).unwrap();
+    fs::write(
+        web.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/web\n",
+    )
+    .unwrap();
+    Projects { w, source_ws, web }
+}
+
+#[test]
+fn a_session_in_the_sources_repository_gets_its_rules_from_the_merged_home() {
+    let Projects { w, source_ws, web } = projects();
+    let before = codex_start(&w, &w.target, &web);
+    assert!(
+        !before.contains(NOTE_RULE) && !before.contains(PERSON_RULE),
+        "{before}"
+    );
+    let (ok, said) = on_terminal(
+        &w,
+        &w.target,
+        &["home", "merge", w.source.to_str().unwrap()],
+        "y\n",
+    );
+    assert!(ok, "{said}");
+    assert!(said.contains("Merged "), "{said}");
+    assert!(said.contains("cyber home merge --undo"), "{said}");
+    assert!(
+        said.contains("Rules that now reach every session"),
+        "{said}"
+    );
+    let after = codex_start(&w, &w.target, &web);
+    assert!(after.contains(NOTE_RULE), "{after}");
+    assert!(after.contains(PERSON_RULE), "{after}");
+    let config = fs::read_to_string(w.target.join("config.toml")).unwrap();
+    assert!(config.contains("[[workspaces]]"), "{config}");
+    assert!(config.contains(source_ws.to_str().unwrap()), "{config}");
+    let elsewhere = w.root.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let outside = codex_start(&w, &w.target, &elsewhere);
+    assert!(
+        outside.contains(PERSON_RULE) && !outside.contains(NOTE_RULE),
+        "{outside}"
+    );
+}
+
+#[test]
+fn the_merge_prints_the_difference_from_an_earlier_dry_run_and_asks_before_writing() {
+    let Projects { w, .. } = projects();
+    let dry = w.merge_args(&["--dry-run", "--json"]);
+    assert!(dry.status.success());
+    let saved = w.root.join("dry-run.json");
+    fs::write(&saved, &dry.stdout).unwrap();
+    let source = w.source.to_str().unwrap();
+    let against = saved.to_str().unwrap();
+    let before = snapshot(&w.target);
+    let (ok, said) = on_terminal(
+        &w,
+        &w.target,
+        &["home", "merge", source, "--against", against],
+        "n\n",
+    );
+    assert!(!ok, "{said}");
+    assert!(said.contains("The same as that dry run."), "{said}");
+    assert!(said.contains("Copy this home"), "{said}");
+    assert!(said.contains("Merge now?"), "{said}");
+    assert_eq!(before, snapshot(&w.target), "a no writes nothing");
+    person(&w.source, 3, "pending", UNIQUE_RULE);
+    let (ok, said) = on_terminal(
+        &w,
+        &w.target,
+        &["home", "merge", source, "--against", against, "--yes"],
+        "",
+    );
+    assert!(ok, "{said}");
+    assert!(said.contains("Changed since that dry run"), "{said}");
+    assert!(said.contains(&lesson_id(3)), "{said}");
+    assert!(w
+        .target
+        .join("lessons")
+        .join(format!("{}.json", lesson_id(3)))
+        .exists());
+}
+
+#[test]
+fn a_second_merge_has_nothing_to_do_and_says_so() {
+    let Projects { w, .. } = projects();
+    let source = w.source.to_str().unwrap();
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", source, "--yes"], "");
+    assert!(ok, "{said}");
+    let before = snapshot(&w.target);
+    let (ok, said) = on_terminal(&w, &w.target, &["home", "merge", source, "--yes"], "");
+    assert!(ok, "{said}");
+    assert!(said.contains("Nothing to merge"), "{said}");
+    assert_eq!(before, snapshot(&w.target));
+}
+
+#[test]
+fn a_lessons_scan_is_refused_while_the_home_lock_is_held() {
+    let Projects { w, .. } = projects();
+    fs::create_dir_all(&w.target).unwrap();
+    let held = fs::File::create(w.target.join("home.lock")).unwrap();
+    held.try_lock().unwrap();
+    let out = w.run_in(&w.target, &["lessons", "scan", "--dry-run"]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("home.lock"), "{said}");
+    drop(held);
 }

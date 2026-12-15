@@ -1078,9 +1078,13 @@ pub fn ensure_home_format(home: &Path) -> Result<bool> {
         return Ok(false);
     }
     crate::perms::create_private_dir(home)?;
-    let text = serde_json::json!({"format": HOME_FORMAT, "engine": CYBER_VERSION}).to_string();
-    crate::util::write_atomic(&path, format!("{text}\n").as_bytes())?;
+    crate::util::write_atomic(&path, &home_format_bytes())?;
     Ok(true)
+}
+
+pub(crate) fn home_format_bytes() -> Vec<u8> {
+    let text = serde_json::json!({"format": HOME_FORMAT, "engine": CYBER_VERSION}).to_string();
+    format!("{text}\n").into_bytes()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

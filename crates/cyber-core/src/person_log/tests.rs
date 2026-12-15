@@ -316,6 +316,31 @@ fn a_fleet_mark_line_has_the_key_and_both_answers_and_round_trips() {
 }
 
 #[test]
+fn a_home_merge_line_has_the_source_the_counts_and_the_merge_id_and_round_trips() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-15 09:30:00 UTC);
+    let entry = Entry::HomeMerge {
+        id: "merge-20261215T093000Z".into(),
+        source: "/h/other".into(),
+        counts: MergeCounts {
+            lessons: 14,
+            sessions: 2,
+            ..MergeCounts::default()
+        },
+    };
+    append(home.path(), at, Via::Cli, &entry).unwrap();
+    let text = fs::read_to_string(month_path(home.path(), at)).unwrap();
+    let line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(line["action"], "home-merge");
+    assert_eq!(line["target"], "merge-20261215T093000Z");
+    assert_eq!(line["source"], "/h/other");
+    assert_eq!(line["counts"]["lessons"], 14);
+    assert_eq!(line["counts"]["sessions"], 2);
+    let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
+    assert_eq!(back, [entry]);
+}
+
+#[test]
 fn a_loadout_apply_line_that_does_not_parse_is_skipped() {
     let home = tempfile::tempdir().unwrap();
     let at = datetime!(2026-12-13 09:30:00 UTC);

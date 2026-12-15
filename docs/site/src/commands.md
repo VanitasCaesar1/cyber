@@ -823,9 +823,10 @@ For dsh and OpenCode, set `guard: true` in the plugin's options ([dsh](https://g
 
 ```text
 cyber home merge <source> --dry-run [--json]
+cyber home merge <source> [--against <file>] [--yes]
 ```
 
-`merge` is for a person who made two homes before one home could hold several workspaces, and pointed each project at one with `CYBER_HOME`. With `--dry-run` it reads the other home (`<source>`, a folder with a `config.toml`) and the home `cyber doctor` shows (the target), and prints every change a merge would make, writing nothing in either: not even `format.json` or a lock file. **The merge itself is not built yet.** Without `--dry-run` the command refuses and says so; nothing changes whichever way you run it.
+`merge` is for a person who made two homes before one home could hold several workspaces, and pointed each project at one with `CYBER_HOME`. With `--dry-run` it reads the other home (`<source>`, a folder with a `config.toml`) and the home `cyber doctor` shows (the target), and prints every change a merge would make, writing nothing in either: not even `format.json` or a lock file.
 
 The plan lists:
 
@@ -838,7 +839,15 @@ The plan lists:
 - the disk space needed and free;
 - what still points at the source: scheduled jobs that run it (on macOS, each `dev.cyber.*` job with the `launchctl bootout` command that stops it; elsewhere the `cron` and `systemd` lines to check by hand), and hook copies in a project's `.claude/settings.local.json` or `.claude/settings.json` that start `CYBER_HOME=<source>`, each with its file and line. The scan for those stops after two seconds, and the plan says when it did.
 
-`--json` prints the same plan as one object. The command refuses, writing nothing, when the two folders are the same or one holds the other, when a workspace in the source has the same `workspace_id` as a different folder in the target, when the source has no `config.toml`, a newer home format or an older index (it names `cyber ingest` with `CYBER_HOME` set to the source, which is yours to run), when the target's ingest is running, or when the target's disk is too small. It prints session ids and counts, never what a transcript says. The merge is described in [the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/home-merge.md).
+`--json` prints the same plan as one object. The command refuses, writing nothing, when the two folders are the same or one holds the other, when a workspace in the source has the same `workspace_id` as a different folder in the target, when the source has no `config.toml`, a newer home format or an older index (it names `cyber ingest` with `CYBER_HOME` set to the source, which is yours to run), when the target's ingest or home lock is held, or when the target's disk is too small. It prints session ids and counts, never what a transcript says. The dry run also prints a plan id, a short hash of what the merge would write.
+
+### Merging
+
+Without `--dry-run`, `merge` is for you at a terminal, not for an agent (it refuses an agent and a missing terminal, and the guard refuses an agent's call to it in any home). It plans again, prints a summary, the rules that will now reach every session and the warning, and asks. `--yes` answers the question from a terminal. Pass the JSON of an earlier `--dry-run --json` as `--against <file>` and the summary says what differs from it, such as a source job that ran since. The warning is worth reading: copy this home to another disk first, because the merge saves only the files it changes, in `home-merge/<merge-id>/` in your home, and Cyber makes no other copy until backup is set up.
+
+The merge holds the target's ingest and home locks, so a scheduled ingest or lessons pass waits or stops, plans once more under them and refuses if the plan differs from the one you confirmed. It then writes, in this order, the lessons (a copy of each source lesson with its own id; a duplicate loser saved as dismissed and naming its winner), the lines the target's kept log lacks (appended, never replacing the file), chips, instincts, loadouts and guard rules, `config.toml` (and `format.json` when it adds a table, or a lesson that needs format 2), and last the index rows of the sessions the target lacks, with no `file_stats` row so the target's next ingest reads a transcript that still exists itself. A lesson file of the target that changed since the plan is left alone and listed. A target with chips turned off gets none: the chips are listed, because a merge does not turn them on. It never writes the source, and it adds a `home-merge` line to the write log. When it is done it prints what changed, where the saved copy is, and the schedules and hook copies that still point at the source. Running it again changes nothing. `--undo` is not built yet: until it is, the saved copy in `home-merge/` is what puts a file back by hand.
+
+The merge is described in [the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/home-merge.md).
 
 ## cyber mcp
 

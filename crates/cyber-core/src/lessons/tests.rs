@@ -494,6 +494,30 @@ fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
 }
 
 #[test]
+fn a_scan_is_refused_while_the_home_lock_is_held_and_runs_once_it_is_free() {
+    let s = scene();
+    let held = crate::ingest::lock_file(&s.cfg.home, crate::ingest::HOME_LOCK_FILE)
+        .unwrap()
+        .unwrap();
+    let opts = ScanOptions {
+        days: 1,
+        dry_run: true,
+        backfill: false,
+        max_calls: 0,
+        places: crate::hooks::AgentDirs::default(),
+    };
+    let err = scan_with(&s.cfg, std::slice::from_ref(&s.ws), &opts)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("home.lock"), "{err}");
+    let routes = scan_routes(&s.cfg, &s.ws, 1).unwrap_err().to_string();
+    assert!(routes.contains("home.lock"), "{routes}");
+    drop(held);
+    scan_with(&s.cfg, std::slice::from_ref(&s.ws), &opts).unwrap();
+    scan_routes(&s.cfg, &s.ws, 1).unwrap();
+}
+
+#[test]
 fn scan_keep_revert_and_dismiss() {
     let s = scene();
     says(

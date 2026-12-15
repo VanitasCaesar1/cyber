@@ -87,6 +87,21 @@ CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, size INTEGER NOT NU
 const SESSION_SCOPES_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS session_scopes(session_id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT, folder TEXT, root TEXT, resolved_at TEXT NOT NULL) WITHOUT ROWID;";
 
+#[derive(Debug, Clone, Copy)]
+struct Absorb<'a> {
+    ids: Option<&'a [String]>,
+    insert_only: bool,
+    file_stats: bool,
+}
+
+impl Absorb<'_> {
+    const IMPORT: Absorb<'static> = Absorb {
+        ids: None,
+        insert_only: false,
+        file_stats: true,
+    };
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStat {
     pub size: u64,
@@ -422,6 +437,63 @@ impl Index {
     }
 
     pub(crate) fn absorb(&mut self, part: &Path) -> Result<u64> {
+        self.attach_and_absorb(&part.to_string_lossy(), Absorb::IMPORT)
+    }
+
+    pub fn absorb_sessions_from(&mut self, source_home: &Path, ids: &[String]) -> Result<u64> {
+        let path = source_home.join(FILE_NAME);
+        let uri = format!("file:{}?mode=ro", crate::full_guard::uri_escape(&path));
+        self.attach_and_absorb(
+            &uri,
+            Absorb {
+                ids: Some(ids),
+                insert_only: true,
+                file_stats: false,
+            },
+        )
+    }
+
+    pub fn delete_unread_sessions(&mut self, ids: &[String]) -> Result<(u64, u64)> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stats = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'file_stats')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        let (mut deleted, mut kept) = (0, 0);
+        for id in ids {
+            let path: Option<String> = tx
+                .query_row(
+                    "SELECT transcript_path FROM sessions WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(path) = path else {
+                continue;
+            };
+            let read = stats
+                && tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM file_stats WHERE path = ?1)",
+                    [&path],
+                    |row| row.get::<_, bool>(0),
+                )?;
+            if read {
+                kept += 1;
+                continue;
+            }
+            delete_turns(&tx, id)?;
+            tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+            delete_scope(&tx, id)?;
+            deleted += 1;
+        }
+        tx.commit()?;
+        Ok((deleted, kept))
+    }
+
+    fn attach_and_absorb(&mut self, part: &str, options: Absorb<'_>) -> Result<u64> {
         if self.format != FORMAT_VERSION {
             return Err(Error::Io(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -432,26 +504,52 @@ impl Index {
                 ),
             )));
         }
-        self.conn
-            .execute("ATTACH DATABASE ?1 AS part", [part.to_string_lossy()])?;
-        let copied = self.absorb_attached();
+        self.conn.execute("ATTACH DATABASE ?1 AS part", [part])?;
+        let copied = self.absorb_attached(options);
         let detached = self.conn.execute_batch("DETACH DATABASE part");
         let copied = copied?;
         detached?;
         Ok(copied)
     }
 
-    fn absorb_attached(&mut self) -> Result<u64> {
+    fn absorb_attached(&mut self, options: Absorb<'_>) -> Result<u64> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let ids: Vec<String> = {
+        let mut ids: Vec<String> = {
             let mut stmt =
                 tx.prepare("SELECT id FROM part.sessions WHERE error IS NULL ORDER BY id")?;
             let rows = stmt.query_map([], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        let clashing: Vec<String> = {
+        if let Some(wanted) = options.ids {
+            let have: HashSet<&str> = ids.iter().map(String::as_str).collect();
+            if let Some(missing) = wanted.iter().find(|id| !have.contains(id.as_str())) {
+                return Err(Error::Refused(format!(
+                    "session {missing} is no longer in the source's index; nothing was copied"
+                )));
+            }
+            let wanted: HashSet<&str> = wanted.iter().map(String::as_str).collect();
+            ids.retain(|id| wanted.contains(id.as_str()));
+        }
+        if options.insert_only {
+            for id in &ids {
+                let clash: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM main.sessions m JOIN part.sessions p \
+                     ON (m.id = p.id OR m.transcript_path = p.transcript_path) WHERE p.id = ?1)",
+                    [id],
+                    |row| row.get(0),
+                )?;
+                if clash {
+                    return Err(Error::Refused(format!(
+                        "session {id} or its transcript is already in the target's index; nothing was copied"
+                    )));
+                }
+            }
+        }
+        let clashing: Vec<String> = if options.insert_only {
+            Vec::new()
+        } else {
             let mut stmt = tx.prepare(
                 "SELECT DISTINCT m.id FROM main.sessions m JOIN part.sessions p \
                  ON (m.id = p.id OR m.transcript_path = p.transcript_path) WHERE p.error IS NULL",
@@ -515,11 +613,13 @@ impl Index {
                 }
             }
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO main.file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
-             SELECT path, size, mtime_ns, inode, hash, parser, ignored FROM part.file_stats",
-            [],
-        )?;
+        if options.file_stats {
+            tx.execute(
+                "INSERT OR REPLACE INTO main.file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
+                 SELECT path, size, mtime_ns, inode, hash, parser, ignored FROM part.file_stats",
+                [],
+            )?;
+        }
         tx.commit()?;
         Ok(ids.len() as u64)
     }
@@ -3777,5 +3877,103 @@ PRAGMA user_version=1;";
             })
             .unwrap();
         assert_eq!(attached, 1);
+    }
+    fn two_sessions(home: &Path) -> Index {
+        let mut index = Index::open(home, true).unwrap();
+        let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "hello")];
+        for id in ["a", "b", "c"] {
+            index
+                .replace_session(
+                    &source(id, Tool::Codex, &format!("/t/{id}.jsonl"), "h"),
+                    &turns,
+                )
+                .unwrap();
+        }
+        index
+            .conn
+            .execute(
+                "INSERT INTO file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
+                 VALUES ('/t/a.jsonl', 1, 1, 1, 'h', 'p', 0)",
+                [],
+            )
+            .unwrap();
+        index
+    }
+
+    fn ids_in(index: &Index) -> Vec<String> {
+        let mut ids: Vec<String> = index.session_hashes().unwrap().into_keys().collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn named_sessions_are_copied_insert_only_and_read_only_without_file_stats() {
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        two_sessions(from.path());
+        let before = fs::read(from.path().join(FILE_NAME)).unwrap();
+        let mut target = Index::open(to.path(), true).unwrap();
+        let copied = target
+            .absorb_sessions_from(from.path(), &["a".to_owned(), "c".to_owned()])
+            .unwrap();
+        assert_eq!(copied, 2);
+        assert_eq!(ids_in(&target), ["a", "c"]);
+        let hits = target.search_top("hello", 10).unwrap();
+        assert_eq!(hits.len(), 2);
+        let stats: i64 = target
+            .conn
+            .query_row("SELECT count(*) FROM file_stats", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stats, 0);
+        let attached: i64 = target
+            .conn
+            .query_row("SELECT count(*) FROM pragma_database_list", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(attached, 1);
+        assert_eq!(fs::read(from.path().join(FILE_NAME)).unwrap(), before);
+    }
+
+    #[test]
+    fn a_clashing_or_missing_session_copies_nothing_and_replaces_nothing() {
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        two_sessions(from.path());
+        let mut target = Index::open(to.path(), true).unwrap();
+        target
+            .replace_session(
+                &source("other", Tool::Codex, "/t/b.jsonl", "mine"),
+                &[turn(0, Role::User, "2026-11-08T03:00:00Z", None, "mine")],
+            )
+            .unwrap();
+        let said = target
+            .absorb_sessions_from(from.path(), &["a".to_owned(), "b".to_owned()])
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains("already in the target"), "{said}");
+        let said = target
+            .absorb_sessions_from(from.path(), &["a".to_owned(), "zzz".to_owned()])
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains("no longer in the source"), "{said}");
+        assert_eq!(ids_in(&target), ["other"]);
+        assert_eq!(target.search_top("mine", 10).unwrap().len(), 1);
+        assert_eq!(
+            target.source("other").unwrap().unwrap().1,
+            PathBuf::from("/t/b.jsonl")
+        );
+    }
+
+    #[test]
+    fn deleting_named_sessions_keeps_those_whose_transcript_was_read_since() {
+        let home = tempfile::tempdir().unwrap();
+        let mut index = two_sessions(home.path());
+        let (deleted, kept) = index
+            .delete_unread_sessions(&["a".to_owned(), "b".to_owned(), "missing".to_owned()])
+            .unwrap();
+        assert_eq!((deleted, kept), (1, 1));
+        assert_eq!(ids_in(&index), ["a", "c"]);
+        assert_eq!(index.search_top("hello", 10).unwrap().len(), 2);
     }
 }

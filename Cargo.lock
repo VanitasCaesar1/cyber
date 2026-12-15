@@ -194,6 +194,7 @@ dependencies = [
  "cyber-core",
  "cyber-theme",
  "cyber-view",
+ "libc",
  "ra-ap-rustc_lexer",
  "regex",
  "rusqlite",
