@@ -110,14 +110,9 @@ impl WorkspacePick {
             1 => return Ok(entries.first()),
             _ => {}
         }
-        let serving = entries
-            .iter()
-            .filter(|e| {
-                cyber_core::scope::resolve(Some(&e.path), cwd, config::user_home().as_deref())
-                    .workspace
-                    .is_some()
-            })
-            .max_by_key(|e| e.path.components().count());
+        let serving = cyber_core::scope::resolve(entries, cwd, config::user_home().as_deref())
+            .workspace
+            .and_then(|path| entries.iter().find(|e| e.path == path));
         match serving {
             Some(entry) => Ok(Some(entry)),
             None => bail!(

@@ -246,6 +246,13 @@ pub fn key(ws: Option<&Workspace>) -> String {
     }
 }
 
+pub(crate) fn key_at(root: &Path) -> String {
+    match crate::config::workspace_id_of(root).filter(|id| valid_id(id)) {
+        Some(id) => id,
+        None => path_key(root),
+    }
+}
+
 fn path_key(root: &Path) -> String {
     let digest = crate::util::sha256(root.to_string_lossy().as_bytes());
     format!("path-{}", &crate::util::hex(&digest)[..16])

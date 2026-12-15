@@ -96,7 +96,7 @@ fn remote(host_path: &str) -> RepoKey {
 }
 
 fn at(w: &W, folder: &Path) -> Resolved {
-    resolve(None, folder, Some(&w.home))
+    resolve(&[], folder, Some(&w.home))
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn home_is_not_a_repository() {
     assert_eq!(repository(&project, Some(&w.home)), None);
     let below = repo(&w.home.join("code/x"), Some("git@github.com:me/x.git"));
     assert_eq!(at(&w, &below).main_root.as_deref(), Some(below.as_path()));
-    let r = resolve(None, &project, None);
+    let r = resolve(&[], &project, None);
     assert_eq!(r.at, Where::Repository(remote("github.com/me/dotfiles")));
 }
 
@@ -305,13 +305,13 @@ fn home_behind_a_symlink_is_still_home() {
     let project = dir(&w.home.join("notes"));
     let link = w.base.join("home-link");
     symlink(&w.home, &link).unwrap();
-    assert_eq!(resolve(None, &project, Some(&link)).at, Where::Person);
+    assert_eq!(resolve(&[], &project, Some(&link)).at, Where::Person);
     assert_eq!(
-        resolve(None, &link.join("notes"), Some(&w.home)).at,
+        resolve(&[], &link.join("notes"), Some(&w.home)).at,
         Where::Person
     );
     assert_eq!(
-        resolve(None, &link.join("notes"), Some(&link)).at,
+        resolve(&[], &link.join("notes"), Some(&link)).at,
         Where::Person
     );
 }
@@ -358,7 +358,7 @@ fn a_deleted_folder_ends_the_repository_search() {
     assert_eq!(r.folder.as_deref(), Some(gone.as_path()));
     assert_eq!(r.main_root, None);
     let ws = dir(&w.base.join("ws"));
-    let r = resolve(Some(&ws), &ws.join("old/project"), Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &ws.join("old/project"), Some(&w.home));
     assert_eq!(r.at, Where::Workspace);
     assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
     assert_eq!(stored(&gone, Some(&w.home)).kind, "folder");
@@ -397,7 +397,7 @@ fn a_git_file_naming_a_fifo_blocks_nothing() {
     let got = without_blocking(move || {
         folders
             .iter()
-            .map(|f| resolve(None, f, Some(&home)).at)
+            .map(|f| resolve(&[], f, Some(&home)).at)
             .collect::<Vec<_>>()
     });
     assert_eq!(got, vec![Where::Person; 6]);
@@ -445,7 +445,7 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
         format!("{}\n", forged.join(".git").display()),
     )
     .unwrap();
-    let r = resolve(Some(&ws), &forged, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &forged, Some(&w.home));
     assert_eq!(r.at, Where::Person);
     assert_eq!(r.workspace, None, "not served");
 
@@ -456,7 +456,7 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
         let f = dir(&w.base.join("downloads").join(name));
         fs::write(f.join(".git"), "gitdir: .gitx\n").unwrap();
         symlink(&target, f.join(".gitx")).unwrap();
-        let r = resolve(Some(&ws), &f, Some(&w.home));
+        let r = resolve(&single(Some(&ws)), &f, Some(&w.home));
         assert_eq!(r.workspace, None, "{name}: not served");
         if name == "entry" {
             assert_eq!(r.at, Where::Person, "{name}");
@@ -465,7 +465,7 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
             assert_eq!(r.at, Where::Repository(RepoKey::Path(f.clone())), "{name}");
         }
     }
-    let r = resolve(Some(&ws), &legit, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &legit, Some(&w.home));
     assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
 }
 
@@ -486,11 +486,11 @@ fn a_refused_git_file_is_workspace_inside_the_workspace_and_person_outside() {
     };
     for make in [&refused as &dyn Fn(&Path) -> PathBuf, &missing_backlink] {
         let inside = make(&dir(&ws.join("in")));
-        let r = resolve(Some(&ws), &inside, Some(&w.home));
+        let r = resolve(&single(Some(&ws)), &inside, Some(&w.home));
         assert_eq!(r.at, Where::Workspace, "{inside:?}");
         assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
         let outside = make(&dir(&w.base.join("out")));
-        let r = resolve(Some(&ws), &outside, Some(&w.home));
+        let r = resolve(&single(Some(&ws)), &outside, Some(&w.home));
         assert_eq!(r.at, Where::Person, "{outside:?}");
         assert_eq!(r.workspace, None);
     }
@@ -502,22 +502,22 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
     let ws = dir(&w.base.join("ws"));
     let key = remote("github.com/acme/app");
 
-    let r = resolve(Some(&ws), &dir(&ws.join("notes")), Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &dir(&ws.join("notes")), Some(&w.home));
     assert_eq!(
         (r.at, r.workspace.as_deref()),
         (Where::Workspace, Some(ws.as_path()))
     );
-    let r = resolve(Some(&ws), &ws, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &ws, Some(&w.home));
     assert_eq!(r.at, Where::Workspace);
 
     let main = repo(&ws.join("app"), Some("git@github.com:acme/app.git"));
-    let r = resolve(Some(&ws), &main, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &main, Some(&w.home));
     assert_eq!(
         (r.at, r.workspace.as_deref()),
         (Where::Repository(key.clone()), Some(ws.as_path()))
     );
     let wt = worktree(&w.base.join("t3/worktrees/app/fix"), &main, "fix", false);
-    let r = resolve(Some(&ws), &wt, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &wt, Some(&w.home));
     assert_eq!(r.at, Where::Repository(key.clone()));
     assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
     assert_eq!(r.main_root.as_deref(), Some(main.as_path()));
@@ -526,17 +526,21 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
         &w.base.join("elsewhere/app"),
         Some("git@github.com:acme/app.git"),
     );
-    let r = resolve(Some(&ws), &other, Some(&w.home));
+    let r = resolve(&single(Some(&ws)), &other, Some(&w.home));
     assert_eq!(r.at, Where::Repository(key));
     assert_eq!(r.workspace, None);
 
     let mono = repo(&w.base.join("mono"), Some("git@github.com:acme/mono.git"));
     let sub = dir(&mono.join("services/api"));
-    let r = resolve(Some(&sub), &sub, Some(&w.home));
+    let r = resolve(&single(Some(&sub)), &sub, Some(&w.home));
     assert_eq!(r.at, Where::Repository(remote("github.com/acme/mono")));
     assert_eq!(r.workspace.as_deref(), Some(sub.as_path()));
     assert_eq!(r.main_root.as_deref(), Some(mono.as_path()));
-    let r = resolve(Some(&sub), &dir(&mono.join("services/web")), Some(&w.home));
+    let r = resolve(
+        &single(Some(&sub)),
+        &dir(&mono.join("services/web")),
+        Some(&w.home),
+    );
     assert_eq!(r.workspace, None);
 }
 
@@ -593,8 +597,8 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
         let row = stored(folder, Some(&w.home));
         kinds.insert(row.kind.clone());
         for workspace in workspaces {
-            let from_disk = resolve(workspace, folder, Some(&w.home));
-            let mut from_row = from_stored(workspace, &row);
+            let from_disk = resolve(&single(workspace), folder, Some(&w.home));
+            let mut from_row = from_stored(&single(workspace), &row);
             assert_eq!(from_row.checkout, None);
             from_row.checkout = from_disk.checkout.clone();
             assert_eq!(
@@ -623,16 +627,16 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
     assert_eq!((row.kind.as_str(), row.root), ("folder", None));
     assert_eq!(row.key.as_deref(), Some(ws.join("notes").to_str().unwrap()));
 
-    let inside = from_stored(Some(&ws), &stored(&main, Some(&w.home)));
+    let inside = from_stored(&single(Some(&ws)), &stored(&main, Some(&w.home)));
     let outside = from_stored(
-        Some(&ws),
+        &single(Some(&ws)),
         &stored(&w.base.join("elsewhere/app"), Some(&w.home)),
     );
     assert_eq!(inside.at, outside.at);
     assert_eq!(inside.workspace.as_deref(), Some(ws.as_path()));
     assert_eq!(outside.workspace, None);
     let moved = from_stored(
-        Some(&w.base.join("elsewhere")),
+        &single(Some(&w.base.join("elsewhere"))),
         &stored(&main, Some(&w.home)),
     );
     assert_eq!(moved.workspace, None);
@@ -647,13 +651,13 @@ fn a_session_with_no_folder_is_person() {
         root: None,
         resolved_at: OffsetDateTime::now_utc(),
     };
-    let r = from_stored(Some(Path::new("/ws")), &row);
+    let r = from_stored(&single(Some(Path::new("/ws"))), &row);
     assert_eq!(r.at, Where::Person);
     assert_eq!((r.workspace, r.folder, r.main_root), (None, None, None));
     let mut newer = row;
     newer.kind = "something-new".to_owned();
     newer.folder = Some(PathBuf::from("/ws/x"));
-    let r = from_stored(Some(Path::new("/ws")), &newer);
+    let r = from_stored(&single(Some(Path::new("/ws"))), &newer);
     assert_eq!(r.at, Where::Workspace);
 }
 
@@ -668,17 +672,25 @@ fn cursor_roots_pick_the_one_the_workspace_serves() {
     let served = dir(&ws.join("notes"));
     let roots = |list: &[&Path]| list.iter().map(|p| p.to_path_buf()).collect::<Vec<_>>();
     for order in [[&unbound, &served], [&served, &unbound]] {
-        let r = resolve_roots(Some(&ws), &roots(&[order[0], order[1]]), Some(&w.home));
+        let r = resolve_roots(
+            &single(Some(&ws)),
+            &roots(&[order[0], order[1]]),
+            Some(&w.home),
+        );
         assert_eq!(r.at, Where::Workspace, "{order:?}");
         assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
     }
     let plain = dir(&w.base.join("plain"));
-    let r = resolve_roots(Some(&ws), &roots(&[&plain, &unbound]), Some(&w.home));
+    let r = resolve_roots(
+        &single(Some(&ws)),
+        &roots(&[&plain, &unbound]),
+        Some(&w.home),
+    );
     assert_eq!(r.at, Where::Repository(remote("github.com/acme/lib")));
     assert_eq!(r.workspace, None);
-    let r = resolve_roots(Some(&ws), &roots(&[&plain]), Some(&w.home));
+    let r = resolve_roots(&single(Some(&ws)), &roots(&[&plain]), Some(&w.home));
     assert_eq!(r.at, Where::Person);
-    assert_eq!(resolve_roots(None, &[], None).at, Where::Person);
+    assert_eq!(resolve_roots(&[], &[], None).at, Where::Person);
 }
 
 #[test]
@@ -722,16 +734,140 @@ fn within_gives_the_value_or_times_out() {
 }
 
 #[test]
-fn the_workspace_is_canonicalised_each_time_or_is_none() {
+fn the_workspaces_are_canonicalised_each_time_or_dropped() {
     let w = world();
     let ws = w.base.join("ws");
     fs::create_dir_all(&ws).unwrap();
     let link = w.base.join("ws-link");
     symlink(&ws, &link).unwrap();
     let mut cfg = crate::config::Config::defaults_in(&w.base.join("cyber-home"));
-    assert_eq!(canonical_workspace(&cfg), None, "none configured");
-    cfg.workspace = Some(link);
-    assert_eq!(canonical_workspace(&cfg), Some(ws.clone()));
-    cfg.workspace = Some(w.base.join("gone"));
-    assert_eq!(canonical_workspace(&cfg), None, "a missing folder");
+    assert_eq!(canonical_workspaces(&cfg), Vec::new(), "none configured");
+    cfg.workspaces = single(Some(&link));
+    assert_eq!(canonical_workspaces(&cfg), single(Some(&ws)));
+    cfg.workspaces = single(Some(&w.base.join("gone")));
+    assert_eq!(canonical_workspaces(&cfg), Vec::new(), "a missing folder");
+}
+
+fn entries(paths: &[&Path]) -> Vec<Entry> {
+    paths
+        .iter()
+        .enumerate()
+        .map(|(at, path)| Entry {
+            path: path.to_path_buf(),
+            from_key: at == 0,
+        })
+        .collect()
+}
+
+#[test]
+fn the_longest_workspace_serves_and_the_list_order_does_not_matter() {
+    let w = world();
+    let outer = dir(&w.base.join("code"));
+    let inner = dir(&outer.join("notes/team"));
+    let beside = dir(&w.base.join("beside"));
+    let deep = dir(&inner.join("projects/a"));
+    let both = [outer.as_path(), inner.as_path(), beside.as_path()];
+    let reversed = [beside.as_path(), inner.as_path(), outer.as_path()];
+    for order in [both, reversed] {
+        let list = entries(&order);
+        let r = resolve(&list, &deep, Some(&w.home));
+        assert_eq!(r.workspace.as_deref(), Some(inner.as_path()));
+        assert_eq!(r.at, Where::Workspace);
+        let r = resolve(&list, &dir(&outer.join("docs")), Some(&w.home));
+        assert_eq!(r.workspace.as_deref(), Some(outer.as_path()));
+        let r = resolve(&list, &dir(&beside.join("x")), Some(&w.home));
+        assert_eq!(r.workspace.as_deref(), Some(beside.as_path()));
+        let r = resolve(&list, &dir(&w.base.join("elsewhere")), Some(&w.home));
+        assert_eq!((r.at, r.workspace), (Where::Person, None));
+    }
+}
+
+#[test]
+fn a_nested_workspace_wins_by_the_main_checkout_too() {
+    let w = world();
+    let outer = dir(&w.base.join("code"));
+    let inner = dir(&outer.join("team"));
+    let main = repo(&inner.join("app"), Some("git@github.com:acme/app.git"));
+    let wt = worktree(&w.base.join("t3/worktrees/app/fix"), &main, "fix", false);
+    let list = entries(&[outer.as_path(), inner.as_path()]);
+    let r = resolve(&list, &wt, Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(inner.as_path()));
+    assert_eq!(r.main_root.as_deref(), Some(main.as_path()));
+    let r = resolve(&list, &main, Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(inner.as_path()));
+    let sibling = repo(&outer.join("other"), Some("git@github.com:acme/other.git"));
+    let r = resolve(&list, &sibling, Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(outer.as_path()));
+}
+
+#[test]
+fn worktrees_of_two_workspaces_are_served_by_their_own_main_checkout() {
+    let w = world();
+    let (a, b) = (dir(&w.base.join("a")), dir(&w.base.join("b")));
+    let in_a = repo(&a.join("api"), Some("git@github.com:acme/api.git"));
+    let in_b = repo(&b.join("web"), Some("git@github.com:acme/web.git"));
+    let list = entries(&[a.as_path(), b.as_path()]);
+    let wt_a = worktree(&w.base.join("t3/api"), &in_a, "one", false);
+    let wt_b = worktree(&w.base.join("t3/web"), &in_b, "two", true);
+    let r = resolve(&list, &wt_a, Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(a.as_path()));
+    let r = resolve(&list, &wt_b, Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(b.as_path()));
+    let stray = repo(&w.base.join("stray"), Some("git@github.com:acme/api.git"));
+    let r = resolve(&list, &stray, Some(&w.home));
+    assert_eq!(r.workspace, None);
+}
+
+#[test]
+fn an_entry_whose_folder_is_missing_serves_nothing_and_costs_no_read() {
+    let w = world();
+    let ws = dir(&w.base.join("ws"));
+    let gone = w.base.join("unmounted/notes");
+    let list = entries(&[gone.as_path(), ws.as_path()]);
+    let r = resolve(&list, &dir(&ws.join("notes")), Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
+    let r = resolve(&list, &dir(&w.base.join("elsewhere")), Some(&w.home));
+    assert_eq!(r.workspace, None);
+    let r = resolve(&list, &gone.join("deep"), Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(gone.as_path()));
+}
+
+#[test]
+fn entries_are_compared_as_written_so_a_symlinked_entry_misses() {
+    let w = world();
+    let real = dir(&w.base.join("real"));
+    let link = w.base.join("link");
+    symlink(&real, &link).unwrap();
+    let r = resolve(
+        &entries(&[link.as_path()]),
+        &dir(&real.join("x")),
+        Some(&w.home),
+    );
+    assert_eq!(r.workspace, None);
+    let r = resolve(
+        &entries(&[real.as_path()]),
+        &dir(&real.join("x")),
+        Some(&w.home),
+    );
+    assert_eq!(r.workspace.as_deref(), Some(real.as_path()));
+}
+
+#[test]
+fn from_stored_and_resolve_roots_pick_the_longest_entry_too() {
+    let w = world();
+    let outer = dir(&w.base.join("code"));
+    let inner = dir(&outer.join("team"));
+    let main = repo(&inner.join("app"), Some("git@github.com:acme/app.git"));
+    let roots = |list: &[&Path]| list.iter().map(|p| p.to_path_buf()).collect::<Vec<_>>();
+    let list = entries(&[outer.as_path(), inner.as_path()]);
+    let row = stored(&main, Some(&w.home));
+    assert_eq!(
+        from_stored(&list, &row).workspace.as_deref(),
+        Some(inner.as_path())
+    );
+    let plain = dir(&outer.join("plain"));
+    let r = resolve_roots(&list, &roots(&[&plain, &main]), Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(outer.as_path()));
+    let r = resolve_roots(&list, &roots(&[&main, &plain]), Some(&w.home));
+    assert_eq!(r.workspace.as_deref(), Some(inner.as_path()));
 }

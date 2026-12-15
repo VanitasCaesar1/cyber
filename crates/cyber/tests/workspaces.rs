@@ -295,3 +295,178 @@ fn a_config_listing_one_path_twice_is_refused_by_every_command() {
     let why = w.refusal(&w.alpha, &["brief", "--task", "x"]);
     assert!(why.contains("twice"), "{why}");
 }
+
+fn hook(w: &World, cwd: &Path, id: &str) -> Output {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let payload = format!(
+        "{{\"session_id\":\"{id}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":\"{}\"}}",
+        cwd.display()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cyber"))
+        .args(["hook", "session-start"])
+        .current_dir(&w.elsewhere)
+        .env("CYBER_HOME", &w.home)
+        .env("HOME", &w.user)
+        .env("CODEX_HOME", w.user.join(".codex"))
+        .env("CLAUDE_CONFIG_DIR", w.user.join(".claude"))
+        .env("XDG_CONFIG_HOME", w.user.join(".config"))
+        .env("PATH", "/usr/bin:/bin")
+        .env_remove("RUST_LOG")
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn recorded(workspace: &Path, id: &str) -> bool {
+    workspace
+        .join(".cyber/sessions")
+        .join(format!("{id}.json"))
+        .is_file()
+}
+
+fn git_repo(at: &Path, origin: &str) {
+    fs::create_dir_all(at.join(".git")).unwrap();
+    fs::write(
+        at.join(".git/config"),
+        format!("[remote \"origin\"]\n\turl = {origin}\n"),
+    )
+    .unwrap();
+}
+
+fn git_worktree(wt: &Path, main: &Path, name: &str) {
+    let git = main.join(".git/worktrees").join(name);
+    fs::create_dir_all(&git).unwrap();
+    fs::create_dir_all(wt).unwrap();
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    fs::write(
+        git.join("gitdir"),
+        format!("{}\n", wt.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(git.join("commondir"), "../..\n").unwrap();
+}
+
+#[test]
+fn a_start_hook_serves_the_workspace_of_the_folder_and_records_the_session_there() {
+    let w = world(true);
+    let out = hook(&w, &w.beta.join("brain"), "in-beta");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let printed = text(&out.stdout);
+    assert!(
+        printed.contains("BETA") && !printed.contains("ALPHA"),
+        "{printed}"
+    );
+    assert!(recorded(&w.beta, "in-beta") && !recorded(&w.alpha, "in-beta"));
+
+    let out = hook(&w, &w.alpha, "in-alpha");
+    let printed = text(&out.stdout);
+    assert!(
+        printed.contains("ALPHA") && !printed.contains("BETA"),
+        "{printed}"
+    );
+    assert!(recorded(&w.alpha, "in-alpha") && !recorded(&w.beta, "in-alpha"));
+
+    let out = hook(&w, &w.elsewhere, "nowhere");
+    let printed = text(&out.stdout);
+    assert!(
+        !printed.contains("ALPHA") && !printed.contains("BETA"),
+        "{printed}"
+    );
+    assert!(!recorded(&w.alpha, "nowhere") && !recorded(&w.beta, "nowhere"));
+}
+
+#[test]
+fn a_worktree_of_a_repository_under_the_second_workspace_gets_that_workspaces_block() {
+    let w = world(true);
+    let main = w.beta.join("app");
+    git_repo(&main, "git@github.com:acme/app.git");
+    let wt = w.elsewhere.join("t3/app-fix");
+    git_worktree(&wt, &main, "fix");
+    let out = hook(&w, &wt, "wt");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let printed = text(&out.stdout);
+    assert!(
+        printed.contains("BETA") && !printed.contains("ALPHA"),
+        "{printed}"
+    );
+    assert!(recorded(&w.beta, "wt") && !recorded(&w.alpha, "wt"));
+
+    let stray = w.elsewhere.join("clone");
+    git_repo(&stray, "git@github.com:acme/app.git");
+    let out = hook(&w, &stray, "stray");
+    let printed = text(&out.stdout);
+    assert!(
+        !printed.contains("BETA") && !printed.contains("ALPHA"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_nested_workspace_serves_its_own_folder_and_the_outer_the_rest() {
+    let w = world(false);
+    let inner = w.alpha.join("team");
+    fs::create_dir_all(inner.join("brain")).unwrap();
+    fs::create_dir_all(inner.join(".cyber")).unwrap();
+    fs::copy(
+        w.beta.join(".cyber/cyber.toml"),
+        inner.join(".cyber/cyber.toml"),
+    )
+    .unwrap();
+    fs::write(
+        inner.join("brain/START HERE.md"),
+        "# Start\n\nThe marker is INNER.\n",
+    )
+    .unwrap();
+    let mut config = fs::read_to_string(w.home.join("config.toml")).unwrap();
+    config.push_str(&format!(
+        "\n[[workspaces]]\npath = \"{}\"\n",
+        inner.display()
+    ));
+    fs::write(w.home.join("config.toml"), config).unwrap();
+
+    let out = hook(&w, &inner.join("work"), "deep");
+    let printed = text(&out.stdout);
+    assert!(
+        printed.contains("INNER") && !printed.contains("ALPHA"),
+        "{printed}"
+    );
+    assert!(recorded(&inner, "deep") && !recorded(&w.alpha, "deep"));
+    let out = hook(&w, &w.alpha.join("docs"), "shallow");
+    let printed = text(&out.stdout);
+    assert!(
+        printed.contains("ALPHA") && !printed.contains("INNER"),
+        "{printed}"
+    );
+    assert!(recorded(&w.alpha, "shallow"));
+}
+
+#[test]
+fn an_entry_whose_folder_is_missing_does_not_stop_the_others_from_serving() {
+    let w = world(true);
+    let mut config = fs::read_to_string(w.home.join("config.toml")).unwrap();
+    let gone = w.elsewhere.join("unmounted");
+    config.push_str(&format!(
+        "\n[[workspaces]]\npath = \"{}\"\n",
+        gone.display()
+    ));
+    fs::write(w.home.join("config.toml"), config).unwrap();
+    let started = std::time::Instant::now();
+    let out = hook(&w, &w.beta, "ok");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("BETA"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let out = hook(&w, &gone.join("x"), "inside-the-gone-one");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!gone.exists());
+}

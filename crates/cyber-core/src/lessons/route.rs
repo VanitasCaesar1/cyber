@@ -65,7 +65,7 @@ pub fn held_by_guard(
     {
         return BTreeSet::new();
     }
-    let Some(compiled) = guard::read_trusted(home) else {
+    let Some(compiled) = guard::read_trusted(home, folder) else {
         return BTreeSet::new();
     };
     held(rules, &guard::holding(&compiled, folder))

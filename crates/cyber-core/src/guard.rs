@@ -375,7 +375,7 @@ pub fn measurable(compiled: &Compiled) -> BTreeSet<String> {
 }
 
 pub fn measure_pending(cfg: &Config, ws: Option<&Workspace>) -> Result<usize> {
-    if read_compiled(&cfg.home).is_none() {
+    if read_slot(&cfg.home, slot_of(cfg, ws).as_deref()).is_none() {
         return Ok(0);
     }
     let compiled = current(cfg, ws)?;
@@ -951,8 +951,11 @@ pub fn remove_machine_rule(home: &Path, name_suffix: &str) -> Result<bool> {
     Ok(true)
 }
 
-pub fn compiled_path(home: &Path) -> PathBuf {
-    dir(home).join("compiled.json")
+pub fn compiled_path(home: &Path, key: Option<&str>) -> PathBuf {
+    match key {
+        None => dir(home).join("compiled.json"),
+        Some(key) => dir(home).join(format!("compiled-{key}.json")),
+    }
 }
 
 fn pack_notes(ws: &Workspace) -> Vec<(String, PathBuf)> {
@@ -1059,6 +1062,14 @@ pub struct Compiled {
     pub stops: Vec<Stop>,
     #[serde(default)]
     pub unattended: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Table>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Table {
+    pub path: PathBuf,
+    pub file: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1105,6 +1116,24 @@ impl Compiled {
             && self.sources.iter().all(|s| stamp(&s.path) == s.stamp)
     }
 
+    pub fn table_for(&self, folder: Option<&Path>) -> Option<&Table> {
+        let folder = folder?;
+        let size = |p: &Path| p.components().count();
+        let mut best: Option<&Table> = None;
+        for table in &self.tables {
+            if folder.starts_with(&table.path)
+                && best.is_none_or(|b| size(&table.path) > size(&b.path))
+            {
+                best = Some(table);
+            }
+        }
+        let best = best?;
+        match &self.workspace {
+            Some(own) if folder.starts_with(own) && size(own) >= size(&best.path) => None,
+            _ => Some(best),
+        }
+    }
+
     pub fn in_workspace(&self, dir: &Path) -> bool {
         self.workspace
             .iter()
@@ -1128,13 +1157,29 @@ fn worktrees(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub fn read_compiled(home: &Path) -> Option<Compiled> {
-    let text = fs::read(compiled_path(home)).ok()?;
+fn read_file(path: &Path) -> Option<Compiled> {
+    let text = fs::read(path).ok()?;
     serde_json::from_slice(&text).ok()
 }
 
-pub fn read_trusted(home: &Path) -> Option<Compiled> {
-    read_compiled(home).filter(|c| {
+pub fn read_compiled(home: &Path) -> Option<Compiled> {
+    read_file(&compiled_path(home, None))
+}
+
+fn read_slot(home: &Path, slot: Option<&str>) -> Option<Compiled> {
+    read_file(&compiled_path(home, slot))
+}
+
+pub fn read_compiled_for(home: &Path, folder: Option<&Path>) -> Option<Compiled> {
+    let base = read_compiled(home)?;
+    match base.table_for(folder).map(|t| t.file.clone()) {
+        Some(file) => read_file(&dir(home).join(file)),
+        None => Some(base),
+    }
+}
+
+pub fn read_trusted(home: &Path, folder: Option<&Path>) -> Option<Compiled> {
+    read_compiled_for(home, folder).filter(|c| {
         c.is_fresh()
             || accept::load(home, &c.key)
                 .ok()
@@ -1152,12 +1197,41 @@ pub fn accept(cfg: &Config, ws: Option<&Workspace>) -> Result<Compiled> {
     compile_with(cfg, ws, true)
 }
 
+fn slot_of(cfg: &Config, ws: Option<&Workspace>) -> Option<String> {
+    let ws = ws?;
+    let entry = cfg.workspaces.iter().find(|e| e.path == ws.root)?;
+    (!entry.from_key).then(|| accept::key(Some(ws)))
+}
+
+fn tables_of(cfg: &Config) -> Vec<Table> {
+    cfg.workspaces
+        .iter()
+        .filter(|e| !e.from_key && e.path.join(".cyber").join("cyber.toml").is_file())
+        .map(|e| Table {
+            path: e.path.clone(),
+            file: format!("compiled-{}.json", accept::key_at(&e.path)),
+        })
+        .collect()
+}
+
+pub fn compile_all(cfg: &Config) -> Result<Compiled> {
+    let key_workspace = Workspace::load_optional(cfg)?;
+    for entry in cfg.workspaces.iter().filter(|e| !e.from_key) {
+        if let Ok(ws) = Workspace::load_entry(cfg, entry) {
+            compile_with(cfg, Some(&ws), false)?;
+        }
+    }
+    compile_with(cfg, key_workspace.as_ref(), false)
+}
+
 fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Result<Compiled> {
     let home = &cfg.home;
     let key = accept::key(ws);
+    let slot = slot_of(cfg, ws);
+    let target = compiled_path(home, slot.as_deref());
     let mut accepted = accept::load(home, &key).ok().flatten().unwrap_or_default();
     let (candidate, mut problems) = candidate(home, ws);
-    let last = read_compiled(home);
+    let last = read_file(&target);
     let first_acting = last.as_ref().is_none_or(|c| !c.gated);
     let previous = last.filter(|c| c.key == key);
     let measured = Measured::load(home);
@@ -1241,32 +1315,49 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         fleet: fleet.set,
         stops: fleet.stops,
         unattended: fleet.unattended,
+        tables: if slot.is_none() {
+            tables_of(cfg)
+        } else {
+            Vec::new()
+        },
     };
     crate::perms::create_private_dir(&dir(home))?;
     let json = serde_json::to_vec_pretty(&compiled)?;
-    crate::util::write_atomic(&compiled_path(home), &json)?;
+    crate::util::write_atomic(&target, &json)?;
     Ok(compiled)
 }
 
 pub fn current(cfg: &Config, ws: Option<&Workspace>) -> Result<Compiled> {
-    match read_compiled(&cfg.home) {
+    match read_slot(&cfg.home, slot_of(cfg, ws).as_deref()) {
         Some(c) if c.is_fresh() && c.key == accept::key(ws) => Ok(c),
         _ => compile(cfg, ws),
     }
 }
 
-pub fn for_check(home: &Path) -> Result<Compiled> {
-    if let Some(c) = read_compiled(home) {
-        if c.is_fresh() {
-            return Ok(c);
+pub fn for_check(home: &Path, cwd: Option<&Path>) -> Result<Compiled> {
+    if let Some(base) = read_compiled(home) {
+        if base.is_fresh() {
+            match base.table_for(cwd) {
+                None => return Ok(base),
+                Some(table) => {
+                    if let Some(c) =
+                        read_file(&dir(home).join(&table.file)).filter(Compiled::is_fresh)
+                    {
+                        return Ok(c);
+                    }
+                }
+            }
         }
     }
     let cfg = match Config::load_in(home) {
         Err(crate::error::Error::NotSetUp(_)) => Config::defaults_in(home),
         other => other?,
     };
-    let ws = Workspace::load_optional(&cfg)?;
-    compile(&cfg, ws.as_ref())
+    let base = compile_all(&cfg)?;
+    match base.table_for(cwd).map(|t| t.file.clone()) {
+        Some(file) => Ok(read_file(&dir(home).join(file)).unwrap_or(base)),
+        None => Ok(base),
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -143,16 +143,22 @@ fn attempt(args: &Args, now: OffsetDateTime) -> std::result::Result<(Done, Strin
         return Err(fail(Refusal::Sandboxed, &session));
     }
     let config = Config::load().map_err(|e| fail(Refusal::Failed(e.to_string()), &session))?;
-    let workspace = Workspace::load_optional(&config)
-        .ok()
-        .flatten()
-        .filter(|w| w.check_can_write().is_ok());
     let folder = std::env::current_dir().unwrap_or_default();
     let resolved = scope::resolve(
-        scope::canonical_workspace(&config).as_deref(),
+        &scope::canonical_workspaces(&config),
         &folder,
         config::user_home().as_deref(),
     );
+    let workspace = config
+        .workspaces
+        .iter()
+        .find(|e| {
+            resolved.workspace.is_some()
+                && std::fs::canonicalize(&e.path).ok().as_deref() == resolved.workspace.as_deref()
+        })
+        .or_else(|| config.workspaces.iter().find(|e| e.from_key))
+        .and_then(|e| Workspace::load_entry(&config, e).ok())
+        .filter(|w| w.check_can_write().is_ok());
     let served = resolved.workspace.is_some() && workspace.is_some();
     let scope = if args.machine || !served {
         Scope::Machine

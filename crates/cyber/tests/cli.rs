@@ -2648,7 +2648,7 @@ fn a_broken_config_or_home_logs_its_reason_and_prints_nothing() {
 
 #[cfg(unix)]
 #[test]
-fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves() {
+fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_is_compared_as_written() {
     let cyber = Cyber::init();
     cyber.machine_rule();
     let config = cyber.home.path().join("config.toml");
@@ -2658,6 +2658,10 @@ fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves()
     let link = other.join("ws-link");
     std::os::unix::fs::symlink(&cyber.workspace, &link).unwrap();
     fs::write(&config, text.replace(&ws, &link.display().to_string())).unwrap();
+    let out = cyber.hook(&["session-start"], &start("l0", &cyber.workspace), &[]);
+    assert!(out.contains(PNPM) && !out.starts_with(BLOCK), "{out}");
+    assert_eq!(cyber.last()["scope"]["kind"], "person");
+    fs::write(&config, &text).unwrap();
     let out = cyber.hook(&["session-start"], &start("l1", &cyber.workspace), &[]);
     assert!(out.starts_with(BLOCK), "{out}");
     assert_eq!(cyber.last()["scope"]["kind"], "workspace");

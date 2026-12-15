@@ -893,6 +893,7 @@ impl World {
         let ws = self.base.join("ws");
         fs::create_dir_all(&ws).unwrap();
         self.cfg.workspace = Some(ws.clone());
+        self.cfg.workspaces = crate::scope::single(Some(&ws));
         let file = crate::hooks::settings_path(&ws);
         install_file(&file, Agent::ClaudeCode, &self.bin.to_string_lossy()).unwrap();
         file

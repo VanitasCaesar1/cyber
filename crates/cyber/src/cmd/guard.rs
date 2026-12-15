@@ -242,7 +242,7 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
     let refuse = installed.is_some();
     let pinned = mapped.is_some_and(|m| m.unattended);
     let cap = |ms: u64| mapped.map_or(ms, |m| m.timeout_ms(ms));
-    let compiled = guard::for_check(&home).map(|c| match mapped {
+    let compiled = guard::for_check(&home, None).map(|c| match mapped {
         Some(m) => m.shape(c),
         None => c,
     });
@@ -258,15 +258,24 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
             )
         }
     };
+    let limits = Arc::new(Mutex::new((fail, unattended, timeout_ms)));
     let seen: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {
         let answered = Arc::clone(&answered);
         let seen = Arc::clone(&seen);
+        let limits = Arc::clone(&limits);
         let agent = agent.to_owned();
         let home = home.clone();
-        let left = Duration::from_millis(timeout_ms).saturating_sub(started.elapsed());
         std::thread::spawn(move || {
-            std::thread::sleep(left);
+            let current = || limits.lock().map_or((fail, unattended, timeout_ms), |l| *l);
+            loop {
+                let left = Duration::from_millis(current().2).saturating_sub(started.elapsed());
+                if left.is_zero() {
+                    break;
+                }
+                std::thread::sleep(left);
+            }
+            let (fail, unattended, timeout_ms) = current();
             let text = failed(
                 &agent,
                 fail,
@@ -292,7 +301,7 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
     let mut session: Option<String> = None;
     let mut input = String::new();
     let result = (|| -> Result<(String, Option<(guard::Call, Decision)>)> {
-        let compiled = compiled.map_err(|e| anyhow::anyhow!("rules: {e}"))?;
+        let mut compiled = compiled.map_err(|e| anyhow::anyhow!("rules: {e}"))?;
         io::stdin().read_to_string(&mut input)?;
         let payload: serde_json::Value = serde_json::from_str(&input)?;
         session = guard::payload_session(&payload);
@@ -316,6 +325,17 @@ fn check_as(agent: &str, mapped: Option<&Mapped>, answered: Arc<AtomicBool>) -> 
             ));
         };
         call.installed = installed.clone();
+        if compiled.table_for(call.cwd.as_deref()).is_some() {
+            let picked = guard::for_check(&home, call.cwd.as_deref())
+                .map_err(|e| anyhow::anyhow!("rules: {e}"))?;
+            compiled = match mapped {
+                Some(m) => m.shape(picked),
+                None => picked,
+            };
+            if let Ok(mut slot) = limits.lock() {
+                *slot = (compiled.fail, compiled.unattended, compiled.timeout_ms);
+            }
+        }
         let decision = guard::decide(
             guard::evaluate(&compiled, &call),
             call.headless || compiled.unattended,
