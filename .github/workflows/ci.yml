@@ -15,11 +15,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which systems the jobs below run on. Every Linux leg always runs; a pull
+  # request skips a macOS leg that none of its files can change (macOS
+  # runners are few and slow to start), and a push to main runs them all.
+  legs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      check: ${{ steps.pick.outputs.check_os }}
+      dsh: ${{ steps.pick.outputs.dsh_os }}
+      opencode: ${{ steps.pick.outputs.opencode_os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: sh scripts/ci-legs.sh "$EVENT" "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
+
   check:
+    needs: legs
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.legs.outputs.check) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -55,10 +77,11 @@ jobs:
   # The DeepSeek Harness plugin (plugins/dsh): its tests, with a fake cyber,
   # and a check that the committed lib/ is what its source builds.
   dsh-plugin:
+    needs: legs
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.legs.outputs.dsh) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     defaults:
@@ -77,10 +100,11 @@ jobs:
   # The OpenCode plugin (plugins/opencode): its tests, with a fake cyber,
   # and a check that the committed lib/ is what its source builds.
   opencode-plugin:
+    needs: legs
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.legs.outputs.opencode) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     defaults:
