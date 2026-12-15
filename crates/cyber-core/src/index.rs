@@ -17,7 +17,7 @@ pub const FILE_NAME: &str = "index.sqlite";
 
 pub const MAX_LIMIT: usize = 200;
 
-const FORMAT_VERSION: i64 = 2;
+pub(crate) const FORMAT_VERSION: i64 = 2;
 
 const FORMAT_1: i64 = 1;
 

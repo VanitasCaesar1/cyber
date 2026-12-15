@@ -1400,6 +1400,35 @@ fn newer_lesson(status: &str, scope: Option<&str>) -> Lesson {
 }
 
 #[test]
+fn restoring_a_replaced_lesson_clears_the_winner_it_named() {
+    let home = tempfile::tempdir().unwrap();
+    let cfg = Config::defaults_in(home.path());
+    let winner = newer_lesson("kept", Some("machine"));
+    let mut loser = newer_lesson("dismissed", Some("machine"));
+    loser.links.superseded_by = Some(winner.id);
+    winner.save(home.path()).unwrap();
+    loser.save(home.path()).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let back = restore(&cfg, loser.id, now).unwrap();
+    assert_eq!(back.status, Status::Pending);
+    assert_eq!(back.links.superseded_by, None);
+    assert_eq!(
+        get(home.path(), loser.id).unwrap().links.superseded_by,
+        None
+    );
+}
+
+#[test]
+fn normalised_rules_ignore_spacing_case_and_one_closing_full_stop() {
+    assert_eq!(
+        normalised_rule("  Use  PNPM,\n never npm. "),
+        normalised_rule("use pnpm, never npm")
+    );
+    assert_ne!(normalised_rule("Use pnpm."), normalised_rule("Use npm."));
+    assert_eq!(normalised_rule(""), "");
+}
+
+#[test]
 fn a_status_and_a_scope_from_a_newer_cyber_keep_their_raw_value() {
     for raw in ["pending", "kept", "dismissed", "declined", "rejected"] {
         let status: Status = serde_json::from_value(json!(raw)).unwrap();

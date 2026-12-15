@@ -52,6 +52,62 @@ fn verdict_word(verdict: Verdict) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchJob {
+    pub label: String,
+    pub program_arguments: Vec<String>,
+    pub environment: BTreeMap<String, String>,
+}
+
+pub fn launch_job(plist: &Path) -> Option<LaunchJob> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::{Command, Stdio};
+
+        let output = Command::new("plutil")
+            .args(["-convert", "json", "-o", "-"])
+            .arg(plist)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+        let label = value.get("Label")?.as_str()?.to_owned();
+        let program_arguments = value
+            .get("ProgramArguments")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let environment = value
+            .get("EnvironmentVariables")
+            .and_then(serde_json::Value::as_object)
+            .map(|vars| {
+                vars.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(LaunchJob {
+            label,
+            program_arguments,
+            environment,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = plist;
+        None
+    }
+}
+
 pub fn scheduled_program(launch_agents: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {

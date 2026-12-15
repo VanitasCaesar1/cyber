@@ -15,6 +15,7 @@ pub mod fleet;
 pub mod fleet_admin;
 pub mod fleet_hooks;
 pub mod guard;
+pub mod home;
 pub mod hook;
 pub mod hooks;
 pub mod incidents;

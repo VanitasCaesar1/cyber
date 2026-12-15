@@ -425,6 +425,61 @@ fn judge(command: &str, sub: &str, plain: bool, workspace_local: bool, ctx: &Sca
     })
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PinnedReport {
+    pub copies: Vec<(ProjectCopy, PathBuf)>,
+    pub unfinished: bool,
+}
+
+pub fn pinned_home(command: &str) -> Option<PathBuf> {
+    split_home(command).0
+}
+
+pub fn pinned_to(
+    pinned: &Path,
+    scanning_for: &Path,
+    dirs: &AgentDirs,
+    cfg: &Config,
+    index: Option<&Index>,
+) -> PinnedReport {
+    let ctx = ScanCtx {
+        dirs: dirs.clone(),
+        home: scanning_for.to_path_buf(),
+        chosen_bin: PathBuf::new(),
+        workspaces: crate::scope::canonical_workspaces(cfg)
+            .into_iter()
+            .map(|e| e.path)
+            .collect(),
+        profile_off: false,
+    };
+    let found = scan_copies(
+        candidates(cfg, None, index),
+        ctx,
+        crate::scope::read_small,
+        SCAN_LIMIT,
+    );
+    let mut copies = Vec::new();
+    for kept in found.kept {
+        let Some(named) = pinned_home(&kept.command) else {
+            continue;
+        };
+        if same(&named, pinned) {
+            copies.push((
+                ProjectCopy {
+                    file: kept.file,
+                    event: kept.event,
+                    command: kept.command,
+                },
+                named,
+            ));
+        }
+    }
+    PinnedReport {
+        copies,
+        unfinished: found.unfinished,
+    }
+}
+
 pub fn pin_overridden(command: &str, cyber_home: Option<&OsStr>) -> bool {
     let Some(cyber) = cyber_home.filter(|c| !c.is_empty()) else {
         return false;

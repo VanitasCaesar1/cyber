@@ -58,7 +58,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
         "Setup and checks",
         &[
             "init", "ingest", "config", "accept", "runners", "doctor", "schedule", "hooks",
-            "guard", "mcp", "app",
+            "guard", "home", "mcp", "app",
         ],
     ),
     (
@@ -185,6 +185,9 @@ enum Command {
     )]
     #[command(subcommand)]
     Guard(cmd::guard::Command),
+    #[command(about = "Fold a second home into this one (a dry run so far)")]
+    #[command(subcommand)]
+    Home(cmd::home::Command),
     #[command(
         about = "Accept, on this machine, a loosened security setting that waits (needs you at a terminal)"
     )]
@@ -320,6 +323,7 @@ fn main() -> ExitCode {
         Command::Config(command) => cmd::settings::run(command),
         Command::Accept(args) => cmd::accept::run(args),
         Command::Guard(command) => cmd::guard::run(command),
+        Command::Home(command) => cmd::home::run(command),
         Command::Runners(args) => cmd::runners::run(args),
         Command::Show(command) => cmd::show::run(command),
         Command::View(command) => cmd::view::run(command),
