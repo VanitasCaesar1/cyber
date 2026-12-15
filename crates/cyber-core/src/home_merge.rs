@@ -1276,6 +1276,7 @@ fn plan_notes(homes: &Homes, plan: &mut Plan) {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn target_arg(target: &Path) -> String {
     let default = crate::names::home(None, config::user_home().as_deref());
     if default.is_some_and(|d| same_folder(&d, target)) {
@@ -1288,6 +1289,7 @@ fn target_arg(target: &Path) -> String {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn shell_word(text: &str) -> String {
     if !text.is_empty()
         && text
@@ -1300,6 +1302,7 @@ fn shell_word(text: &str) -> String {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn names_path(text: &str, source: &Path) -> bool {
     let prefix = source.display().to_string();
     text == prefix
