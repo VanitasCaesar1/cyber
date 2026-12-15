@@ -153,6 +153,10 @@ pub fn old_engine_warning(
     if format < crate::config::HOME_FORMAT {
         return None;
     }
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if std::env::current_exe().is_ok_and(|exe| canonical(&exe) == canonical(program)) {
+        return None;
+    }
     let (major, minor, patch) = FIRST_ENGINE_WITH_FORMAT_2;
     let shown = escape(&program.display().to_string());
     match engine_version(program, limit) {
@@ -2434,6 +2438,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old_engine_warning(&home, &new, limit), None);
+        let this = std::env::current_exe().unwrap();
+        assert_eq!(old_engine_warning(&home, &this, limit), None, "this cyber");
         let text = old_engine_warning(&home, &old, limit).unwrap();
         assert!(
             text.ends_with(
