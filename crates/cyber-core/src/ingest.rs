@@ -948,6 +948,7 @@ mod tests {
             let cfg = Config {
                 home: dir.path().join("home"),
                 workspace: Some(ws_root.clone()),
+                workspaces: Vec::new(),
                 transcript_roots: Vec::new(),
                 exclude_roots: Vec::new(),
                 model_command: Vec::new(),

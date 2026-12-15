@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{anyhow, bail, Result};
@@ -192,7 +192,8 @@ pub fn tools(allow_write: bool, chips_on: bool) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "task": { "type": "string", "description": "The task in a sentence, for the relevant notes" },
-                    "cwd": { "type": "string", "description": "The directory you work in, absolute; notes that name its repository rank higher" }
+                    "cwd": { "type": "string", "description": "The directory you work in, absolute; notes that name its repository rank higher" },
+                    "workspace": { "type": "string", "description": "One of this home's workspaces, by path; the one serving the directory you work in, else the only one, when left out" }
                 }
             },
             "annotations": read_only,
@@ -219,7 +220,8 @@ pub fn tools(allow_write: bool, chips_on: bool) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "question": { "type": "string", "description": "The question, in your own words" },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "The most sources; 6 when left out" }
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "The most sources; 6 when left out" },
+                    "workspace": { "type": "string", "description": "One of this home's workspaces, by path; the one serving the directory you work in, else the only one, when left out" }
                 },
                 "required": ["question"]
             },
@@ -280,7 +282,8 @@ pub fn tools(allow_write: bool, chips_on: bool) -> Vec<Value> {
                     "rule": { "type": "string", "description": "The rule for future agent sessions: one or two sentences, at most 400 characters" },
                     "title": { "type": "string", "description": "A short title, at most 80 characters" },
                     "note": { "type": "string", "description": "The note it belongs in, relative to the workspace, if you know it" },
-                    "section": { "type": "string", "description": "A heading of that note" }
+                    "section": { "type": "string", "description": "A heading of that note" },
+                    "workspace": { "type": "string", "description": "One of this home's workspaces, by path; the one serving the directory you work in, else the only one, when left out" }
                 },
                 "required": ["said", "rule"]
             },
@@ -297,6 +300,13 @@ fn text_arg<'a>(args: &'a Map<String, Value>, key: &str) -> Result<Option<&'a st
         Some(Value::String(s)) => Ok(Some(s)),
         Some(_) => bail!("{key} must be a string"),
     }
+}
+
+fn pick_arg(args: &Map<String, Value>) -> Result<super::super::WorkspacePick> {
+    Ok(match text_arg(args, "workspace")? {
+        Some(path) => super::super::WorkspacePick::named(Path::new(path)),
+        None => super::super::WorkspacePick::default(),
+    })
 }
 
 fn required<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
@@ -325,11 +335,12 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
     let mut out: Vec<u8> = Vec::new();
     match name {
         "cyber_context" => {
-            let (config, workspace) = super::super::load()?;
             let dir = match text_arg(args, "cwd")? {
                 Some(d) => Some(PathBuf::from(d)),
                 None => std::env::current_dir().ok(),
             };
+            let (config, workspace) =
+                super::super::load_at(&pick_arg(args)?, dir.as_deref().unwrap_or(Path::new("/")))?;
             let repo = dir.and_then(|d| context::rank::repo_name(&d, &workspace.root));
             let mut compiled = context::compile(
                 &workspace,
@@ -363,7 +374,7 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
             )?;
         }
         "cyber_ask" => {
-            let (config, ws) = super::super::load_history()?;
+            let (config, ws) = super::super::load_history_in(&pick_arg(args)?)?;
             let limit =
                 int_arg(args, "limit", 1, 50, cyber_core::ask::DEFAULT_LIMIT as u64)? as usize;
             let asked =
@@ -387,7 +398,7 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
             );
         }
         "cyber_note_correction" => {
-            let (config, workspace) = super::super::load()?;
+            let (config, workspace) = super::super::load_in(&pick_arg(args)?)?;
             let reported = Reported {
                 said: required(args, "said")?,
                 rule: required(args, "rule")?,

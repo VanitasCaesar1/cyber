@@ -18,12 +18,21 @@ pub fn home() -> PathBuf {
         .path
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Entry {
+    pub path: PathBuf,
+    #[serde(skip)]
+    pub from_key: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Config {
     #[serde(skip)]
     pub home: PathBuf,
     #[serde(default)]
     pub workspace: Option<PathBuf>,
+    #[serde(default)]
+    pub workspaces: Vec<Entry>,
     #[serde(default = "default_transcript_roots")]
     pub transcript_roots: Vec<String>,
     #[serde(default)]
@@ -176,20 +185,25 @@ impl Config {
         let mut config: Config = toml::from_str(&read(&path)?)?;
         config.home = home.to_path_buf();
         if let Some(workspace) = &mut config.workspace {
-            if let Some(text) = workspace.to_str() {
-                *workspace = PathBuf::from(expand_tilde(text));
-            }
-            if !workspace.is_absolute() {
-                let err = io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "workspace must be an absolute path, found {}",
-                        workspace.display()
-                    ),
-                );
-                return Err(Error::io_at(&path, err));
-            }
+            check_workspace_path(workspace, "workspace", &path)?;
         }
+        for (n, entry) in config.workspaces.iter_mut().enumerate() {
+            check_workspace_path(
+                &mut entry.path,
+                &format!("[[workspaces]] entry {}", n + 1),
+                &path,
+            )?;
+        }
+        if let Some(key) = &config.workspace {
+            config.workspaces.insert(
+                0,
+                Entry {
+                    path: key.clone(),
+                    from_key: true,
+                },
+            );
+        }
+        check_no_duplicate_entries(&config.workspaces, &path)?;
         for root in &mut config.transcript_roots {
             *root = expand_tilde(root);
         }
@@ -197,6 +211,10 @@ impl Config {
             *root = expand_tilde(root);
         }
         Ok(config)
+    }
+
+    pub fn entry_for(&self, path: &Path) -> Option<&Entry> {
+        self.workspaces.iter().find(|e| e.path == path)
     }
 
     pub fn defaults_in(home: &Path) -> Config {
@@ -208,6 +226,48 @@ impl Config {
     pub fn workspace_dir(&self) -> Result<&Path> {
         self.workspace.as_deref().ok_or(Error::NoWorkspace)
     }
+}
+
+fn check_workspace_path(path: &mut PathBuf, what: &str, file: &Path) -> Result<()> {
+    if let Some(text) = path.to_str() {
+        *path = PathBuf::from(expand_tilde(text));
+    }
+    if path.is_absolute() {
+        return Ok(());
+    }
+    let err = io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{what} must be an absolute path, found {}", path.display()),
+    );
+    Err(Error::io_at(file, err))
+}
+
+fn entry_name(list: &[Entry], at: usize) -> String {
+    if list[at].from_key {
+        "the `workspace` key".to_owned()
+    } else {
+        let table = list[..=at].iter().filter(|e| !e.from_key).count();
+        format!("[[workspaces]] entry {table}")
+    }
+}
+
+fn check_no_duplicate_entries(list: &[Entry], file: &Path) -> Result<()> {
+    for (later, entry) in list.iter().enumerate() {
+        if let Some(earlier) = list[..later].iter().position(|e| e.path == entry.path) {
+            let err = io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{} lists {} twice: {} and {}",
+                    file.display(),
+                    entry.path.display(),
+                    entry_name(list, earlier),
+                    entry_name(list, later)
+                ),
+            );
+            return Err(Error::io_at(file, err));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -443,7 +503,14 @@ impl Workspace {
     }
 
     pub fn load(config: &Config) -> Result<Workspace> {
-        let root = config.workspace_dir()?;
+        Self::load_root(config, config.workspace_dir()?)
+    }
+
+    pub fn load_entry(config: &Config, entry: &Entry) -> Result<Workspace> {
+        Self::load_root(config, &entry.path)
+    }
+
+    fn load_root(config: &Config, root: &Path) -> Result<Workspace> {
         let path = root.join(".cyber").join("cyber.toml");
         let mut ws = Self::parse(&read(&path)?, root)?;
         crate::accept::apply(&config.home, &mut ws);
@@ -932,7 +999,8 @@ fn toml_escape(text: &str) -> String {
     out
 }
 
-pub const HOME_FORMAT: u32 = 1;
+pub const HOME_FORMAT_WHEN_MISSING: u32 = 1;
+pub const HOME_FORMAT: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeFormat {
@@ -950,9 +1018,101 @@ pub fn home_format(home: &Path) -> HomeFormat {
         .ok()
         .and_then(|t| serde_json::from_str::<Raw>(&t).ok());
     HomeFormat {
-        format: raw.as_ref().and_then(|r| r.format).unwrap_or(HOME_FORMAT),
+        format: raw
+            .as_ref()
+            .and_then(|r| r.format)
+            .unwrap_or(HOME_FORMAT_WHEN_MISSING),
         engine: raw.and_then(|r| r.engine),
     }
+}
+
+pub fn ensure_home_format(home: &Path) -> Result<bool> {
+    let path = home.join("format.json");
+    if path.exists() {
+        return Ok(false);
+    }
+    crate::perms::create_private_dir(home)?;
+    let text = serde_json::json!({"format": HOME_FORMAT, "engine": CYBER_VERSION}).to_string();
+    crate::util::write_atomic(&path, format!("{text}\n").as_bytes())?;
+    Ok(true)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryChange {
+    pub entry: Entry,
+    pub config_text: String,
+    pub writes_format: bool,
+}
+
+fn workspace_id_of(root: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Id {
+        workspace_id: Option<String>,
+    }
+    let text = fs::read_to_string(root.join(".cyber").join("cyber.toml")).ok()?;
+    toml::from_str::<Id>(&text).ok()?.workspace_id
+}
+
+pub fn add_workspace_entry(home: &Path, path: &Path, write: bool) -> Result<EntryChange> {
+    let config_path = home.join("config.toml");
+    let config = Config::load_quiet_in(home)?;
+    let Some(path_text) = path.to_str().filter(|_| path.is_absolute()) else {
+        return Err(invalid(format!(
+            "workspace must be an absolute UTF-8 path, found {}",
+            path.display()
+        )));
+    };
+    if config.entry_for(path).is_some() {
+        return Err(invalid(format!(
+            "{} already lists {}",
+            config_path.display(),
+            path.display()
+        )));
+    }
+    if let Some(id) = workspace_id_of(path) {
+        if let Some(other) = config
+            .workspaces
+            .iter()
+            .find(|e| workspace_id_of(&e.path).as_deref() == Some(id.as_str()))
+        {
+            return Err(Error::Refused(format!(
+                "{} and {} share workspace_id {id}; a note rule's workspace would be ambiguous. \
+                 Give one of them a new workspace_id in its .cyber/cyber.toml",
+                other.path.display(),
+                path.display()
+            )));
+        }
+    }
+    let text = read(&config_path)?;
+    let as_key = config.workspace.is_none();
+    let config_text = if as_key {
+        with_workspace(&text, path_text)
+    } else {
+        let mut out = text;
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "\n[[workspaces]]\npath = \"{}\"\n",
+            toml_escape(path_text)
+        ));
+        out
+    };
+    let writes_format = !as_key && !home.join("format.json").exists();
+    if write {
+        if !as_key {
+            ensure_home_format(home)?;
+        }
+        crate::util::write_atomic(&config_path, config_text.as_bytes())?;
+    }
+    Ok(EntryChange {
+        entry: Entry {
+            path: path.to_path_buf(),
+            from_key: as_key,
+        },
+        config_text,
+        writes_format,
+    })
 }
 
 pub fn expand_tilde_in(path: &str, home: Option<&Path>) -> Option<PathBuf> {
@@ -1001,7 +1161,7 @@ mod tests {
         assert_eq!(
             read(),
             HomeFormat {
-                format: HOME_FORMAT,
+                format: HOME_FORMAT_WHEN_MISSING,
                 engine: None
             }
         );
@@ -1018,7 +1178,7 @@ mod tests {
             }
         );
         fs::write(home.path().join("format.json"), "not json").unwrap();
-        assert_eq!(read().format, HOME_FORMAT);
+        assert_eq!(read().format, HOME_FORMAT_WHEN_MISSING);
     }
 
     #[cfg(unix)]
@@ -1073,6 +1233,7 @@ mod tests {
         Config {
             home: PathBuf::new(),
             workspace: Some(workspace.to_path_buf()),
+            workspaces: Vec::new(),
             transcript_roots: vec![
                 "~/.claude*/projects".into(),
                 "~/.codex/sessions".into(),
@@ -1663,5 +1824,237 @@ mod tests {
         assert_eq!(out, "# hi\n\nworkspace = \"/w\"\n[extra]\nkey = 1\n");
         let parsed: toml::Table = toml::from_str(&out).unwrap();
         assert_eq!(parsed["workspace"].as_str(), Some("/w"));
+    }
+
+    fn write_config(home: &Path, text: &str) {
+        fs::write(home.join("config.toml"), text).unwrap();
+    }
+
+    #[test]
+    fn the_list_is_the_key_then_each_table_in_order() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(
+            home.path(),
+            "workspace = \"/w/a\"\n\n[[workspaces]]\npath = \"/w/b\"\n\n[[workspaces]]\npath = \"~/c\"\n",
+        );
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        let c = PathBuf::from(expand_tilde("~/c"));
+        assert_eq!(config.workspace, Some(PathBuf::from("/w/a")));
+        assert_eq!(
+            config.workspaces,
+            vec![
+                Entry {
+                    path: "/w/a".into(),
+                    from_key: true
+                },
+                Entry {
+                    path: "/w/b".into(),
+                    from_key: false
+                },
+                Entry {
+                    path: c,
+                    from_key: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_1_0_config_loads_as_a_list_of_one() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), "workspace = \"/w/a\"\n");
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        assert_eq!(config.workspaces.len(), 1);
+        assert!(config.workspaces[0].from_key);
+        write_config(home.path(), "");
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        assert!(config.workspaces.is_empty() && config.workspace.is_none());
+    }
+
+    #[test]
+    fn a_config_with_only_tables_has_no_key_and_a_list() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(
+            home.path(),
+            "[[workspaces]]\npath = \"/w/a\"\n\n[[workspaces]]\npath = \"/w/b\"\n",
+        );
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        assert_eq!(config.workspace, None);
+        assert_eq!(config.workspaces.len(), 2);
+        assert!(config.workspaces.iter().all(|e| !e.from_key));
+        assert!(matches!(Workspace::load(&config), Err(Error::NoWorkspace)));
+    }
+
+    #[test]
+    fn a_relative_table_path_is_refused_naming_the_entry() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), "[[workspaces]]\npath = \"w/a\"\n");
+        let err = Config::load_quiet_in(home.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("[[workspaces]] entry 1 must be an absolute path"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn two_entries_with_one_path_are_a_load_error_naming_both_without_the_disk() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(
+            home.path(),
+            "workspace = \"/no/such/folder\"\n\n[[workspaces]]\npath = \"/other\"\n\n[[workspaces]]\npath = \"/no/such/folder\"\n",
+        );
+        let err = Config::load_quiet_in(home.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("the `workspace` key and [[workspaces]] entry 2"),
+            "{err}"
+        );
+        write_config(
+            home.path(),
+            "[[workspaces]]\npath = \"/x\"\n\n[[workspaces]]\npath = \"/x\"\n",
+        );
+        let err = Config::load_quiet_in(home.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("[[workspaces]] entry 1 and [[workspaces]] entry 2"),
+            "{err}"
+        );
+    }
+
+    fn notes_folder(id: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".cyber")).unwrap();
+        fs::write(
+            dir.path().join(".cyber/cyber.toml"),
+            format!(
+                "notes_dir = \"brain\"\nentry_note = \"brain/START HERE.md\"\nworkspace_id = \"{id}\"\n"
+            ),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn add_workspace_entry_takes_the_key_when_there_is_none_and_writes_no_format() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), "# mine\n\n[extra]\nkey = 1\n");
+        let ws = notes_folder("W1");
+        let change = add_workspace_entry(home.path(), ws.path(), true).unwrap();
+        assert!(change.entry.from_key && !change.writes_format);
+        let text = read(&home.path().join("config.toml")).unwrap();
+        assert_eq!(text, change.config_text);
+        assert!(text.starts_with("# mine\n\nworkspace = "), "{text}");
+        assert!(!home.path().join("format.json").exists());
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        assert_eq!(config.workspaces.len(), 1);
+    }
+
+    #[test]
+    fn add_workspace_entry_appends_a_table_and_keeps_comments_and_keys() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("W1");
+        let second = notes_folder("W2");
+        let before = format!(
+            "# my config\nworkspace = \"{}\"\n# keep me\ndream_at = \"04:00\"\n\n[runners.x]\ncommand = [\"a\"]",
+            first.path().display()
+        );
+        write_config(home.path(), &before);
+        let change = add_workspace_entry(home.path(), second.path(), true).unwrap();
+        assert!(!change.entry.from_key && change.writes_format);
+        let text = read(&home.path().join("config.toml")).unwrap();
+        assert!(text.starts_with(&before), "{text}");
+        assert!(text.ends_with(&format!(
+            "\n[[workspaces]]\npath = \"{}\"\n",
+            second.path().display()
+        )));
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        assert_eq!(config.workspaces.len(), 2);
+        assert_eq!(config.workspaces[0].path, first.path());
+        assert_eq!(config.workspaces[1].path, second.path());
+        assert_eq!(config.dream_at, "04:00");
+    }
+
+    #[test]
+    fn the_format_is_written_before_the_first_table() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("W1");
+        let second = notes_folder("W2");
+        let third = notes_folder("W3");
+        write_config(
+            home.path(),
+            &format!("workspace = \"{}\"\n", first.path().display()),
+        );
+        assert_eq!(home_format(home.path()).format, HOME_FORMAT_WHEN_MISSING);
+        add_workspace_entry(home.path(), second.path(), true).unwrap();
+        let format = home_format(home.path());
+        assert_eq!(format.format, HOME_FORMAT);
+        assert_eq!(format.engine.as_deref(), Some(CYBER_VERSION));
+        assert!(read(&home.path().join("config.toml"))
+            .unwrap()
+            .contains("[[workspaces]]"));
+        let stamp = fs::read(home.path().join("format.json")).unwrap();
+        add_workspace_entry(home.path(), third.path(), true).unwrap();
+        assert_eq!(fs::read(home.path().join("format.json")).unwrap(), stamp);
+        assert!(!ensure_home_format(home.path()).unwrap());
+    }
+
+    #[test]
+    fn add_workspace_entry_without_write_changes_nothing_on_disk() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("W1");
+        let second = notes_folder("W2");
+        let before = format!("workspace = \"{}\"\n", first.path().display());
+        write_config(home.path(), &before);
+        let change = add_workspace_entry(home.path(), second.path(), false).unwrap();
+        assert!(change.writes_format);
+        assert!(change.config_text.contains("[[workspaces]]"));
+        assert_eq!(read(&home.path().join("config.toml")).unwrap(), before);
+        assert!(!home.path().join("format.json").exists());
+    }
+
+    #[test]
+    fn add_workspace_entry_refuses_a_listed_path_and_a_shared_workspace_id() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("SAME");
+        let clone = notes_folder("SAME");
+        let other = notes_folder("OTHER");
+        write_config(
+            home.path(),
+            &format!("workspace = \"{}\"\n", first.path().display()),
+        );
+        let err = add_workspace_entry(home.path(), first.path(), true).unwrap_err();
+        assert!(err.to_string().contains("already lists"), "{err}");
+        let err = add_workspace_entry(home.path(), clone.path(), true).unwrap_err();
+        assert!(matches!(err, Error::Refused(_)), "{err}");
+        assert!(err.to_string().contains("share workspace_id SAME"), "{err}");
+        assert!(!home.path().join("format.json").exists());
+        add_workspace_entry(home.path(), other.path(), true).unwrap();
+    }
+
+    #[test]
+    fn load_entry_loads_the_named_entrys_workspace() {
+        let home = tempfile::tempdir().unwrap();
+        let first = notes_folder("W1");
+        let second = notes_folder("W2");
+        write_config(
+            home.path(),
+            &format!(
+                "workspace = \"{}\"\n\n[[workspaces]]\npath = \"{}\"\n",
+                first.path().display(),
+                second.path().display()
+            ),
+        );
+        let config = Config::load_quiet_in(home.path()).unwrap();
+        let a = Workspace::load_entry(&config, &config.workspaces[0]).unwrap();
+        let b = Workspace::load_entry(&config, &config.workspaces[1]).unwrap();
+        assert_eq!(a.workspace_id.as_deref(), Some("W1"));
+        assert_eq!(b.workspace_id.as_deref(), Some("W2"));
+        assert_eq!(a, Workspace::load(&config).unwrap());
+    }
+
+    #[test]
+    fn the_template_carries_a_commented_workspaces_example_that_loads_as_none() {
+        assert!(CONFIG_TEMPLATE.contains("# [[workspaces]]\n# path = "));
+        let text = new_config_text(None, &[], Path::new("config.toml")).unwrap();
+        let config: Config = toml::from_str(&text).unwrap();
+        assert!(config.workspaces.is_empty());
     }
 }

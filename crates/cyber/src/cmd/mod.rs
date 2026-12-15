@@ -48,10 +48,117 @@ use anyhow::{bail, Result};
 use cyber_core::config::{self, Config, Workspace};
 use cyber_core::packs::install;
 
-pub fn load() -> Result<(Config, Workspace)> {
-    let config = Config::load()?;
-    let workspace = Workspace::load(&config)?;
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct WorkspacePick {
+    #[arg(
+        help = "The workspace to work in, one of the home's (the one serving the current folder, else the only one, when not given)"
+    )]
+    #[arg(long = "workspace", value_name = "PATH")]
+    pub workspace: Option<std::path::PathBuf>,
+}
+
+fn listed(entries: &[config::Entry]) -> String {
+    entries
+        .iter()
+        .map(|e| format!("  {}", visible(&e.path.display().to_string())))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
+impl WorkspacePick {
+    pub fn named(path: &std::path::Path) -> WorkspacePick {
+        WorkspacePick {
+            workspace: Some(path.to_path_buf()),
+        }
+    }
+
+    fn pick<'a>(
+        &self,
+        config: &'a Config,
+        cwd: &std::path::Path,
+    ) -> Result<Option<&'a config::Entry>> {
+        let entries = &config.workspaces;
+        if let Some(given) = &self.workspace {
+            let given = match given.to_str() {
+                Some(text) => config::expand_tilde_in(text, config::user_home().as_deref())
+                    .unwrap_or_else(|| given.clone()),
+                None => given.clone(),
+            };
+            return match entries.iter().find(|e| same_folder(&e.path, &given)) {
+                Some(entry) => Ok(Some(entry)),
+                None if entries.is_empty() => bail!(
+                    "{} is not a workspace of this home: no workspace is set up (cyber init sets one up)",
+                    visible(&given.display().to_string())
+                ),
+                None => bail!(
+                    "{} is not a workspace of this home; --workspace takes one of:\n{}",
+                    visible(&given.display().to_string()),
+                    listed(entries)
+                ),
+            };
+        }
+        match entries.len() {
+            0 => return Ok(None),
+            1 => return Ok(entries.first()),
+            _ => {}
+        }
+        let serving = entries
+            .iter()
+            .filter(|e| {
+                cyber_core::scope::resolve(Some(&e.path), cwd, config::user_home().as_deref())
+                    .workspace
+                    .is_some()
+            })
+            .max_by_key(|e| e.path.components().count());
+        match serving {
+            Some(entry) => Ok(Some(entry)),
+            None => bail!(
+                "this home has {} workspaces and none serves {}; name one with --workspace <path>:\n{}",
+                entries.len(),
+                visible(&cwd.display().to_string()),
+                listed(entries)
+            ),
+        }
+    }
+
+    pub fn entry(&self, config: &Config, cwd: &std::path::Path) -> Result<Option<config::Entry>> {
+        Ok(self.pick(config, cwd)?.cloned())
+    }
+}
+
+fn load_config_for(
+    pick: &WorkspacePick,
+    cwd: &std::path::Path,
+) -> Result<(Config, Option<config::Entry>)> {
+    let mut config = Config::load()?;
+    let entry = pick.entry(&config, cwd)?;
+    if let Some(entry) = &entry {
+        config.workspace = Some(entry.path.clone());
+    }
+    Ok((config, entry))
+}
+
+pub fn load_in(pick: &WorkspacePick) -> Result<(Config, Workspace)> {
+    load_at(pick, &std::env::current_dir().unwrap_or_default())
+}
+
+pub fn load_at(pick: &WorkspacePick, cwd: &std::path::Path) -> Result<(Config, Workspace)> {
+    let (config, entry) = load_config_for(pick, cwd)?;
+    let entry = entry.ok_or(cyber_core::error::Error::NoWorkspace)?;
+    let workspace = Workspace::load_entry(&config, &entry)?;
     Ok((config, workspace))
+}
+
+pub fn load() -> Result<(Config, Workspace)> {
+    load_in(&WorkspacePick::default())
 }
 
 pub const RECEIPTS_LISTED: &str =
@@ -119,26 +226,40 @@ fn more_of_the_id(found: &[String]) -> String {
     format!("give more of the id, such as {}{more}", shown.join(", "))
 }
 
+pub fn load_history_in(pick: &WorkspacePick) -> Result<(Config, Option<Workspace>)> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, entry) = load_config_for(pick, &cwd)?;
+    let workspace = match entry {
+        Some(entry) => Some(Workspace::load_entry(&config, &entry)?),
+        None => None,
+    };
+    Ok((config, workspace))
+}
+
 pub fn load_history() -> Result<(Config, Option<Workspace>)> {
     let config = Config::load()?;
     let workspace = Workspace::load_optional(&config)?;
     Ok((config, workspace))
 }
 
-pub fn load_for_write() -> Result<(Config, Workspace)> {
-    let (config, workspace) = load()?;
+pub fn load_for_write_in(pick: &WorkspacePick) -> Result<(Config, Workspace)> {
+    let (config, workspace) = load_in(pick)?;
     workspace.check_can_write()?;
     Ok((config, workspace))
 }
 
-pub fn load_recovered_for_write() -> Result<(Config, Workspace)> {
-    let (_, workspace) = load()?;
-    workspace.check_can_write()?;
-    load_recovered()
+pub fn load_for_write() -> Result<(Config, Workspace)> {
+    load_for_write_in(&WorkspacePick::default())
 }
 
-pub fn load_recovered() -> Result<(Config, Workspace)> {
-    let (config, workspace) = load()?;
+pub fn load_recovered_for_write_in(pick: &WorkspacePick) -> Result<(Config, Workspace)> {
+    let (_, workspace) = load_in(pick)?;
+    workspace.check_can_write()?;
+    load_recovered_in(pick)
+}
+
+pub fn load_recovered_in(pick: &WorkspacePick) -> Result<(Config, Workspace)> {
+    let (config, workspace) = load_in(pick)?;
     for line in install::recover(&workspace)? {
         println!("{line}");
     }

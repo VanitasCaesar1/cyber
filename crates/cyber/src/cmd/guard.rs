@@ -64,6 +64,8 @@ pub enum Command {
         #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(
         about = "Add the guard to every Claude Code account (or Gemini CLI, Codex or Cursor); lists each file, writes with --yes"
@@ -103,6 +105,8 @@ pub enum Command {
         note: bool,
         #[arg(long)]
         yes: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(
         about = "Add the guard rule of a lesson to your machine rules (you, at a terminal): replays it first, prints it, and writes with --yes"
@@ -116,11 +120,16 @@ pub enum Command {
         action: Option<String>,
         #[arg(long)]
         yes: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(
         about = "Where the guard is installed, the rules in force, what waits, and the last day's failures"
     )]
-    Status,
+    Status {
+        #[command(flatten)]
+        pick: super::WorkspacePick,
+    },
     #[command(about = "The same as cyber accept")]
     Accept(super::accept::Args),
 }
@@ -128,7 +137,7 @@ pub enum Command {
 pub fn run(command: Command) -> Result<ExitCode> {
     match command {
         Command::Check { agent, managed } => Ok(check(&agent, managed)),
-        Command::Test { days, json } => test(days, json),
+        Command::Test { days, json, pick } => test(days, json, &pick),
         Command::Install { agent, yes } => install(agent.agent(), yes, false),
         Command::Uninstall { agent, yes } => install(agent.agent(), yes, true),
         Command::Allow {
@@ -136,13 +145,15 @@ pub fn run(command: Command) -> Result<ExitCode> {
             value,
             note,
             yes,
-        } => allow(&what, &value, note, yes),
+            pick,
+        } => allow(&what, &value, note, yes, &pick),
         Command::Add {
             lesson,
             action,
             yes,
-        } => add(&lesson, action.as_deref(), yes),
-        Command::Status => status(),
+            pick,
+        } => add(&lesson, action.as_deref(), yes, &pick),
+        Command::Status { pick } => status(&pick),
         Command::Accept(args) => super::accept::run(args),
     }
 }
@@ -355,11 +366,11 @@ fn load() -> Result<(Config, Option<Workspace>)> {
     Ok((cfg, ws))
 }
 
-fn test(days: i64, json: bool) -> Result<ExitCode> {
+fn test(days: i64, json: bool, pick: &super::WorkspacePick) -> Result<ExitCode> {
     if days < 1 {
         bail!("--days must be at least 1");
     }
-    let (cfg, ws) = load()?;
+    let (cfg, ws) = super::load_history_in(pick)?;
     let compiled = guard::current(&cfg, ws.as_ref())?;
     let installed = guard::installed_session();
     let (counts, calls) = guard::test_history_in(&cfg.home, &compiled, days, installed.as_deref())?;
@@ -540,8 +551,14 @@ fn agent_event(agent: GuardAgent) -> &'static str {
     }
 }
 
-fn allow(what: &str, value: &str, note: bool, yes: bool) -> Result<ExitCode> {
-    let (cfg, ws) = load()?;
+fn allow(
+    what: &str,
+    value: &str,
+    note: bool,
+    yes: bool,
+    pick: &super::WorkspacePick,
+) -> Result<ExitCode> {
+    let (cfg, ws) = super::load_history_in(pick)?;
     let value = value
         .trim()
         .trim_start_matches("https://")
@@ -622,7 +639,12 @@ fn allow(what: &str, value: &str, note: bool, yes: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
+fn add(
+    lesson: &str,
+    action: Option<&str>,
+    yes: bool,
+    pick: &super::WorkspacePick,
+) -> Result<ExitCode> {
     if let Some(why) = cyber_core::accept::person_refusal("cyber guard add") {
         bail!(why);
     }
@@ -633,7 +655,7 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
         Some("block") => Some(Action::Block),
         _ => None,
     };
-    let (cfg, ws) = load()?;
+    let (cfg, ws) = super::load_history_in(pick)?;
     if let Some(ws) = &ws {
         ws.check_can_write()?;
     }
@@ -668,8 +690,8 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn status() -> Result<ExitCode> {
-    let (cfg, ws) = load()?;
+fn status(pick: &super::WorkspacePick) -> Result<ExitCode> {
+    let (cfg, ws) = super::load_history_in(pick)?;
     let compiled = guard::current(&cfg, ws.as_ref())?;
     let dirs = hooks::AgentDirs::from_env();
     if dirs.user_home.is_none() {

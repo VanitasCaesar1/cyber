@@ -7,7 +7,7 @@ use cyber_core::packs::install::{self, Flags, UpdateOptions, UpdatePlan};
 use cyber_core::packs::source::GitOptions;
 use cyber_core::packs::{escape, escape_block, files, testing, validate};
 
-use super::{load_recovered, print_schedule_warning};
+use super::{load_recovered_in, print_schedule_warning};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -38,7 +38,10 @@ pub enum Command {
         system_prompt: String,
     },
     #[command(about = "List the installed packs: name, version, state and source")]
-    List,
+    List {
+        #[command(flatten)]
+        pick: super::WorkspacePick,
+    },
     #[command(about = "Print what an update of a pack would change; writes nothing")]
     Diff {
         #[arg(help = "The pack's name")]
@@ -49,6 +52,8 @@ pub enum Command {
         #[arg(help = "The index.json file of a registry pack, in place of the recorded one")]
         #[arg(long)]
         registry: Option<PathBuf>,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "Update a pack from its source, after a review")]
     Update {
@@ -69,6 +74,8 @@ pub enum Command {
         #[arg(help = "Accept a registry entry that now names another repository or owner")]
         #[arg(long)]
         accept_origin: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "Delete an installed pack")]
     Remove {
@@ -77,6 +84,8 @@ pub enum Command {
         #[arg(help = "Remove a pack that has no origin.json")]
         #[arg(long)]
         force: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
 }
 
@@ -89,12 +98,13 @@ pub fn run(command: Command) -> Result<ExitCode> {
             log,
             system_prompt,
         } => stub_model(&reply, &log, &system_prompt),
-        Command::List => list(),
+        Command::List { pick } => list(&pick),
         Command::Diff {
             name,
             git_ref,
             registry,
-        } => diff(&name, git_ref, registry),
+            pick,
+        } => diff(&name, git_ref, registry, &pick),
         Command::Update {
             name,
             git_ref,
@@ -102,6 +112,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             keep_local,
             accept_reads,
             accept_origin,
+            pick,
         } => update(
             &name,
             UpdateOptions { git_ref, registry },
@@ -110,8 +121,9 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 accept_reads,
                 accept_origin,
             },
+            &pick,
         ),
-        Command::Remove { name, force } => remove(&name, force),
+        Command::Remove { name, force, pick } => remove(&name, force, &pick),
     }
 }
 
@@ -210,8 +222,8 @@ fn test(dir: &std::path::Path, only: Option<&str>) -> Result<ExitCode> {
     })
 }
 
-fn list() -> Result<ExitCode> {
-    let (_, workspace) = load_recovered()?;
+fn list(pick: &super::WorkspacePick) -> Result<ExitCode> {
+    let (_, workspace) = load_recovered_in(pick)?;
     for pack in install::list(&workspace)? {
         println!(
             "{} {} {} {}",
@@ -235,8 +247,13 @@ fn print_plan(plan: &UpdatePlan) {
     print!("{}", escape_block(&plan.diff));
 }
 
-fn diff(name: &str, git_ref: Option<String>, registry: Option<PathBuf>) -> Result<ExitCode> {
-    let (_, workspace) = load_recovered()?;
+fn diff(
+    name: &str,
+    git_ref: Option<String>,
+    registry: Option<PathBuf>,
+    pick: &super::WorkspacePick,
+) -> Result<ExitCode> {
+    let (_, workspace) = load_recovered_in(pick)?;
     let options = UpdateOptions { git_ref, registry };
     let plan = install::plan_update(&workspace, name, &options, &GitOptions::HTTPS)?;
     if plan.up_to_date {
@@ -247,8 +264,13 @@ fn diff(name: &str, git_ref: Option<String>, registry: Option<PathBuf>) -> Resul
     Ok(ExitCode::SUCCESS)
 }
 
-fn update(name: &str, options: UpdateOptions, flags: Flags) -> Result<ExitCode> {
-    let (config, workspace) = super::load_recovered_for_write()?;
+fn update(
+    name: &str,
+    options: UpdateOptions,
+    flags: Flags,
+    pick: &super::WorkspacePick,
+) -> Result<ExitCode> {
+    let (config, workspace) = super::load_recovered_for_write_in(pick)?;
     print_schedule_warning();
     let plan = install::plan_update(&workspace, name, &options, &GitOptions::HTTPS)?;
     let up_to_date = plan.up_to_date;
@@ -266,8 +288,8 @@ fn update(name: &str, options: UpdateOptions, flags: Flags) -> Result<ExitCode> 
     })
 }
 
-fn remove(name: &str, force: bool) -> Result<ExitCode> {
-    let (_, workspace) = super::load_recovered_for_write()?;
+fn remove(name: &str, force: bool, pick: &super::WorkspacePick) -> Result<ExitCode> {
+    let (_, workspace) = super::load_recovered_for_write_in(pick)?;
     install::remove(&workspace, name, force)?;
     println!("removed .cyber/packs/{name}/");
     Ok(ExitCode::SUCCESS)

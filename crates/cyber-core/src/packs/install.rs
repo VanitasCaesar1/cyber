@@ -1375,6 +1375,7 @@ mod tests {
         let cfg = Config {
             home: home.path().to_path_buf(),
             workspace: Some(root_path.clone()),
+            workspaces: Vec::new(),
             transcript_roots: Vec::new(),
             exclude_roots: Vec::new(),
             model_command: vec!["false".into()],

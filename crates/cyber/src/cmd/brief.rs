@@ -14,10 +14,12 @@ pub struct Args {
     #[arg(help = "Print the parts and the block as one JSON object")]
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let (config, workspace) = super::load()?;
+    let (config, workspace) = super::load_in(&args.pick)?;
     let b = brief::run(&config, &workspace, &args.task)?;
     let block = brief::assemble_without(&b, &args.off);
     if args.json {

@@ -8,7 +8,7 @@ use cyber_core::scorecard::Arm;
 use cyber_core::xray::{self, human_bytes, Source, Status, Use};
 use time::OffsetDateTime;
 
-use super::{load, load_history, visible};
+use super::{load_history_in, load_in, visible};
 
 #[derive(clap::Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -26,6 +26,8 @@ pub struct Args {
     #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    pick: super::WorkspacePick,
 }
 
 #[derive(clap::Subcommand)]
@@ -39,12 +41,14 @@ enum Command {
         #[arg(help = "Write the change")]
         #[arg(long)]
         yes: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    if let Some(Command::Unrequire { note, yes }) = args.command {
-        let (_, ws) = load()?;
+    if let Some(Command::Unrequire { note, yes, pick }) = args.command {
+        let (_, ws) = load_in(&pick)?;
         let path = ws.cyber_dir().join("cyber.toml");
         let text = std::fs::read_to_string(&path)?;
         let change = xray::unrequire(&text, &note).map_err(|e| anyhow!(e))?;
@@ -61,7 +65,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let (config, ws) = load_history()?;
+    let (config, ws) = load_history_in(&args.pick)?;
     if args.fleet {
         let rollup = Rollup::open(&config.home)?
             .ok_or_else(|| anyhow!("no rollup yet; run cyber ingest"))?;

@@ -953,6 +953,7 @@ pub(crate) mod tests {
             let cfg = Config {
                 home: home.path().to_path_buf(),
                 workspace: Some(workspace.path().to_path_buf()),
+                workspaces: Vec::new(),
                 transcript_roots: Vec::new(),
                 exclude_roots: Vec::new(),
                 model_command: stub("dreamer"),

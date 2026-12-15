@@ -505,6 +505,7 @@ mod tests {
         let cfg = Config {
             home: dir.path().join(".cyber"),
             workspace: Some(dir.path().to_path_buf()),
+            workspaces: Vec::new(),
             transcript_roots: vec![
                 format!("{home}/.claude*/projects"),
                 format!("{home}/missing"),

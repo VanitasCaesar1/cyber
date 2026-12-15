@@ -24,11 +24,15 @@ pub enum Command {
     Morning {
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "Yesterday's activity, the night with its pass, and this morning")]
     Strip {
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(
         about = "Every note with its folder, flags, reads this week and links, and the map's layout at each zoom level"
@@ -46,6 +50,8 @@ pub enum Command {
         )]
         #[arg(long, value_name = "WxH", value_parser = parse_view)]
         view: Option<(f32, f32)>,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(
         about = "One note's rules, pending rules with their evidence, readers, links and receipts"
@@ -55,6 +61,8 @@ pub enum Command {
         path: PathBuf,
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "The guard's incidents of the last days, in plain words, with what to do")]
     Guard {
@@ -63,11 +71,15 @@ pub enum Command {
         days: i64,
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "The top bar's badges and the runner that answers Ask")]
     Counts {
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
 }
 
@@ -89,8 +101,8 @@ fn wants_repeats(command: &Command) -> bool {
     matches!(command, Command::Morning { .. })
 }
 
-fn load(with_repeats: bool) -> Result<Loaded> {
-    let (config, ws) = super::load()?;
+fn load(with_repeats: bool, pick: &super::WorkspacePick) -> Result<Loaded> {
+    let (config, ws) = super::load_in(pick)?;
     let now = OffsetDateTime::now_utc();
     let offset = usage::local_offset_at(now);
     let history = cyber_core::dream::history(&ws)?;
@@ -184,8 +196,8 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
 pub fn run(command: Command) -> Result<ExitCode> {
     let with_repeats = wants_repeats(&command);
     match command {
-        Command::Morning { json } => {
-            let l = load(with_repeats)?;
+        Command::Morning { json, pick } => {
+            let l = load(with_repeats, &pick)?;
             let m = morning_of(&l);
             if json {
                 print_json(&m)?;
@@ -193,8 +205,8 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 print_morning(&m);
             }
         }
-        Command::Strip { json } => {
-            let l = load(with_repeats)?;
+        Command::Strip { json, pick } => {
+            let l = load(with_repeats, &pick)?;
             let m = morning_of(&l);
             let pass = m.pass.as_ref().map(|p| (p.started, p.ended));
             let s = strip::build(l.rollup.as_ref(), pass, l.now, l.offset);
@@ -211,8 +223,9 @@ pub fn run(command: Command) -> Result<ExitCode> {
             json,
             arrangement,
             view,
+            pick,
         } => {
-            let l = load(with_repeats)?;
+            let l = load(with_repeats, &pick)?;
             let mut m = map_of(&l);
             if let Some((w, h)) = view {
                 m = m.fitted(w, h);
@@ -261,8 +274,8 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 println!("\n{} links", m.edges.len());
             }
         }
-        Command::Note { path, json } => {
-            let l = load(with_repeats)?;
+        Command::Note { path, json, pick } => {
+            let l = load(with_repeats, &pick)?;
             let m = map_of(&l);
             let Some(p) = note::build(
                 &note::Inputs {
@@ -317,8 +330,8 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 }
             }
         }
-        Command::Guard { days, json } => {
-            let (config, _) = super::load_history()?;
+        Command::Guard { days, json, pick } => {
+            let (config, _) = super::load_history_in(&pick)?;
             let g = guard_of(&config, days, &|_| false)?;
             if json {
                 print_json(&g)?;
@@ -345,8 +358,8 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 }
             }
         }
-        Command::Counts { json } => {
-            let (config, ws) = super::load_history()?;
+        Command::Counts { json, pick } => {
+            let (config, ws) = super::load_history_in(&pick)?;
             let c = counts_of(&config, ws.as_ref());
             if json {
                 print_json(&c)?;
@@ -551,16 +564,24 @@ mod tests {
 
     #[test]
     fn only_morning_computes_the_repeats_scan() {
-        assert!(wants_repeats(&Command::Morning { json: true }));
-        assert!(!wants_repeats(&Command::Strip { json: true }));
+        assert!(wants_repeats(&Command::Morning {
+            json: true,
+            pick: Default::default()
+        }));
+        assert!(!wants_repeats(&Command::Strip {
+            json: true,
+            pick: Default::default()
+        }));
         assert!(!wants_repeats(&Command::Map {
             json: true,
             arrangement: None,
             view: None,
+            pick: Default::default(),
         }));
         assert!(!wants_repeats(&Command::Note {
             path: PathBuf::from("notes/a.md"),
             json: true,
+            pick: Default::default(),
         }));
     }
 }

@@ -20,6 +20,8 @@ pub enum Command {
         #[arg(help = "What the session is for")]
         #[arg(long)]
         task: Option<String>,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
     #[command(about = "End a declared session")]
     End {
@@ -34,6 +36,8 @@ pub enum Command {
         #[arg(help = "Why the session changed no note")]
         #[arg(long)]
         no_change: Option<String>,
+        #[command(flatten)]
+        pick: super::WorkspacePick,
     },
 }
 
@@ -51,13 +55,14 @@ pub enum ToolName {
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
-    let (_, workspace) = super::load()?;
     match command {
         Command::Start {
             tool,
             session,
             task,
+            pick,
         } => {
+            let (_, workspace) = super::load_in(&pick)?;
             let tool = match tool {
                 ToolName::ClaudeCode => Tool::ClaudeCode,
                 ToolName::Codex => Tool::Codex,
@@ -75,7 +80,9 @@ pub fn run(command: Command) -> Result<ExitCode> {
             notes,
             handoff,
             no_change,
+            pick,
         } => {
+            let (_, workspace) = super::load_in(&pick)?;
             let handoff = match handoff.as_deref() {
                 None => None,
                 Some("-") => {
