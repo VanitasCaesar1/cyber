@@ -139,6 +139,9 @@ fn attempt(args: &Args, now: OffsetDateTime) -> std::result::Result<(Done, Strin
     }
     let (session, agent) =
         remember::session_of(|k| std::env::var(k).ok()).map_err(|r| fail(r, ""))?;
+    if remember::sandboxed(|k| std::env::var(k).ok()) {
+        return Err(fail(Refusal::Sandboxed, &session));
+    }
     let config = Config::load().map_err(|e| fail(Refusal::Failed(e.to_string()), &session))?;
     let workspace = Workspace::load_optional(&config)
         .ok()

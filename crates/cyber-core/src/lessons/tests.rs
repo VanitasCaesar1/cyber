@@ -2818,6 +2818,12 @@ mod remember_unit {
             remember::session_of(env(&[("CLAUDE_CODE_SESSION_ID", "")])),
             Err(Refusal::NoSession)
         );
+        assert!(remember::sandboxed(env(&[("CODEX_SANDBOX", "seatbelt")])));
+        assert!(!remember::sandboxed(env(&[("CODEX_SANDBOX", "")])));
+        assert!(!remember::sandboxed(env(&[(
+            "CODEX_SANDBOX_NETWORK_DISABLED",
+            "1"
+        )])));
         for bad in ["../x", "a/b", "a b", "a.b", "é", "a\n"] {
             let get = |k: &str| (k == "CLAUDE_CODE_SESSION_ID").then(|| bad.to_owned());
             assert_eq!(remember::session_of(get), Err(Refusal::BadSession), "{bad}");

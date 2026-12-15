@@ -55,6 +55,7 @@ pub enum Refusal {
     NoAgent,
     NoSession,
     BadSession,
+    Sandboxed,
     NoPrompts { agent: Agent, hook_installed: bool },
     NotTyped,
     TooShort,
@@ -72,6 +73,9 @@ impl fmt::Display for Refusal {
             ),
             Refusal::BadSession => f.write_str(
                 "the session id holds characters other than letters, digits, _ and -",
+            ),
+            Refusal::Sandboxed => f.write_str(
+                "Codex's sandbox keeps cyber remember from writing to Cyber's home and from reaching the model that reviews the rule; run the same command again with escalated permissions, outside the sandbox",
             ),
             Refusal::NoPrompts {
                 hook_installed: false,
@@ -112,6 +116,10 @@ pub fn session_of(get: impl Fn(&str) -> Option<String>) -> Result<(String, Agent
         Agent::Codex => format!("codex-{raw}"),
     };
     Ok((id, agent))
+}
+
+pub fn sandboxed(get: impl Fn(&str) -> Option<String>) -> bool {
+    get("CODEX_SANDBOX").is_some_and(|v| !v.is_empty())
 }
 
 struct Folded {

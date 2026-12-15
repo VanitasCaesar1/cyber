@@ -470,12 +470,43 @@ fn a_codex_thread_is_found_under_its_codex_id() {
     let out = w.run(
         &args,
         "",
-        &[("CODEX_THREAD_ID", "thread1"), ("CODEX_SANDBOX", "1")],
+        &[
+            ("CODEX_THREAD_ID", "thread1"),
+            ("CODEX_SANDBOX_NETWORK_DISABLED", "1"),
+        ],
         &w.ws,
     );
     assert!(out.ok, "{}", out.text);
     assert_eq!(w.only()["status"], "kept");
     assert_eq!(w.only()["remember"]["session"], "codex-thread1");
+}
+
+#[test]
+fn inside_codexs_sandbox_remember_asks_to_run_outside_it_and_writes_no_lesson() {
+    let w = World::new();
+    w.say_codex("thread1", SAY);
+    let args = ["remember", "--rule", RULE, "--quote", QUOTE];
+    let out = w.run(
+        &args,
+        "",
+        &[
+            ("CODEX_THREAD_ID", "thread1"),
+            ("CODEX_SANDBOX", "seatbelt"),
+        ],
+        &w.ws,
+    );
+    assert!(!out.ok, "{}", out.text);
+    assert!(
+        out.text
+            .starts_with("refused: Codex's sandbox keeps cyber remember"),
+        "{}",
+        out.text
+    );
+    assert!(out.text.contains("escalated permissions"), "{}", out.text);
+    assert!(w.lessons().is_empty());
+    let out = w.run(&args, "", &[("CODEX_THREAD_ID", "thread1")], &w.ws);
+    assert!(out.ok, "{}", out.text);
+    assert_eq!(w.only()["status"], "kept");
 }
 
 #[test]
