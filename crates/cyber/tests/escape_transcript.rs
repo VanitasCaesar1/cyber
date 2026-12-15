@@ -22,10 +22,19 @@ fn cyber(home: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn base() -> OffsetDateTime {
+    static BASE: std::sync::LazyLock<OffsetDateTime> = std::sync::LazyLock::new(|| {
+        (OffsetDateTime::now_utc() - Duration::days(1)).replace_time(time::macros::time!(12:00))
+    });
+    *BASE
+}
+
+fn day() -> String {
+    base().date().to_string()
+}
+
 fn stamp(minutes: i64) -> String {
-    (OffsetDateTime::now_utc() - Duration::hours(3) + Duration::minutes(minutes))
-        .replace_nanosecond(0)
-        .unwrap()
+    (base() + Duration::minutes(minutes))
         .format(&Rfc3339)
         .unwrap()
 }
@@ -112,13 +121,14 @@ fn assert_escaped(args: &[&str], text: &str) {
 #[test]
 fn transcript_text_reaches_the_terminal_escaped() {
     let home = home_with_hostile_transcript();
+    let day = day();
     for args in [
         &["recall", "preview"][..],
         &["ask", "--sources-only", "preview runner"],
         &["show", "session", "hostile-1"],
         &["xray", "hostile-1"],
         &["incidents", "--days", "14"],
-        &["show", "day"],
+        &["show", "day", &day, "--offset", "+00:00"],
         &[],
     ] {
         assert_escaped(args, &shown(home.path(), args));
@@ -128,11 +138,12 @@ fn transcript_text_reaches_the_terminal_escaped() {
 #[test]
 fn json_output_carries_no_raw_control_characters() {
     let home = home_with_hostile_transcript();
+    let day = day();
     for args in [
         &["recall", "--json", "preview"][..],
         &["show", "session", "hostile-1", "--json"],
         &["incidents", "--days", "14", "--json"],
-        &["show", "day", "--json"],
+        &["show", "day", &day, "--offset", "+00:00", "--json"],
     ] {
         let text = shown(home.path(), args);
         assert!(text.contains("PWNED"), "{args:?}: {text}");
