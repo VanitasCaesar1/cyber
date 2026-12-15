@@ -823,7 +823,7 @@ Ingest, a nightly run, backup, check, rekey and forget run as the CLI in a child
 
 ### Updates
 
-In 1.0 the app is built from the repository and updated by building it again; it uses the `cyber` on the machine and bundles none. In 1.x it updates through the Homebrew cask (`brew upgrade --cask cyber`) or `cyber app install`, which downloads with the system `curl`, checks the release's signature, replaces the bundle atomically, and keeps the old one if the new one fails to start. The app has no updater and makes no update check, because it opens no network connection.
+In 1.0 the app is built from the repository and updated by building it again; it uses the `cyber` on the machine and bundles none. In 1.x it updates through the Homebrew cask (`brew upgrade --cask cyber`) or `cyber app update`, which downloads with the system `curl`, checks the signature against the project's team and the notarisation, runs the new app's self-check, replaces the bundle in `/Applications` in one step, and keeps the old one for `cyber app rollback` ([Installing and updating Cyber.app](app-install.md)). The app has no updater and makes no update check, because it opens no network connection.
 
 ### Removing today's app
 
