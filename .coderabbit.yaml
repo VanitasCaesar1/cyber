@@ -1,0 +1,465 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-GB
+tone_instructions: >-
+  Plain, direct British English. Say what is wrong, why it matters here and
+  the smallest fix. No praise, emoji or filler. Prefer deleting code to adding
+  it. Never suggest adding code comments or doc comments.
+early_access: false
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  auto_title_instructions: >-
+    Write the title as `area: what changed`, at most 72 characters. The area is
+    lower case, and two related areas may be joined with a comma (`org, fleet:`).
+    The text after the colon starts lower case, but names, UI labels, commands
+    and flags keep their own case (Codex, Claude Code, Homebrew, Welcome,
+    `--loadout`). Use an area from recent commit subjects: app, cli, core, docs,
+    site, lessons, guard, onboard, coverage, brain, hooks, fleet, loadouts,
+    doctor, ingest, registry, release, design, test, ci and so on.
+  review_status: true
+  review_details: true
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
+  auto_apply_labels: false
+  labeling_instructions:
+    - label: bug
+      instructions: "The pull request fixes behaviour that was wrong."
+    - label: enhancement
+      instructions: "The pull request adds a feature or a new capability people will notice."
+    - label: maintenance
+      instructions: "Engineering, CI, refactoring, dependency, docs-only or internal work with no change people will notice."
+    - label: documentation
+      instructions: "Suggest in addition to a kind label (maintenance for docs-only work), never instead of one: the pull request changes only docs, design docs or the docs site."
+    - label: regression
+      instructions: "The pull request fixes behaviour that worked in a released version and broke later."
+    - label: performance
+      instructions: "The pull request is mainly about speed, memory or benchmarks."
+    - label: accessibility
+      instructions: "The pull request removes a barrier for people with disabilities (contrast, VoiceOver, Reduce Motion, type size)."
+    - label: "area: ingest"
+      instructions: "Adapters that read agents' transcripts, and redaction on ingest (crates/cyber-core/src/adapters, ingest.rs, redact.rs)."
+    - label: "area: dreaming"
+      instructions: "The night pass, its reviewers, receipts, snapshots and revert (crates/cyber-core/src/dream, crates/cyber-core/packs/core, lessons)."
+    - label: "area: recall"
+      instructions: "Search, cyber ask and the context agents start with (recall, ask, context, brief)."
+    - label: "area: notes"
+      instructions: "Note files, frontmatter, the wiki and the linter (notes.rs and note records)."
+    - label: "area: packs"
+      instructions: "Packs, the pack loader and cyber add (packs/, crates/cyber-core/src/packs)."
+    - label: "area: registry"
+      instructions: "The pack registry, its pins and pack reviews (registry/, crates/cyber-registry)."
+    - label: "area: app"
+      instructions: "Cyber's macOS desktop app (app/)."
+    - label: "area: cli"
+      instructions: "The cyber command itself (crates/cyber/src/main.rs and crates/cyber/src/cmd): init, doctor, status, card and the rest."
+    - label: "area: hooks"
+      instructions: "Agent hooks, plugins and the MCP server (hooks, settings, plugins/, plugin/, mcp)."
+    - label: "area: schedule"
+      instructions: "launchd, cron and systemd jobs."
+    - label: "area: org"
+      instructions: "Shared brains for a team or organisation, and fleets (org, fleet, contracts/)."
+    - label: "area: install"
+      instructions: "install.sh, packaging, releases and the Homebrew formula."
+    - label: "area: website"
+      instructions: "The docs site and landing page (docs/site)."
+    - label: "area: testing"
+      instructions: "Test fixtures, the eval set and CI (fixtures/, docs/eval, .github/workflows, tests)."
+    - label: "os: linux"
+      instructions: "The change only affects Linux."
+    - label: "os: macos"
+      instructions: "The change only affects macOS."
+  mutually_exclusive_groups:
+    kind: [bug, enhancement, maintenance]
+    os: ["os: linux", "os: macos"]
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  in_progress_fortune: false
+  poem: false
+  enable_prompt_for_ai_agents: true
+  abort_on_close: true
+
+  path_filters:
+    - "**/gen/**"
+    - "**/*.tsv"
+    - "!plugins/*/lib/**"
+
+  path_instructions:
+    - path: "**/*.rs"
+      instructions: |
+        Cyber's engine is a Rust workspace on the stable toolchain; ci.yml runs `cargo fmt --all --check`,
+        `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
+        The desktop app (app/) is a separate workspace on the toolchain in app/rust-toolchain.toml, checked
+        on macOS by app.yml.
+
+        - No comments in code, doc comments included. Never suggest adding a comment, a `///` or a
+          `//!`. Flag any new comment: the fact belongs in a name, a type, a test or the design doc.
+          The only allowed kind is `// SAFETY:` on an `unsafe` block. `crates/cyber/tests/no_comments.rs`
+          holds every file to `crates/cyber/tests/comments.baseline`, which may only go down.
+        - A command's or flag's help goes in `#[command(about = "…")]` or `#[arg(help = "…")]`.
+        - Prefer deleting code to adding it. Flag needless abstraction, dead code and duplication of
+          an existing helper.
+        - In hooks, ingest and adapters, a malformed or missing file must not panic: return an error or
+          degrade (a hook never fails the session). Tests may unwrap.
+        - Product naming: everything says `cyber` (binary, crates, `CYBER_V1`, `$CYBER_HOME`, `.cyber/`,
+          `cyber.toml`, the MCP key, `cyber_*` tools). Flag any code that reads or writes an older name.
+        - Cyber's own home is resolved from `$CYBER_HOME`, else `~/.cyber`, through the existing config
+          helpers; flag a literal `~/.cyber` path or a second way of finding it. Agents' own folders come
+          from their env vars (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) before the user's home.
+        - Any new code that writes an agent's settings, hooks, MCP or permission file outside the
+          invariant 7 writers (docs/site/src/architecture.md) is a blocker.
+    - path: "crates/cyber-core/src/{adapters,ingest,redact,redact_reference}{/**,.rs}"
+      instructions: |
+        Ingest and redaction (invariant 2): no raw transcript text reaches the index; redaction is the
+        only way to make text the index accepts, and reasoning blocks are never indexed.
+        - Every adapter ships with a redaction test that plants a fake secret of every kind and checks
+          none reaches the index. A new adapter or a new field read without such a test is a blocker.
+        - Ingest reads only regular files under a transcript root and does not follow symbolic links.
+        - Tokens, keys, emails and personal data must never be written before redaction runs.
+    - path: "crates/cyber-core/src/{dream,lessons,notes,records}{/**,.rs}"
+      instructions: |
+        Dreaming and note writes (invariants 1 and 3).
+        - `notes::apply(&Confirmed)` is the only path by which dreaming writes a note, and only a
+          confirming receipt yields a `Confirmed`: `Confirmed::check` in records.rs requires a matching
+          `proposal_hash`, verdict `confirm` and a `before_hash` equal to the note's current hash. Flag any
+          other write path, any new constructor of `Confirmed`, or any weakening of those checks.
+        - No dreaming pass may write without a fresh-context review recorded as a receipt. A reviewer
+          must never be simulated inside the writing context.
+        - A proposal's note path is checked before review: relative, no `..`, a visible `.md` file below
+          `notes_dir`, still inside `notes_dir` and not under `.cyber/` after links are resolved.
+    - path: "{crates/cyber-core/src/{hooks,settings,skills,fleet,perms,guard,onboard}{/**,.rs},crates/cyber/src/cmd/{mcp,hook,hooks,settings,skills,guard,onboard,loadout,fleet_hooks,setup}{/**,.rs},app/cyber-app/src/{onboard,actions,skill_edit}.rs}"
+      instructions: |
+        Agent settings writers (invariant 7 in docs/site/src/architecture.md). An agent's settings,
+        hooks or MCP file is written only by the writers that invariant lists (`hooks::install_file`,
+        `hooks::uninstall_file`, `SettingsPlan::apply`, `hooks::remove_project_copies`,
+        `cyber mcp install --write` in cmd/mcp/install.rs, `fleet::managed::install|uninstall`,
+        `skills::set|undo|set_many|undo_loadout`). `agent_files::apply` writes no permission or settings
+        file. No path writes an agent's permission rules. A new writer of an agent's settings, hooks or
+        MCP file, a new such file, or a new key in one is a blocker unless the pull request also amends
+        the design (docs/designs/) and invariant 7. Cyber's own files in its home are not covered by
+        this rule. Hooks must never print on stderr or fail the agent's session.
+    - path: "crates/cyber-core/src/{packs,model,runners}{/**,.rs}"
+      instructions: |
+        Packs do not execute. A pass may read only what its `reads` declares, and the loader must
+        enforce it. `cyber add` and `cyber packs update` write a pack only with a confirming
+        fresh-context pack review recorded in its `origin.json`; flag any path that installs or updates
+        a pack without one. A model run (invariant 4) goes only through the argv in `model_command` with
+        the prompt on stdin, from a scratch directory under `model-runs/` that ingest never reads; the
+        default command runs with no tools, settings files, MCP servers or saved session, and a test
+        checks a run cannot read its working directory or the workspace. Flag anything that widens what
+        a pass or the default model run can read.
+    - path: "crates/cyber-core/packs/core/**"
+      instructions: |
+        Core prompts and personas. CI does not measure them: a maintainer must run the eval with
+        `--with-model` and compare the `dreaming:` line with the latest baseline in `docs/eval/` before
+        merging. Ask for that comparison in the pull request when the change alters a prompt.
+    - path: "crates/cyber-core/src/index.rs"
+      instructions: |
+        A change to index.sqlite's tables, `user_version` or what a binary writes there must say in the
+        pull request that `scripts/compat-check.sh <old-cyber> target/debug/cyber` passed against the
+        latest release: an older Cyber must still read the index.
+    - path: "crates/cyber/src/{main.rs,cmd/{start,init,doctor}{/**,.rs}}"
+      instructions: |
+        What a new user sees (`cyber` alone, `start`, `init`, `doctor`, errors and empty results): the
+        pull request should say `scripts/first-run-check.sh` ran after `cargo build -p cyber`.
+    - path: "crates/cyber-view/**"
+      instructions: |
+        cyber-view only reads: it writes no file, never writes the index and starts no thread, so it
+        builds and tests on Linux. Flag any write, any new thread, and any new
+        `allow(clippy::disallowed_methods)` outside test code.
+    - path: "{docs/themes.md,crates/cyber-theme/**,registry/site/theme.css}"
+      instructions: |
+        The web theme contract (docs/themes.md, "Versioning"). Adding a property, a class or a page name
+        keeps the version, but a new property's default must keep every listed theme within the shared
+        theme rules. Removing or renaming one, moving a class to another element, or changing the layer
+        order raises the version, and is a design change that states its migration. Theme packs hold
+        only `:root` blocks of contract properties, no `url(`, and keep the contrast floors (4.5:1 text,
+        3:1 controls).
+    - path: "{crates/*/tests/**,app/cyber-app/tests/**}"
+      instructions: |
+        Tests. A new record format needs a round-trip test. A change that moves the eval numbers updates
+        the pinned lines in `crates/cyber/tests/eval.rs` and explains why; answers in
+        `fixtures/eval/set.toml` are never changed to match output. Never lower the bar of a guard test
+        (`no_comments.rs`, `ui_rules.rs`, cyber-view's `no_write.rs`) to make a change pass;
+        `comments.baseline` and `app/cyber-app/ui-debt.toml` may only shrink.
+    - path: "{fixtures/**,**/fixtures/**,**/tests/**,**/test/**,**/e2e/**}"
+      instructions: |
+        Test data must be made up. Flag anything that looks like a real transcript, note, key, token,
+        email, path inside a real home or personal data. Fake secrets planted for redaction tests are
+        expected. Every `*.jsonl` fixture's first line is the JSON object `{"synthetic": true}` (spacing
+        may vary; compressed fixtures are checked after decompression).
+    - path: "app/**"
+      instructions: |
+        The macOS desktop app follows "The app's interface" in CONTRIBUTING.md and
+        docs/designs/app-system.md. Check copy and behaviour against it: sentence case, no em dashes,
+        no exclamation marks, no small label over a heading, no caption that narrates a standard control,
+        no badge or "live" word not drawn from real state, tabular digits for changing numbers, Escape
+        closes overlays and returns focus, Undo in the toast rather than a confirmation for reversible
+        actions, Reduce Motion respected, loading shapes only after about 200 ms. Welcome is the one
+        screen that follows the console look. `ui-debt.toml` may only shrink.
+    - path: "docs/designs/**"
+      instructions: |
+        Design docs are written for a public reader and reviewed before the code. Check that the doc
+        states the problem, what changes for a user, the record formats and files on disk it touches,
+        the alternatives and why they lost, and its security and privacy consequences. Record formats
+        (`CYBER_V1` note frontmatter, session records, pack manifests, dreaming reports, the registry
+        index, the web theme contract in docs/themes.md), the pack format and the security model change
+        only through a design doc. Plain language; refer to the home as "your home (`cyber doctor` shows
+        it)", never a literal path inside it.
+    - path: "docs/site/src/**"
+      instructions: |
+        The public docs site. Plain language: say what the code does, not how clever it is. Keep it in
+        step with the code and honest about status. Name the home as "your home (`cyber doctor` shows
+        it)", never a literal path inside it. Flag commands or flags that do not exist in
+        crates/cyber/src/main.rs or crates/cyber/src/cmd.
+    - path: "{README.md,ROADMAP.md,CHANGELOG.md}"
+      instructions: |
+        README must stay honest about status. CHANGELOG entries go under *Unreleased* and say what a
+        person will notice, not how it was built. Versions and release sections are the owner's.
+    - path: "packs/**"
+      instructions: |
+        First-party packs. Packs do not execute: no scripts, no commands, nothing that runs. A pass may
+        read only what its `reads` declares. A change to a pack's manifest shape is a pack-format change
+        and needs a design doc.
+    - path: "{registry/**,crates/cyber-registry/**}"
+      instructions: |
+        The pack registry. Nothing is listed without a fresh-context pack review in `registry/reviews/`
+        that a maintainer ran from a checkout of `main`. An outside pull request changes exactly one
+        file, `registry/packs/<name>.toml`; flag a review file a submitter adds, which does not count. A
+        pin whose content changed needs a new review; a pin with identical content keeps its reviews.
+        Entries in `registry/pending/` are not read by `check` or `build`.
+    - path: "{loadouts/**,crates/cyber-core/src/loadouts{/**,.rs}}"
+      instructions: |
+        First-party loadouts only. A change to a loadout's folder updates its `index.toml` entry (hash
+        and bytes from `CYBER_LOADOUTS_INDEX=1 cargo test -p cyber-core --test first_party_loadouts`) and
+        adds the review `loadouts/reviews/<name>-<hash>.json` in the same pull request; a rejecting
+        review blocks that content. `instincts` and `skills` name exactly the folders present. Each
+        skill's `license` is on `registry/registry.toml`'s list, with its upstream `LICENSE` and a
+        `NOTICE` or `CHANGES.md` where it differs. Respect the size, depth and path limits in
+        loadouts/README.md. The installer writes nothing before the review and the person's confirmation.
+    - path: "contracts/**"
+      instructions: |
+        The org and fleet contracts shared with the hub (docs/designs/org-contracts.md). A schema change
+        comes with its fixtures (valid minimal.json and full.json, an invalid case per rule) and the
+        matching `cyber_core::org` type in the same pull request. No object accepts an unnamed field.
+        Fixtures are invented, with low-entropy ids and hashes.
+    - path: "{plugins/**,plugin/**,.claude-plugin/**,.agents/plugins/**}"
+      instructions: |
+        Agent plugins (Claude Code, Codex, DeepSeek Harness, OpenCode). In plugins/dsh and
+        plugins/opencode, `lib/` is generated from `src/` and CI checks it matches; review `src/` and
+        tests. plugin/ is the folder `fleet::managed` installs. A plugin must never fail or slow the host
+        agent's session, never print secrets, and talks to Cyber only through the `cyber` command.
+    - path: ".github/workflows/**"
+      instructions: |
+        CI. Keep `permissions` least-privilege (contents: read unless a job needs more), never echo
+        secrets, and do not use `pull_request_target` with a checkout of the pull request's code.
+        Third-party actions stay on a major-version tag as the existing workflows do. ci.yml runs fmt,
+        clippy with `-D warnings` and tests (Linux always; macOS on pull requests only when
+        `scripts/ci-legs.sh` picks it), gitleaks and `cargo deny check`; app.yml, registry.yml and the
+        plugin, site-marks and agent-e2e jobs check their own areas. A new path that needs a macOS leg
+        updates `scripts/ci-legs.sh`.
+    - path: "{install.sh,scripts/**/*.sh,app/scripts/*.sh}"
+      instructions: |
+        POSIX sh scripts (`#!/bin/sh`, `set -eu`) that run on people's machines with macOS's BSD tools:
+        quote variables, no bashisms or GNU-only flags without a fallback, never `curl | sh` from an
+        unpinned source, and write into a person's home only what the script documents.
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - ".*"
+    ignore_title_keywords:
+      - "[wip]"
+      - "do not review"
+
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        `area: what changed`. The area is lower case; two related areas may be
+        joined with a comma (`org, fleet:`). The text after the colon starts lower
+        case, but product names, agent names, UI labels, commands and flags keep
+        their own case (Codex, Claude Code, OpenCode, Homebrew, Welcome,
+        `--loadout`). At most 72 characters. It says what changed, not the fix
+        steps. Not just "wip", "fix" or "update".
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: No AI attribution
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Fail if the pull request description contains a `Co-authored-by` trailer naming an AI tool or
+          bot account (Claude, Codex, Copilot, Cursor, Gemini, CodeRabbit, an `[bot]` account,
+          `noreply@anthropic.com` and similar), or a "Generated with" or "Generated by" line naming an
+          AI tool. Pass otherwise.
+      - name: Pull request template filled
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Fail if the description lacks any of: a "What and why" section that says why and links an
+          issue (`Fixes #n`), a design doc or another pull request, a "Checked" section naming the
+          commands run and where (Linux, CI or a Mac with real agents), or a "Not verified" section
+          ("Nothing" is acceptable). Pass otherwise.
+      - name: Design doc for contract changes
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Fail if the pull request changes the shape of any of these without also adding or changing a
+          file under docs/designs/ or linking an approved design doc in its description: a note's
+          frontmatter, a session record, a pack manifest or the pack format, a dreaming report, the
+          registry index, the web theme contract (docs/themes.md), the `CYBER_V1` format tag, the
+          security model, or the list of settings writers in invariant 7. Pass if none of these change.
+      - name: Changelog and docs for visible changes
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Fail if the pull request changes something a person using Cyber would notice (a command, a
+          flag, output, an error message, the app's window, the install, a default) and does not add a
+          line under *Unreleased* in CHANGELOG.md, or if it changes a command, flag or output that a
+          docs/site/src page describes and leaves that page unchanged. Pass for refactors, tests, CI,
+          internal docs and design docs.
+      - name: One change per pull request
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Fail only if the pull request clearly holds two changes that could merge separately: neither
+          part needs the other, and the description ties them to no single design step, issue or fix.
+          For example, a feature plus an unrelated refactor elsewhere. Pass when the parts serve one
+          feature, one design-doc step (a command plus its doctor row, docs and CHANGELOG line) or one
+          fix plus the test, CI or ignore-file change it needs. Pass for stacked pull requests that say
+          what they are stacked on.
+
+  tools:
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+    presidio:
+      enabled: false
+    trufflehog:
+      enabled: false
+    clippy:
+      enabled: false
+    sqlfluff:
+      enabled: false
+    squawk:
+      enabled: false
+    flake8:
+      enabled: false
+    pylint:
+      enabled: false
+    eslint:
+      enabled: false
+    oxc:
+      enabled: false
+    yamllint:
+      enabled: false
+
+chat:
+  art: false
+  auto_reply: true
+
+knowledge_base:
+  web_search:
+    enabled: true
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "CONTRIBUTING.md"
+      - files: "docs/site/src/architecture.md"
+        applyTo: "crates/**,app/**,plugins/**,plugin/**,packs/**,registry/**"
+      - files: "docs/designs/app-system.md"
+        applyTo: "app/**"
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: true
+    auto_planning:
+      enabled: false
+  labeling:
+    auto_apply_labels: false
+    labeling_instructions:
+      - label: bug
+        instructions: "Something that worked as documented does not."
+      - label: enhancement
+        instructions: "A request for a new feature or capability."
+      - label: maintenance
+        instructions: "Engineering, operations or internal tasks."
+      - label: regression
+        instructions: "Behaviour that worked in a released version and broke later."
+      - label: upstream
+        instructions: "The fix needs a change in an agent Cyber reads."
+      - label: agent-able
+        instructions: "A coding agent can check and fix it on its own with the repo's tests."
+      - label: "urgency: critical"
+        instructions: "Data loss, a secret in the index, or a release blocker."
+      - label: "urgency: high"
+        instructions: "A core flow is blocked or crashes with no practical workaround."
+      - label: "urgency: normal"
+        instructions: "A reproducible defect with limited impact or a practical workaround."
+      - label: "urgency: low"
+        instructions: "Minor polish with little impact on normal use."
+      - label: "area: ingest"
+        instructions: "Adapters that read agents' transcripts, and redaction on ingest."
+      - label: "area: dreaming"
+        instructions: "The night pass, its reviewers, receipts, snapshots and revert."
+      - label: "area: recall"
+        instructions: "Search, cyber ask and the context agents start with."
+      - label: "area: notes"
+        instructions: "Note files, frontmatter, the wiki and the linter."
+      - label: "area: packs"
+        instructions: "Packs, the pack loader and cyber add."
+      - label: "area: registry"
+        instructions: "The pack registry, its pins and pack reviews."
+      - label: "area: app"
+        instructions: "Cyber's macOS desktop app."
+      - label: "area: cli"
+        instructions: "The cyber command: init, doctor, status, card and the rest."
+      - label: "area: hooks"
+        instructions: "Agent hooks, plugins and the MCP server."
+      - label: "area: schedule"
+        instructions: "launchd, cron and systemd jobs."
+      - label: "area: org"
+        instructions: "Shared brains for a team or organisation, and fleets."
+      - label: "area: install"
+        instructions: "install.sh, releases and the Homebrew formula."
+      - label: "area: website"
+        instructions: "The docs site and landing page."
+      - label: "area: testing"
+        instructions: "Test fixtures, the eval set and CI."
+      - label: "os: linux"
+        instructions: "The problem only happens on Linux."
+      - label: "os: macos"
+        instructions: "The problem only happens on macOS."
