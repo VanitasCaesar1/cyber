@@ -2757,6 +2757,7 @@ fn the_free_text_filter_keeps_one_plain_line_and_cuts_to_a_first_sentence() {
 fn held_is_the_kept_lessons_whose_applied_rule_is_in_the_holding_set() {
     let rule = |applied: Option<&str>| Rule {
         id: Ulid::generate(),
+        kind: Kind::Correction,
         text: "A rule.".into(),
         scope: RuleScope::Person,
         sessions: 2,

@@ -710,6 +710,43 @@ fn repository_rules_come_first_in_the_budget_and_the_rest_keeps_its_order() {
     assert!(elsewhere.contains("Always sign off"), "{elsewhere}");
 }
 
+#[test]
+fn a_repository_failure_rule_follows_general_corrections_and_leads_general_failures() {
+    let w = World::new();
+    let failure = |n: u32, rule: &str, sessions: u32, scope: Value| {
+        let mut extra = scope;
+        extra["kind"] = json!("failure");
+        w.record(n, "kept", rule, sessions, extra);
+    };
+    failure(
+        23,
+        "Never start with sleep.",
+        68,
+        json!({"scope": "machine"}),
+    );
+    failure(24, "Quote every glob.", 40, json!({"scope": "machine"}));
+    failure(
+        25,
+        "Start the API stub first.",
+        2,
+        json!({"scope": "repository", "repository": API}),
+    );
+    let long = "Say so. ".repeat(40);
+    w.record(26, "kept", long.trim(), 1, json!({"scope": "machine"}));
+    let config = fs::read_to_string(w.home.join("config.toml")).unwrap();
+    fs::write(
+        w.home.join("config.toml"),
+        format!("rules_budget_bytes = 400\n{config}"),
+    )
+    .unwrap();
+
+    let block = w.start(Agent::Codex, &w.api_worktree);
+    let listed = format!(
+        "\n- {ON_API}\n- {PERSON}\n- Start the API stub first.\n- Never start with sleep.\n(+2 more: cyber lessons --all)"
+    );
+    assert!(block.contains(&listed), "{block}");
+}
+
 const NIGHT_MODEL: &str = r###"p=$(cat)
 case "$1" in
 *"lesson reviewer"*)

@@ -758,6 +758,7 @@ fn keep_lesson_by(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub id: Ulid,
+    pub kind: Kind,
     pub text: String,
     pub scope: RuleScope,
     pub sessions: usize,
@@ -766,9 +767,16 @@ pub struct Rule {
     pub applied_rule: Option<String>,
 }
 
+impl Rule {
+    pub fn is_failure(&self) -> bool {
+        self.kind == Kind::Failure
+    }
+}
+
 pub(crate) fn rule_of(l: &Lesson, scope: RuleScope) -> Rule {
     Rule {
         id: l.id,
+        kind: l.kind,
         text: detect::one_line(&l.rule, 400),
         scope,
         sessions: l.seen.sessions,

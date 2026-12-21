@@ -181,33 +181,85 @@ pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Ve
     rules_text_with(rules, &[], budget)
 }
 
+const FAILURE_PLACES: usize = 2;
+const FAILURE_SHARE: usize = 4;
+
+fn rule_line(rule: &crate::lessons::Rule) -> String {
+    format!("\n- {}", rule.text)
+}
+
+fn closing_line(left: usize) -> String {
+    if left == 0 {
+        String::new()
+    } else {
+        format!("\n(+{left} more: cyber lessons --all)")
+    }
+}
+
+struct Fill {
+    text: usize,
+    left: usize,
+    budget: usize,
+}
+
+impl Fill {
+    fn take(&mut self, rule: &crate::lessons::Rule) -> bool {
+        let text = self.text + rule_line(rule).len();
+        if text + closing_line(self.left - 1).len() > self.budget {
+            return false;
+        }
+        self.text = text;
+        self.left -= 1;
+        true
+    }
+
+    fn take_while_they_fit(&mut self, rules: &[&crate::lessons::Rule]) -> usize {
+        rules.iter().take_while(|r| self.take(r)).count()
+    }
+}
+
 pub fn rules_text_with(
     rules: &[&crate::lessons::Rule],
     fleet: &[String],
     budget: usize,
 ) -> (String, Vec<ulid::Ulid>) {
+    let (failures, corrections): (Vec<_>, Vec<_>) =
+        rules.iter().copied().partition(|r| r.is_failure());
+    let mut fill = Fill {
+        text: RULES_HEADING.len(),
+        left: rules.len(),
+        budget,
+    };
+    let mut corrected = fill.take_while_they_fit(&corrections[..corrections.len().min(1)]);
+    let mut share = budget / FAILURE_SHARE;
+    let mut failed = 0;
+    for r in failures.iter().take(FAILURE_PLACES) {
+        let line = rule_line(r).len();
+        if line > share || !fill.take(r) {
+            break;
+        }
+        share -= line;
+        failed += 1;
+    }
+    if corrected > 0 {
+        corrected += fill.take_while_they_fit(&corrections[1..]);
+    }
+    if corrected == 0 || corrected == corrections.len() {
+        failed += fill.take_while_they_fit(&failures[failed..]);
+    }
+
     let mut text = String::from(RULES_HEADING);
     let mut ids = Vec::new();
-    for (k, r) in rules.iter().enumerate() {
-        let line = format!("\n- {}", r.text);
-        let rest = rules.len() - k - 1;
-        let more = if rest > 0 {
-            format!("\n(+{rest} more: cyber lessons --all)").len()
-        } else {
-            0
-        };
-        if text.len() + line.len() + more > budget {
-            if ids.is_empty() {
-                return (String::new(), Vec::new());
-            }
-            text.push_str(&format!(
-                "\n(+{} more: cyber lessons --all)",
-                rules.len() - k
-            ));
-            return (text, ids);
-        }
-        text.push_str(&line);
+    for r in corrections[..corrected].iter().chain(&failures[..failed]) {
+        text.push_str(&rule_line(r));
         ids.push(r.id);
+    }
+    if fill.left > 0 {
+        if ids.is_empty() {
+            return (String::new(), ids);
+        }
+        text.push_str(&closing_line(fill.left));
+        return (text, ids);
     }
     let mut given = 0;
     for lesson in fleet {
@@ -924,6 +976,7 @@ mod tests {
     fn kept(n: u128, text: &str) -> crate::lessons::Rule {
         crate::lessons::Rule {
             id: ulid::Ulid(n),
+            kind: crate::lessons::Kind::Correction,
             text: text.to_owned(),
             scope: crate::lessons::RuleScope::Person,
             sessions: 2,
@@ -981,6 +1034,171 @@ mod tests {
                 rules_text_with(&refs, &[], budget),
                 rules_text(&refs, budget)
             );
+        }
+    }
+
+    fn failure(n: u128, text: &str) -> crate::lessons::Rule {
+        crate::lessons::Rule {
+            kind: crate::lessons::Kind::Failure,
+            ..kept(n, text)
+        }
+    }
+
+    fn filled(rules: &[crate::lessons::Rule], budget: usize) -> (String, Vec<u128>) {
+        let refs: Vec<&crate::lessons::Rule> = rules.iter().collect();
+        let (text, ids) = rules_text_with(&refs, &[], budget);
+        assert!(text.len() <= budget, "{} over {budget}: {text}", text.len());
+        (text, ids.into_iter().map(|id| id.0).collect())
+    }
+
+    fn sized(n: u128, line: usize) -> crate::lessons::Rule {
+        kept(n, &"c".repeat(line - 3))
+    }
+
+    fn sized_failure(n: u128, line: usize) -> crate::lessons::Rule {
+        failure(n, &"f".repeat(line - 3))
+    }
+
+    #[test]
+    fn corrections_print_before_failures_and_each_kind_keeps_its_order() {
+        let rules = [
+            failure(1, "Quote globs."),
+            kept(2, "Use pnpm."),
+            failure(3, "Read before Edit."),
+            kept(4, "Run the linter."),
+            failure(5, "Never sleep."),
+        ];
+        let (text, ids) = filled(&rules, 1000);
+        assert_eq!(ids, [2, 4, 1, 3, 5]);
+        assert_eq!(
+            text,
+            format!(
+                "{RULES_HEADING}\n- Use pnpm.\n- Run the linter.\n- Quote globs.\n- Read before Edit.\n- Never sleep."
+            )
+        );
+    }
+
+    #[test]
+    fn with_a_correction_cut_only_two_failures_print() {
+        let rules = [
+            sized_failure(1, 40),
+            sized_failure(2, 40),
+            sized_failure(3, 40),
+            sized(4, 100),
+            sized(5, 100),
+            sized(6, 300),
+        ];
+        let (text, ids) = filled(&rules, 480);
+        assert_eq!(ids, [4, 5, 1, 2]);
+        assert!(text.ends_with("\n(+2 more: cyber lessons --all)"), "{text}");
+    }
+
+    #[test]
+    fn a_failure_past_a_quarter_of_the_budget_is_left_out_and_no_later_one_replaces_it() {
+        let rules = [
+            sized_failure(1, 60),
+            sized_failure(2, 61),
+            sized_failure(3, 20),
+            sized(4, 100),
+            sized(5, 400),
+        ];
+        assert_eq!(filled(&rules, 480).1, [4, 1]);
+        assert_eq!(filled(&rules, 484).1, [4, 1, 2]);
+    }
+
+    #[test]
+    fn the_first_correction_prints_even_when_it_leaves_no_room_for_a_failure() {
+        let closing = "\n(+1 more: cyber lessons --all)".len();
+        let budget = RULES_HEADING.len() + 300 + closing;
+        let rules = [sized_failure(1, 40), sized(2, 300)];
+        assert_eq!(filled(&rules, budget).1, [2]);
+        assert_eq!(filled(&rules, budget - 1).1, [1]);
+    }
+
+    #[test]
+    fn when_no_correction_fits_failures_print_wherever_the_correction_is() {
+        let mut rules = vec![
+            sized(1, 390),
+            sized_failure(2, 60),
+            sized_failure(3, 60),
+            sized_failure(4, 60),
+        ];
+        for _ in 0..rules.len() {
+            let (text, ids) = filled(&rules, 300);
+            assert_eq!(ids, [2, 3, 4]);
+            assert!(text.ends_with("\n(+1 more: cyber lessons --all)"), "{text}");
+            let at = rules.iter().position(|r| !r.is_failure()).unwrap();
+            if at + 1 < rules.len() {
+                rules.swap(at, at + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn at_every_budget_a_mixed_list_stays_inside_it_and_counts_what_it_leaves_out() {
+        let rules: Vec<crate::lessons::Rule> = (0..16)
+            .map(|n| {
+                let line = 20 + (n as usize * 97) % 380;
+                if n % 3 == 0 {
+                    sized_failure(n, line)
+                } else {
+                    sized(n, line)
+                }
+            })
+            .collect();
+        let corrections = rules.iter().filter(|r| !r.is_failure()).count();
+        for budget in 0..=3000 {
+            let (text, ids) = filled(&rules, budget);
+            if text.is_empty() {
+                assert!(ids.is_empty());
+                continue;
+            }
+            let left = text
+                .rsplit_once("\n(+")
+                .and_then(|(_, t)| t.split_once(" more"))
+                .map_or(0, |(n, _)| n.parse::<usize>().unwrap());
+            assert_eq!(left + ids.len(), rules.len(), "at {budget}");
+            let failures = ids.iter().filter(|id| *id % 3 == 0).count();
+            let corrected = ids.len() - failures;
+            if corrected > 0 && corrected < corrections {
+                assert!(failures <= 2, "{failures} failures at {budget}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fleet_lesson_prints_only_when_every_rule_did() {
+        let rules = [kept(1, "Use pnpm."), failure(2, &"f".repeat(200))];
+        let refs: Vec<&crate::lessons::Rule> = rules.iter().collect();
+        let fleet = lines(&["Fleet one."]);
+        let cut = rules_text_with(&refs, &fleet, 200).0;
+        assert!(cut.ends_with("(+1 more: cyber lessons --all)"), "{cut}");
+        assert!(!cut.contains("Fleet"), "{cut}");
+        assert!(rules_text_with(&refs, &fleet, 1000)
+            .0
+            .ends_with("\n- Fleet one."));
+    }
+
+    #[test]
+    fn a_list_of_only_corrections_or_only_failures_prints_as_it_always_has() {
+        for rule in [kept, failure] {
+            let rules = [
+                rule(1, "Use pnpm."),
+                rule(2, "Run the linter."),
+                rule(3, "Answer briefly."),
+                rule(4, "Keep going."),
+            ];
+            assert_eq!(
+                filled(&rules, 1000).0,
+                format!(
+                    "{RULES_HEADING}\n- Use pnpm.\n- Run the linter.\n- Answer briefly.\n- Keep going."
+                )
+            );
+            let cut = format!(
+                "{RULES_HEADING}\n- Use pnpm.\n- Run the linter.\n(+2 more: cyber lessons --all)"
+            );
+            assert_eq!(filled(&rules, cut.len()).0, cut);
+            assert_eq!(filled(&rules, 60).0, "");
         }
     }
 }
