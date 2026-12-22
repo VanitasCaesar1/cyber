@@ -842,6 +842,7 @@ pub(crate) fn append_kept_lines(home: &Path, lines: &[String]) -> Result<()> {
         options.mode(crate::perms::FILE_MODE);
     }
     let mut file = options.open(&path).map_err(|e| Error::io_at(&path, e))?;
+    file.lock().map_err(|e| Error::io_at(&path, e))?;
     let mut text = String::new();
     let mut last = [0u8; 1];
     let ends_cleanly = fs::File::open(&path)
