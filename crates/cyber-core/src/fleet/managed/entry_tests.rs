@@ -244,6 +244,7 @@ fn a_mapped_uid_ignores_the_variables_an_agent_can_set() {
 fn lesson_for(key: &str) -> lessons::Rule {
     lessons::Rule {
         id: ulid::Ulid::generate(),
+        kind: lessons::Kind::Correction,
         text: "A rule.".into(),
         scope: crate::lessons::RuleScope::Person,
         sessions: 2,

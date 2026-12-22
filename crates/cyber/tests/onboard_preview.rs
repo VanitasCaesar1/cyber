@@ -288,6 +288,24 @@ fn preview_rules_takes_only_the_rules_named() {
 }
 
 #[test]
+fn preview_rules_prints_a_correction_before_a_failure() {
+    let s = Setup::new();
+    s.keep(RULES[0].0, RULES[0].1, 5);
+    s.keep(RULES[1].0, RULES[1].1, 6);
+    let path = s
+        .cyber_home()
+        .join("lessons")
+        .join(format!("{}.json", RULES[0].0));
+    let record = fs::read_to_string(&path).unwrap();
+    let mut record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    record["kind"] = json!("failure");
+    fs::write(&path, record.to_string()).unwrap();
+    let (_, lines) = s.onboard(&["preview", "--rules", &ids(&RULES)]);
+    let got = event(&lines, "preview");
+    assert_eq!(got["rules"], json!([RULES[1].0, RULES[0].0]));
+}
+
+#[test]
 fn preview_rules_names_an_unknown_id_and_exits_one() {
     let s = Setup::new();
     s.keep(RULES[0].0, RULES[0].1, 5);

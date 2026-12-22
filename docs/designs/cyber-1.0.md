@@ -794,7 +794,7 @@ cyber keeps them in order through proposals: a duplicate line, a line that contr
 
     *   **Overflow.** Parts 1–4 are never cut. When what is left of `budget_bytes` is too small for the rest, notes are cut first, then open work, then facts, each by rank, and the hook log records what was cut. Required notes still fail the compile, as today.
     *   **Outside any repository** the block holds parts 1–4 and the person's open work.
-    *   **Ranking.** Within a part, items are ranked by how many sessions confirmed them. Stale and superseded items are left out.
+    *   **Ranking.** Within a part, items are ranked by how many sessions confirmed them. In part 1, rules that come from the person come before rules drafted from tool errors ([rule-order.md](rule-order.md)). Stale and superseded items are left out.
     *   **Decisions are not in the start block.** The prompt hook adds a decision when its text and the prompt share terms above the topic hook's threshold ([remember.md](remember.md)), at most one per prompt; search finds them too.
 *   **On demand:**
     *   `cyber memory show [--repo <remote>]` prints everything known in a scope, and MCP gains `cyber_memory`;

@@ -336,7 +336,7 @@ fn kept_rules_read_each_target_note_once() {
 }
 
 #[test]
-fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_route_and_applied_rule() {
+fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_kind_route_and_applied_rule() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     lesson(
@@ -354,7 +354,7 @@ fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_route_and_applied_rule()
     )
     .save(home)
     .unwrap();
-    lesson("kept", "Plain", "A plain rule.", json!({}))
+    lesson("kept", "Plain", "A plain rule.", json!({"kind": "failure"}))
         .save(home)
         .unwrap();
     age(home);
@@ -367,9 +367,15 @@ fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_route_and_applied_rule()
         .expect("the applied lesson");
     assert_eq!(routed.applied_rule.as_deref(), Some("abc123"));
     assert_eq!(routed.route, Some(Route::Guard));
+    assert!(!routed.is_failure());
     assert!(rules
         .iter()
-        .any(|r| r.applied_rule.is_none() && r.route.is_none()));
+        .any(|r| r.applied_rule.is_none() && r.route.is_none() && r.is_failure()));
+    assert_eq!(
+        view_with(home, "b", false),
+        built,
+        "the kind is in the cache"
+    );
 
     let mut file: Value = serde_json::from_slice(&fs::read(cache_path(home)).unwrap()).unwrap();
     assert_eq!(file["stamp"]["format"], FORMAT);

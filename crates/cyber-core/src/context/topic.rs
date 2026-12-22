@@ -151,12 +151,13 @@ pub fn next(
         super::PartSelection::Optional,
     )?;
     let notes = super::new_relevant_lines(&compiled, &state.notes);
-    let matching: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
+    let mut matching: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
         .rules(Some(ws), reach)
         .into_iter()
         .filter(|r| !state.rules.contains(&r.id))
         .filter(|r| r.terms.iter().any(|t| terms.contains(t)))
         .collect();
+    matching.sort_by_key(crate::lessons::Rule::is_failure);
     let held = guard.held(&cfg.home, &matching);
     let rules: Vec<crate::lessons::Rule> = matching
         .into_iter()
@@ -232,5 +233,66 @@ mod tests {
             std::time::SystemTime::now() + std::time::Duration::from_secs(15 * 86_400),
         );
         assert_eq!(Topic::load(home.path(), "codex-a/b"), None);
+    }
+
+    #[test]
+    fn a_new_topic_gives_matching_corrections_before_a_repository_failure() {
+        let s = crate::dream::tests::Setup::new();
+        let repository = "github.com/acme/api";
+        let rule = |kind: &str, sessions: usize, text: &str, extra: serde_json::Value| {
+            let id = Ulid::generate();
+            let mut record = serde_json::json!({
+                "id": id.to_string(),
+                "kind": kind,
+                "key": text,
+                "terms": ["gradle"],
+                "title": text,
+                "rule": text,
+                "target": null,
+                "evidence": [],
+                "seen": {"sessions": sessions, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
+                "status": "kept",
+                "created": "2026-11-10T10:00:00Z",
+                "updated": "2026-11-10T10:00:00Z",
+            });
+            for (key, value) in extra.as_object().unwrap() {
+                record[key] = value.clone();
+            }
+            let lesson: crate::lessons::Lesson = serde_json::from_value(record).unwrap();
+            lesson.save(&s.cfg.home).unwrap();
+            id
+        };
+        let machine = || serde_json::json!({"scope": "machine"});
+        rule(
+            "failure",
+            68,
+            "Quote gradle globs.",
+            serde_json::json!({"scope": "repository", "repository": repository}),
+        );
+        let corrections = [
+            rule("correction", 3, "Run gradle offline.", machine()),
+            rule("correction", 2, "Pin the gradle version.", machine()),
+            rule("correction", 1, "Never commit the gradle cache.", machine()),
+        ];
+        let state = Topic {
+            since: 99,
+            ..Topic::default()
+        };
+        state.save(&s.cfg.home, "s1").unwrap();
+        let reach = crate::lessons::SessionScope::new(&s.cfg, Some(&s.ws), Some(repository.into()));
+        let first = crate::lessons::kept_rules(&s.cfg.home, Some(&s.ws), &reach);
+        assert!(first[0].is_failure());
+        let given = next(
+            &s.cfg,
+            &s.ws,
+            &reach,
+            "s1",
+            "gradle android signing release",
+            10_000,
+            &Guard::default(),
+        )
+        .unwrap()
+        .expect("a new topic");
+        assert_eq!(given.rules, corrections);
     }
 }

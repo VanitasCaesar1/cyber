@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 const RACY: Duration = Duration::from_secs(3);
 

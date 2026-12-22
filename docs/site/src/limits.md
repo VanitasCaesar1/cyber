@@ -124,7 +124,7 @@ An agent's edit of its own `settings.json` that removes the guard hook is warned
 - A correction said in one session only is grouped but not drafted; it becomes a rule when it comes back.
 - Delivery is counted from the hook log. Sessions no hook saw (an agent without hooks, a session before 0.8.0 with no recorded start block) count as not given the rule. The log is kept for 105 weeks.
 - Rules typed into Cursor's settings live in its database, which Cyber does not read; files in `~/.cursor/rules/` are read.
-- With many kept rules the Rules section is cut at `rules_budget_bytes`. A session with one prompt gets only what fits; a long session gets more when its topic changes. On the eval set, a budget that holds one rule delivered 4 of 6 needed rules.
+- With many kept rules the Rules section is cut at `rules_budget_bytes`. Rules that come from you are listed most repeated first, so one you have just kept can stay out. It can be listed later only in a session a workspace serves, when the topic changes and your prompt shares a key word with it. A session with one prompt gets only what fits. On the eval set, a budget that holds one rule delivered 4 of 6 needed rules.
 - An agent can record your answer to Cyber's question about a pending rule. It could misread a mixed reply; `cyber lessons undo` takes a rule back, and Morning lists rules kept by an agent or by `auto_keep` apart.
 
 ## Packs
