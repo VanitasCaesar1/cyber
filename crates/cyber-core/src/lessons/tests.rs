@@ -1377,6 +1377,29 @@ fn pending_memory_lessons_retire_and_kept_ones_stay() {
 }
 
 #[test]
+fn kept_log_lines_written_at_once_stay_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let lesson = newer_lesson("kept", Some("machine"));
+    let now = OffsetDateTime::now_utc();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..100 {
+                    log_kept(home.path(), Ulid::generate(), &lesson, "keep", now).unwrap();
+                }
+            });
+        }
+    });
+    let text = fs::read_to_string(kept_log(home.path())).unwrap();
+    assert_eq!(text.lines().count(), 400);
+    for line in text.lines() {
+        let value: serde_json::Value = serde_json::from_str(line).expect(line);
+        assert_eq!(value["action"], "keep");
+        assert_eq!(value["lesson"], lesson.id.to_string());
+    }
+}
+
+#[test]
 fn auto_keep_keeps_a_rule_seen_in_three_sessions_with_who_kept_it() {
     let mut s = grouped();
     s.cfg.remember.auto_keep = true;

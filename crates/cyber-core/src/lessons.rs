@@ -1324,9 +1324,6 @@ fn log_kept(
     action: &str,
     now: OffsetDateTime,
 ) -> Result<()> {
-    use std::io::Write as _;
-    let path = kept_log(home);
-    fs::create_dir_all(dir(home)).map_err(|e| Error::io_at(&dir(home), e))?;
     let mut line = serde_json::json!({
         "receipt": receipt.to_string(),
         "lesson": lesson.id.to_string(),
@@ -1339,13 +1336,7 @@ fn log_kept(
     if let Some(origin) = lesson.origin() {
         line["origin"] = serde_json::json!(origin);
     }
-    let mut f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| Error::io_at(&path, e))?;
-    writeln!(f, "{line}").map_err(|e| Error::io_at(&path, e))?;
-    Ok(())
+    append_kept_lines(home, &[line.to_string()])
 }
 
 fn supersede_in(

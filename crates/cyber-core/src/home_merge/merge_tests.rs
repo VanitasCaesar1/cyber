@@ -574,15 +574,11 @@ fn a_kept_log_line_another_process_appends_during_the_merge_survives() {
     let writer = {
         let log = log.clone();
         std::thread::spawn(move || {
-            use std::io::Write as _;
             for n in 0..200 {
+                let mut line = json!({"receipt": lesson_id(2000 + n), "lesson": lesson_id(1), "action": "keep", "at": "2026-12-15T09:30:00Z"}).to_string();
+                line.push('\n');
                 let mut f = fs::OpenOptions::new().append(true).open(&log).unwrap();
-                writeln!(
-                    f,
-                    "{}",
-                    json!({"receipt": lesson_id(2000 + n), "lesson": lesson_id(1), "action": "keep", "at": "2026-12-15T09:30:00Z"})
-                )
-                .unwrap();
+                std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
             }
         })
     };
