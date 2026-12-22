@@ -572,17 +572,11 @@ fn a_kept_log_line_another_process_appends_during_the_merge_survives() {
     kept_line(&w.target, &lesson_id(950), "keep", 1);
     let log = lessons::kept_log(&w.target);
     let writer = {
-        let log = log.clone();
+        let home = w.target.clone();
         std::thread::spawn(move || {
-            use std::io::Write as _;
             for n in 0..200 {
-                let mut f = fs::OpenOptions::new().append(true).open(&log).unwrap();
-                writeln!(
-                    f,
-                    "{}",
-                    json!({"receipt": lesson_id(2000 + n), "lesson": lesson_id(1), "action": "keep", "at": "2026-12-15T09:30:00Z"})
-                )
-                .unwrap();
+                let line = json!({"receipt": lesson_id(2000 + n), "lesson": lesson_id(1), "action": "keep", "at": "2026-12-15T09:30:00Z"});
+                lessons::append_kept_lines(&home, &[line.to_string()]).unwrap();
             }
         })
     };
